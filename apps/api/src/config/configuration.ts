@@ -7,12 +7,19 @@ export interface RedisConfig {
   password?: string;
 }
 
+export interface JwtConfig {
+  secret: string;
+  accessExpiresInMinutes: number;
+  refreshExpiresInDays: number;
+}
+
 export interface AppConfig {
   env: string;
   port: number;
   corsOrigins: string[];
   database: { url: string };
   redis: RedisConfig;
+  jwt: JwtConfig;
 }
 
 /**
@@ -32,6 +39,11 @@ export const configuration = (): AppConfig => {
       host: env.REDIS_HOST,
       port: env.REDIS_PORT,
       password: env.REDIS_PASSWORD || undefined,
+    },
+    jwt: {
+      secret: env.JWT_SECRET,
+      accessExpiresInMinutes: env.JWT_ACCESS_EXPIRES_IN_MINUTES,
+      refreshExpiresInDays: env.JWT_REFRESH_EXPIRES_IN_DAYS,
     },
   };
 };

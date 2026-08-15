@@ -1,9 +1,11 @@
 // Schema do banco.
 //
-// Fase 1 (infra) sobe apenas a conexao: nenhum modelo e definido aqui ainda.
-// As tabelas (Clinicas, Usuarios, Clientes, Conversas, Mensagens, Campanhas,
-// Templates...) entram na Fase 3 / ETP4, todas com `clinica_id` desde o inicio
-// para a conversao multi-tenant do SaaS.
+// A Fase 2 (Auth & papeis) traz apenas o que a autenticacao exige: clinicas,
+// usuarios e refresh tokens. As demais tabelas (Clientes, Conversas, Mensagens,
+// Campanhas, Templates...) entram na Fase 3 / ETP4.
+//
+// Convencao adotada desde o inicio: toda tabela de dominio carrega `clinica_id`,
+// para que a conversao multi-tenant do SaaS nao exija migracao de dados.
 
 generator client {
   provider = "prisma-client-js"
@@ -12,4 +14,64 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum PapelUsuario {
+  ADMIN
+  SUPERVISOR
+  ATENDENTE
+  DENTISTA
+}
+
+model Clinica {
+  id           String   @id @default(uuid()) @db.Uuid
+  nome         String
+  slug         String   @unique
+  ativa        Boolean  @default(true)
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  usuarios Usuario[]
+
+  @@map("clinicas")
+}
+
+model Usuario {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  nome  String
+  // Unico globalmente: o login e feito so com e-mail + senha, sem pedir a
+  // clinica. Quando o SaaS tiver varias clinicas, o mesmo e-mail continua
+  // pertencendo a uma unica delas.
+  email String @unique
+
+  senhaHash     String       @map("senha_hash")
+  papel         PapelUsuario
+  ativo         Boolean      @default(true)
+  ultimoLoginEm DateTime?    @map("ultimo_login_em")
+  criadoEm      DateTime     @default(now()) @map("criado_em")
+  atualizadoEm  DateTime     @updatedAt @map("atualizado_em")
+
+  clinica       Clinica        @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([clinicaId])
+  @@map("usuarios")
+}
+
+model RefreshToken {
+  id        String @id @default(uuid()) @db.Uuid
+  usuarioId String @map("usuario_id") @db.Uuid
+
+  // Guardamos apenas o hash: um vazamento do banco nao devolve sessoes validas.
+  tokenHash  String    @unique @map("token_hash")
+  expiraEm   DateTime  @map("expira_em")
+  revogadoEm DateTime? @map("revogado_em")
+  criadoEm   DateTime  @default(now()) @map("criado_em")
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@map("refresh_tokens")
 }

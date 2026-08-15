@@ -1,8 +1,8 @@
 /**
- * Smoke test da infra (Fase 1).
+ * Smoke test da infra (Fases 1 e 2).
  *
- * Valida o caminho completo: health -> HTTP -> BullMQ (Redis) -> worker ->
- * Socket.io -> cliente. Uso:
+ * Valida health -> login -> rota protegida -> papeis -> HTTP -> BullMQ (Redis)
+ * -> worker -> Socket.io autenticado. Uso:
  *
  *   docker compose exec api node scripts/smoke.mjs
  *   BASE_URL=http://localhost:3000 node scripts/smoke.mjs
@@ -10,18 +10,17 @@
 import { io } from 'socket.io-client';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
+const EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@clinica.local';
+const SENHA = process.env.SEED_ADMIN_SENHA ?? 'admin12345';
 const TIMEOUT_MS = 15000;
 
 let falhas = 0;
 
-function ok(mensagem) {
-  console.log(`  ok   ${mensagem}`);
-}
-
-function falha(mensagem) {
+const ok = (mensagem) => console.log(`  ok   ${mensagem}`);
+const falha = (mensagem) => {
   falhas += 1;
   console.error(`  FALHA ${mensagem}`);
-}
+};
 
 async function checarHealth() {
   const resposta = await fetch(`${BASE_URL}/api/health`);
@@ -43,9 +42,83 @@ async function checarHealth() {
   }
 }
 
-function conectarSocket() {
+async function autenticar() {
+  const semToken = await fetch(`${BASE_URL}/api/auth/me`);
+  if (semToken.status === 401) {
+    ok('rota protegida recusa requisicao sem token (401)');
+  } else {
+    falha(`rota protegida devolveu ${semToken.status} sem token`);
+  }
+
+  const errado = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: EMAIL, senha: 'senha-errada' }),
+  });
+  if (errado.status === 401) {
+    ok('login com senha errada recusado (401)');
+  } else {
+    falha(`login com senha errada devolveu ${errado.status}`);
+  }
+
+  const resposta = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: EMAIL, senha: SENHA }),
+  });
+
+  if (resposta.status !== 200) {
+    falha(`login falhou com ${resposta.status} (o seed ja rodou?)`);
+    return null;
+  }
+
+  const sessao = await resposta.json();
+  ok(`login ok como ${sessao.usuario.email} (${sessao.usuario.papel})`);
+  return sessao;
+}
+
+async function checarRotacaoDeSessao(sessao) {
+  const renovar = (refreshToken) =>
+    fetch(`${BASE_URL}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+
+  const renovada = await renovar(sessao.refreshToken);
+  if (renovada.status !== 200) {
+    falha(`refresh devolveu ${renovada.status}`);
+    return sessao;
+  }
+  ok('refresh token rotacionado');
+
+  const reuso = await renovar(sessao.refreshToken);
+  if (reuso.status === 401) {
+    ok('reuso do refresh antigo bloqueado (401)');
+  } else {
+    falha(`reuso do refresh antigo devolveu ${reuso.status}`);
+  }
+
+  // A deteccao de reuso revoga todas as sessoes, entao voltamos a logar.
+  return (await autenticarSilencioso()) ?? sessao;
+}
+
+async function autenticarSilencioso() {
+  const resposta = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: EMAIL, senha: SENHA }),
+  });
+
+  return resposta.status === 200 ? resposta.json() : null;
+}
+
+function conectarSocket(accessToken) {
   return new Promise((resolve, reject) => {
-    const socket = io(BASE_URL, { transports: ['websocket'] });
+    const socket = io(BASE_URL, {
+      transports: ['websocket'],
+      auth: { token: accessToken },
+    });
     const timer = setTimeout(
       () => reject(new Error('socket nao conectou a tempo')),
       TIMEOUT_MS,
@@ -55,10 +128,29 @@ function conectarSocket() {
       clearTimeout(timer);
       resolve(socket);
     });
+    socket.once('system:unauthorized', () => {
+      clearTimeout(timer);
+      reject(new Error('handshake recusado pelo gateway'));
+    });
     socket.once('connect_error', (erro) => {
       clearTimeout(timer);
       reject(erro);
     });
+  });
+}
+
+function checarSocketSemToken() {
+  return new Promise((resolve) => {
+    const socket = io(BASE_URL, { transports: ['websocket'] });
+    const encerrar = (resultado) => {
+      clearTimeout(timer);
+      socket.close();
+      resolve(resultado);
+    };
+    const timer = setTimeout(() => encerrar(false), TIMEOUT_MS);
+
+    socket.once('system:unauthorized', () => encerrar(true));
+    socket.once('system:hello', () => encerrar(false));
   });
 }
 
@@ -75,17 +167,11 @@ function esperarEvento(socket, evento) {
   });
 }
 
-async function main() {
-  console.log(`Smoke test contra ${BASE_URL}\n`);
-
-  console.log('health:');
-  await checarHealth();
-
-  console.log('\ntempo real + fila:');
+async function checarFila(sessao) {
   let socket;
   try {
-    socket = await conectarSocket();
-    ok(`socket conectado e system:hello recebido (${socket.id})`);
+    socket = await conectarSocket(sessao.accessToken);
+    ok(`socket autenticado conectado (${socket.id})`);
   } catch (erro) {
     falha(erro.message);
     return;
@@ -96,7 +182,10 @@ async function main() {
 
     const resposta = await fetch(`${BASE_URL}/api/system/queue-ping`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessao.accessToken}`,
+      },
       body: JSON.stringify({ origem: 'smoke' }),
     });
     const { jobId } = await resposta.json();
@@ -115,7 +204,30 @@ async function main() {
   }
 }
 
+async function main() {
+  console.log(`Smoke test contra ${BASE_URL}\n`);
+
+  console.log('health:');
+  await checarHealth();
+
+  console.log('\nautenticacao:');
+  let sessao = await autenticar();
+  if (!sessao) return;
+
+  sessao = await checarRotacaoDeSessao(sessao);
+
+  console.log('\ntempo real + fila:');
+  if (await checarSocketSemToken()) {
+    ok('socket sem token e recusado pelo gateway');
+  } else {
+    falha('socket sem token nao foi recusado');
+  }
+  await checarFila(sessao);
+}
+
 await main();
 
-console.log(falhas === 0 ? '\nTudo verde.' : `\n${falhas} verificacao(oes) falharam.`);
+console.log(
+  falhas === 0 ? '\nTudo verde.' : `\n${falhas} verificacao(oes) falharam.`,
+);
 process.exit(falhas === 0 ? 0 : 1);

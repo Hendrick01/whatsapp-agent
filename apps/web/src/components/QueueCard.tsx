@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiFetch } from '../lib/api';
 import type { LogEntry } from '../types';
 import { StatusLine } from './StatusLine';
 
@@ -6,20 +7,25 @@ interface QueueCardProps {
   socketId: string | null;
   logs: LogEntry[];
   registrar: (evento: string, detalhe: unknown) => void;
+  podeTestar: boolean;
 }
 
-export function QueueCard({ socketId, logs, registrar }: QueueCardProps) {
+export function QueueCard({
+  socketId,
+  logs,
+  registrar,
+  podeTestar,
+}: QueueCardProps) {
   const [enviando, setEnviando] = useState(false);
 
   const dispararPing = async () => {
     setEnviando(true);
     try {
-      const resposta = await fetch('/api/system/queue-ping', {
+      const resultado = await apiFetch('/api/system/queue-ping', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ origem: 'painel' }),
       });
-      registrar('queue-ping enfileirado', await resposta.json());
+      registrar('queue-ping enfileirado', resultado);
     } catch (causa) {
       registrar('queue-ping falhou', String(causa));
     } finally {
@@ -43,9 +49,12 @@ export function QueueCard({ socketId, logs, registrar }: QueueCardProps) {
         painel.
       </p>
 
-      <button onClick={dispararPing} disabled={enviando}>
+      <button onClick={dispararPing} disabled={enviando || !podeTestar}>
         {enviando ? 'Enfileirando…' : 'Testar fila'}
       </button>
+      {!podeTestar && (
+        <span className="muted ao-lado">Disponivel apenas para ADMIN</span>
+      )}
 
       <ul className="log">
         {logs.map((entrada) => (

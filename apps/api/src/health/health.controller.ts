@@ -1,6 +1,7 @@
 import { Controller, Get, HttpStatus, Inject, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import Redis from 'ioredis';
+import { Public } from '../auth/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemQueueService } from '../queue/system-queue.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
@@ -14,6 +15,11 @@ interface HealthResponse {
   checks: Record<string, CheckResult>;
 }
 
+/**
+ * Publico: o healthcheck precisa responder para o Docker, para o balanceador e
+ * para o monitoramento, que nao tem credenciais. Nao expoe dado de negocio.
+ */
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(

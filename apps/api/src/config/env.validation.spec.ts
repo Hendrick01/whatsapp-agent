@@ -2,6 +2,7 @@ import { validateEnv } from './env.validation';
 
 const baseEnv = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?schema=public',
+  JWT_SECRET: 'x'.repeat(32),
 };
 
 describe('validateEnv', () => {
@@ -28,13 +29,34 @@ describe('validateEnv', () => {
   });
 
   it('falha quando DATABASE_URL esta ausente', () => {
-    expect(() => validateEnv({})).toThrow(/DATABASE_URL/);
+    expect(() => validateEnv({ JWT_SECRET: 'x'.repeat(32) })).toThrow(
+      /DATABASE_URL/,
+    );
+  });
+
+  it('falha quando JWT_SECRET esta ausente', () => {
+    expect(() => validateEnv({ DATABASE_URL: baseEnv.DATABASE_URL })).toThrow(
+      /JWT_SECRET/,
+    );
+  });
+
+  it('falha quando JWT_SECRET e curto demais', () => {
+    expect(() => validateEnv({ ...baseEnv, JWT_SECRET: 'curto' })).toThrow(
+      /32 caracteres/,
+    );
+  });
+
+  it('usa 15 minutos e 7 dias como validade padrao dos tokens', () => {
+    const env = validateEnv({ ...baseEnv });
+
+    expect(env.JWT_ACCESS_EXPIRES_IN_MINUTES).toBe(15);
+    expect(env.JWT_REFRESH_EXPIRES_IN_DAYS).toBe(7);
   });
 
   it('falha quando DATABASE_URL nao aponta para postgres', () => {
-    expect(() => validateEnv({ DATABASE_URL: 'mysql://localhost/db' })).toThrow(
-      /postgres/,
-    );
+    expect(() =>
+      validateEnv({ ...baseEnv, DATABASE_URL: 'mysql://localhost/db' }),
+    ).toThrow(/postgres/);
   });
 
   it('falha quando NODE_ENV tem um valor inesperado', () => {

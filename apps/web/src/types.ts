@@ -15,6 +15,23 @@ export interface HealthResponse {
   checks: Record<string, CheckResult>;
 }
 
+export type PapelUsuario = 'ADMIN' | 'SUPERVISOR' | 'ATENDENTE' | 'DENTISTA';
+
+export interface UsuarioPublico {
+  id: string;
+  nome: string;
+  email: string;
+  papel: PapelUsuario;
+  ativo: boolean;
+  clinicaId: string;
+}
+
+export interface Sessao {
+  accessToken: string;
+  refreshToken: string;
+  usuario: UsuarioPublico;
+}
+
 export interface LogEntry {
   id: number;
   evento: string;

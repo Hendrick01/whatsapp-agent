@@ -40,6 +40,7 @@ services:
     restart: unless-stopped
     command: >
       sh -c "npx prisma generate --schema apps/api/prisma/schema.prisma &&
+             npx prisma migrate deploy --schema apps/api/prisma/schema.prisma &&
              npm run start:dev -w @whatsapp-agent/api"
     env_file:
       - .env

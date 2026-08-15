@@ -124,6 +124,90 @@ button:disabled {
   cursor: not-allowed;
 }
 
+button.secundario {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.ao-lado {
+  margin-left: 0.75rem;
+}
+
+.topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.topo .subtitle {
+  margin: 0.25rem 0 0;
+}
+
+.carregando {
+  color: var(--muted);
+  text-align: center;
+  padding: 4rem 1rem;
+}
+
+.tela-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.login {
+  width: 100%;
+  max-width: 360px;
+  margin: 0;
+}
+
+.login h1 {
+  font-size: 1.25rem;
+}
+
+.login .subtitle {
+  margin-bottom: 1.5rem;
+}
+
+.login label {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+}
+
+.login input {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.login input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.login button {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.erro {
+  color: var(--down);
+  font-size: 0.82rem;
+  margin: 0 0 0.5rem;
+}
+
 .log {
   margin: 1rem 0 0;
   padding: 0;

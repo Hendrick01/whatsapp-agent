@@ -1,0 +1,90 @@
+import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { PapelUsuario } from '@prisma/client';
+import { UsuarioAutenticado } from './auth.types';
+import { JwtAuthGuard } from './jwt-auth.guard';
+import { TokenService } from './token.service';
+
+const usuario: UsuarioAutenticado = {
+  id: 'u1',
+  clinicaId: 'c1',
+  papel: PapelUsuario.ADMIN,
+  email: 'admin@clinica.local',
+};
+
+function contextoCom(authorization?: string) {
+  const request: { headers: Record<string, string>; usuario?: unknown } = {
+    headers: authorization ? { authorization } : {},
+  };
+
+  const context = {
+    switchToHttp: () => ({ getRequest: () => request }),
+    getHandler: () => undefined,
+    getClass: () => undefined,
+  } as unknown as ExecutionContext;
+
+  return { context, request };
+}
+
+describe('JwtAuthGuard', () => {
+  const reflector = new Reflector();
+  const tokens = {
+    verificarAccessToken: jest.fn(),
+  } as unknown as TokenService;
+  const guard = new JwtAuthGuard(reflector, tokens);
+
+  const marcarPublica = (publica: boolean) =>
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(publica);
+
+  beforeEach(() => jest.clearAllMocks());
+  afterEach(() => jest.restoreAllMocks());
+
+  it('libera rota marcada com @Public sem olhar o header', async () => {
+    marcarPublica(true);
+    const { context } = contextoCom();
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(tokens.verificarAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('recusa quando o header Authorization esta ausente', async () => {
+    marcarPublica(false);
+    const { context } = contextoCom();
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
+  it('recusa quando o esquema nao e Bearer', async () => {
+    marcarPublica(false);
+    const { context } = contextoCom('Basic abc123');
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(tokens.verificarAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('anexa o usuario a requisicao quando o token e valido', async () => {
+    marcarPublica(false);
+    jest.mocked(tokens.verificarAccessToken).mockResolvedValue(usuario);
+    const { context, request } = contextoCom('Bearer token-valido');
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.usuario).toEqual(usuario);
+    expect(tokens.verificarAccessToken).toHaveBeenCalledWith('token-valido');
+  });
+
+  it('propaga a falha de verificacao do token', async () => {
+    marcarPublica(false);
+    jest
+      .mocked(tokens.verificarAccessToken)
+      .mockRejectedValue(new UnauthorizedException('Token invalido'));
+    const { context } = contextoCom('Bearer token-expirado');
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+});
