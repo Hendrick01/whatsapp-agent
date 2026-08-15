@@ -1,0 +1,31 @@
+{
+  "name": "whatsapp-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agente de gerenciamento de WhatsApp para clinica odontologica",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "docker compose up --build",
+    "dev:down": "docker compose down",
+    "dev:reset": "docker compose down -v",
+    "logs": "docker compose logs -f api web",
+    "api": "npm run -w @whatsapp-agent/api",
+    "web": "npm run -w @whatsapp-agent/web",
+    "test": "npm run test -w @whatsapp-agent/api",
+    "smoke": "node scripts/smoke.mjs",
+    "lint": "eslint apps/api/src apps/web/src",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,json,css,md}\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

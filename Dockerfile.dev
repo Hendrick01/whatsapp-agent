@@ -1,0 +1,25 @@
+# Imagem unica de desenvolvimento usada pelos servicos "api" e "web".
+# Producao ganha Dockerfiles multi-stage proprios na Fase 15 (ETP16).
+FROM node:20-alpine
+
+# openssl: exigido pelos engines do Prisma no Alpine.
+# curl: usado pelos healthchecks do docker compose.
+RUN apk add --no-cache openssl curl bash
+
+WORKDIR /workspace
+
+ENV npm_config_update_notifier=false \
+    npm_config_fund=false \
+    npm_config_audit=false
+
+# Instala dependencias primeiro para aproveitar o cache de camadas.
+COPY package.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY apps/api/prisma apps/api/prisma
+
+RUN npm install
+
+COPY . .
+
+EXPOSE 3000 5173

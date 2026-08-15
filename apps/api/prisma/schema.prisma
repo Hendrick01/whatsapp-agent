@@ -1,0 +1,15 @@
+// Schema do banco.
+//
+// Fase 1 (infra) sobe apenas a conexao: nenhum modelo e definido aqui ainda.
+// As tabelas (Clinicas, Usuarios, Clientes, Conversas, Mensagens, Campanhas,
+// Templates...) entram na Fase 3 / ETP4, todas com `clinica_id` desde o inicio
+// para a conversao multi-tenant do SaaS.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}

@@ -1,0 +1,98 @@
+name: whatsapp-agent
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-whatsagent}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-whatsagent}
+      POSTGRES_DB: ${POSTGRES_DB:-whatsagent}
+    ports:
+      # Porta do host: 5433 por padrao para nao colidir com um Postgres local.
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-whatsagent} -d ${POSTGRES_DB:-whatsagent}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    command: >
+      sh -c "npx prisma generate --schema apps/api/prisma/schema.prisma &&
+             npm run start:dev -w @whatsapp-agent/api"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      # Dentro da rede do compose os servicos se enxergam pelo nome, entao
+      # sobrescrevemos os hosts que o .env aponta para localhost.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-whatsagent}:${POSTGRES_PASSWORD:-whatsagent}@postgres:5432/${POSTGRES_DB:-whatsagent}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CORS_ORIGINS: http://localhost:5173
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/workspace
+      - node_modules_root:/workspace/node_modules
+      - node_modules_api:/workspace/apps/api/node_modules
+      - node_modules_web:/workspace/apps/web/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    command: npm run dev -w @whatsapp-agent/web
+    environment:
+      # O Vite faz proxy de /api e /socket.io para a API, evitando CORS no browser.
+      VITE_API_PROXY_TARGET: http://api:3000
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/workspace
+      - node_modules_root:/workspace/node_modules
+      - node_modules_api:/workspace/apps/api/node_modules
+      - node_modules_web:/workspace/apps/web/node_modules
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  redisdata:
+  node_modules_root:
+  node_modules_api:
+  node_modules_web:
