@@ -5,6 +5,7 @@ import { Public } from '../auth/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { SystemQueueService } from '../queue/system-queue.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
+import { WhatsappQueueService } from '../whatsapp/whatsapp-queue.service';
 import { CheckResult, Estado, medirCheck } from './health.check';
 
 interface HealthResponse {
@@ -26,6 +27,7 @@ export class HealthController {
     private readonly prisma: PrismaService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly systemQueue: SystemQueueService,
+    private readonly whatsappQueue: WhatsappQueueService,
   ) {}
 
   /** Liveness: responde enquanto o processo estiver de pe. */
@@ -35,22 +37,24 @@ export class HealthController {
   }
 
   /**
-   * Readiness: valida Postgres, Redis e a fila BullMQ.
+   * Readiness: valida Postgres, Redis e as filas BullMQ (`system` e a de
+   * ingestao do webhook).
    * Devolve 200 quando tudo esta up e 503 quando alguma dependencia caiu.
    */
   @Get()
   async check(
     @Res({ passthrough: true }) res: Response,
   ): Promise<HealthResponse> {
-    const [postgres, redis, fila] = await Promise.all([
+    const [postgres, redis, fila, filaWhatsapp] = await Promise.all([
       medirCheck(() => this.prisma.ping()),
       medirCheck(async () => {
         await this.redis.ping();
       }),
       medirCheck(() => this.systemQueue.contagens()),
+      medirCheck(() => this.whatsappQueue.contagens()),
     ]);
 
-    const checks = { postgres, redis, fila };
+    const checks = { postgres, redis, fila, filaWhatsapp };
     const status: Estado = Object.values(checks).every((c) => c.status === 'up')
       ? 'up'
       : 'down';

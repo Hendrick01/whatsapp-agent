@@ -12,6 +12,7 @@ describe('escopo por clinica', () => {
     expect(ehModeloPorClinica('Cliente')).toBe(true);
     expect(ehModeloPorClinica('Mensagem')).toBe(true);
     expect(ehModeloPorClinica('ClienteTag')).toBe(true);
+    expect(ehModeloPorClinica('WebhookEvento')).toBe(true);
     // Clinica e chaveada pelo proprio id; RefreshToken pende do usuario.
     expect(ehModeloPorClinica('Clinica')).toBe(false);
     expect(ehModeloPorClinica('RefreshToken')).toBe(false);

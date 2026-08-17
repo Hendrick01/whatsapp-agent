@@ -13,6 +13,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "seed": "prisma db seed",
     "verifica:tenant": "ts-node scripts/verifica-tenant.ts",
+    "simula:webhook": "ts-node scripts/simula-webhook.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },

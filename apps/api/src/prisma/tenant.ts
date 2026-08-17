@@ -45,6 +45,7 @@ export const MODELOS_POR_CLINICA = [
   'agendamento',
   'campanha',
   'templateMensagem',
+  'webhookEvento',
 ] as const;
 
 const MODELOS = new Set<string>(MODELOS_POR_CLINICA);

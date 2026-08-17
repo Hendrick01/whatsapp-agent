@@ -125,6 +125,17 @@ enum StatusAprovacaoMeta {
   PAUSADO
 }
 
+/// Tipo de evento recebido no webhook da Cloud API (ETP5).
+enum TipoEventoWebhook {
+  /// Mensagem nova de um paciente.
+  MENSAGEM_RECEBIDA
+  /// Callback de entrega/leitura de algo que nos enviamos.
+  STATUS_MENSAGEM
+  /// Qualquer outra notificacao da Meta (aprovacao de template, alertas da
+  /// conta...). Guardada para auditoria, sem tratamento proprio ainda.
+  OUTRO
+}
+
 // ---------------------------------------------------------------------------
 // Tenant e usuarios
 // ---------------------------------------------------------------------------
@@ -134,6 +145,15 @@ model Clinica {
   nome         String
   slug         String   @unique
   ativa        Boolean  @default(true)
+
+  /// Numero da Cloud API que atende esta clinica. E por ele que o webhook
+  /// descobre de quem e a mensagem (`metadata.phone_number_id`), entao precisa
+  /// ser unico: dois tenants nunca compartilham o mesmo numero.
+  metaPhoneNumberId String? @unique @map("meta_phone_number_id")
+  /// WhatsApp Business Account que contem o numero. Guardado para auditoria e
+  /// para a gestao de templates.
+  metaWabaId String? @map("meta_waba_id")
+
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
@@ -147,6 +167,7 @@ model Clinica {
   agendamentos  Agendamento[]
   campanhas     Campanha[]
   templates     TemplateMensagem[]
+  webhookEventos WebhookEvento[]
 
   @@map("clinicas")
 }
@@ -480,4 +501,43 @@ model TemplateMensagem {
 
   @@unique([clinicaId, nome])
   @@map("templates_mensagem")
+}
+
+/// Evento cru do webhook, guardado antes de qualquer interpretacao (ETP5).
+///
+/// Existe por tres motivos: torna a ingestao idempotente sem depender da
+/// retencao do Redis (`chave_dedup` unica), deixa uma trilha de auditoria do que
+/// a Meta realmente enviou e permite reprocessar um evento cujo tratamento
+/// falhou ou ainda nao existia.
+model WebhookEvento {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  tipo TipoEventoWebhook
+
+  /// Chave de deduplicacao derivada do evento: `msg:<wamid>` para mensagem e
+  /// `status:<wamid>:<status>` para callback de entrega. A Meta reenvia o mesmo
+  /// webhook em caso de timeout, e e esta unique que absorve a repeticao.
+  chaveDedup String @unique @map("chave_dedup")
+
+  waMessageId String? @map("wa_message_id")
+  /// Telefone do paciente (`wa_id`), quando o evento tem um.
+  telefone    String?
+
+  /// Corpo do evento como a Meta mandou.
+  payload Json
+
+  recebidoEm DateTime @default(now()) @map("recebido_em")
+  /// Marcado quando o evento foi transformado em dado de dominio. Os callbacks
+  /// de status ja sao concluidos na ingestao; mensagens recebidas ficam
+  /// pendentes para a Fase 5 (identificacao do lead e atribuicao de origem).
+  processadoEm DateTime? @map("processado_em")
+  erro         String?
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@index([clinicaId, recebidoEm])
+  @@index([clinicaId, tipo, processadoEm])
+  @@index([waMessageId])
+  @@map("webhook_eventos")
 }

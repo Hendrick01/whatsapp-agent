@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { SystemQueueService } from '../queue/system-queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
+import { WhatsappQueueService } from '../whatsapp/whatsapp-queue.service';
 import { HealthController } from './health.controller';
 
 function fakeResponse(): Response & { statusCode?: number } {
@@ -20,6 +21,7 @@ describe('HealthController', () => {
   const prisma = { ping: jest.fn() };
   const redis = { ping: jest.fn() };
   const systemQueue = { contagens: jest.fn() };
+  const whatsappQueue = { contagens: jest.fn() };
 
   let controller: HealthController;
 
@@ -32,6 +34,7 @@ describe('HealthController', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: REDIS_CLIENT, useValue: redis },
         { provide: SystemQueueService, useValue: systemQueue },
+        { provide: WhatsappQueueService, useValue: whatsappQueue },
       ],
     }).compile();
 
@@ -47,6 +50,7 @@ describe('HealthController', () => {
     prisma.ping.mockResolvedValue(undefined);
     redis.ping.mockResolvedValue('PONG');
     systemQueue.contagens.mockResolvedValue({ waiting: 0, active: 0 });
+    whatsappQueue.contagens.mockResolvedValue({ waiting: 0, active: 0 });
 
     const res = fakeResponse();
     const body = await controller.check(res);
@@ -55,6 +59,7 @@ describe('HealthController', () => {
     expect(body.checks.postgres.status).toBe('up');
     expect(body.checks.redis.status).toBe('up');
     expect(body.checks.fila.status).toBe('up');
+    expect(body.checks.filaWhatsapp.status).toBe('up');
     expect(res.statusCode).toBe(HttpStatus.OK);
   });
 
@@ -62,6 +67,7 @@ describe('HealthController', () => {
     prisma.ping.mockRejectedValue(new Error('connection refused'));
     redis.ping.mockResolvedValue('PONG');
     systemQueue.contagens.mockResolvedValue({ waiting: 0 });
+    whatsappQueue.contagens.mockResolvedValue({ waiting: 0 });
 
     const res = fakeResponse();
     const body = await controller.check(res);

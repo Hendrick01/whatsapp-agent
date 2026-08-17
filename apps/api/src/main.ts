@@ -5,7 +5,10 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  // `rawBody` preserva o corpo exato da requisicao, sem o qual nao da para
+  // conferir a assinatura HMAC do webhook da Meta (reserializar o JSON muda os
+  // bytes e quebra o hash).
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   const config = app.get(ConfigService);
 
   app.setGlobalPrefix('api');

@@ -141,13 +141,34 @@ async function semearDominio(clinica: Clinica): Promise<void> {
 async function main(): Promise<void> {
   const nomeClinica = process.env.SEED_CLINICA_NOME ?? 'Clinica Modelo';
 
+  // O webhook descobre a clinica pelo `phone_number_id` do evento, entao o
+  // numero configurado no `.env` precisa estar gravado na clinica (ETP5).
+  const metaPhoneNumberId = process.env.META_PHONE_NUMBER_ID?.trim() || null;
+  const metaWabaId = process.env.META_WABA_ID?.trim() || null;
+
   const clinica = await prisma.clinica.upsert({
     where: { slug: slugificar(nomeClinica) },
-    update: {},
-    create: { nome: nomeClinica, slug: slugificar(nomeClinica) },
+    update: {
+      ...(metaPhoneNumberId ? { metaPhoneNumberId } : {}),
+      ...(metaWabaId ? { metaWabaId } : {}),
+    },
+    create: {
+      nome: nomeClinica,
+      slug: slugificar(nomeClinica),
+      metaPhoneNumberId,
+      metaWabaId,
+    },
   });
 
   console.log(`Clinica "${clinica.nome}" pronta (${clinica.id}).`);
+
+  if (clinica.metaPhoneNumberId) {
+    console.log(`Numero da Meta vinculado: ${clinica.metaPhoneNumberId}.`);
+  } else {
+    console.log(
+      'Sem META_PHONE_NUMBER_ID no .env: o webhook vai descartar eventos ate a clinica ter um numero vinculado.',
+    );
+  }
 
   await semearAdmin(clinica);
   await semearDominio(clinica);

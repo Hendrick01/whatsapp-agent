@@ -1,8 +1,11 @@
+import { EventoWebhookSerializado } from '../whatsapp/payload';
+
 /**
  * Nomes das filas BullMQ.
  *
- * A fila `system` existe para validar a infra (Fase 1). As filas de negocio
- * (ingestao de webhook, envio de mensagem, automacoes) entram nas Fases 4 e 11.
+ * A fila `system` existe para validar a infra (Fase 1); `whatsapp` carrega a
+ * ingestao do webhook (Fase 4). Envio de mensagem e automacoes ganham as suas
+ * nas Fases 6 e 11.
  */
 export const SYSTEM_QUEUE = 'system';
 
@@ -15,4 +18,26 @@ export type SystemJobName = (typeof SystemJob)[keyof typeof SystemJob];
 export interface SystemPingPayload {
   origem: string;
   enviadoEm: string;
+}
+
+/** Fila de ingestao do webhook da Meta (ETP5). */
+export const WHATSAPP_QUEUE = 'whatsapp';
+
+export const WhatsappJob = {
+  EVENTO: 'evento',
+} as const;
+
+export type WhatsappJobName =
+  (typeof WhatsappJob)[keyof typeof WhatsappJob];
+
+/**
+ * Um job por evento do webhook. O `jobId` usado no enfileiramento e a
+ * `chaveDedup` do evento, entao a propria fila recusa a duplicata que a Meta
+ * reenvia; a unique de `webhook_eventos` cobre o caso em que o job antigo ja saiu
+ * do Redis.
+ */
+export interface WhatsappEventoPayload {
+  clinicaId: string;
+  evento: EventoWebhookSerializado;
+  recebidoEm: string;
 }

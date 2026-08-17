@@ -13,6 +13,14 @@ export interface JwtConfig {
   refreshExpiresInDays: number;
 }
 
+export interface MetaConfig {
+  appSecret: string;
+  verifyToken: string;
+  accessToken: string;
+  phoneNumberId: string;
+  wabaId: string;
+}
+
 export interface AppConfig {
   env: string;
   port: number;
@@ -20,6 +28,7 @@ export interface AppConfig {
   database: { url: string };
   redis: RedisConfig;
   jwt: JwtConfig;
+  meta: MetaConfig;
 }
 
 /**
@@ -44,6 +53,13 @@ export const configuration = (): AppConfig => {
       secret: env.JWT_SECRET,
       accessExpiresInMinutes: env.JWT_ACCESS_EXPIRES_IN_MINUTES,
       refreshExpiresInDays: env.JWT_REFRESH_EXPIRES_IN_DAYS,
+    },
+    meta: {
+      appSecret: env.META_APP_SECRET,
+      verifyToken: env.META_VERIFY_TOKEN,
+      accessToken: env.META_ACCESS_TOKEN,
+      phoneNumberId: env.META_PHONE_NUMBER_ID,
+      wabaId: env.META_WABA_ID,
     },
   };
 };

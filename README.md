@@ -3,8 +3,8 @@
 Backend NestJS + painel React para atendimento de leads de WhatsApp, seguindo o
 plano de etapas ETP1–ETP16 documentado no Notion.
 
-> **Status:** Fases 1 (Infra & scaffolding), 2 (Auth & papéis) e 3 (Schema do
-> banco — ETP4) concluídas.
+> **Status:** Fases 1 (Infra & scaffolding), 2 (Auth & papéis), 3 (Schema do
+> banco — ETP4) e 4 (Ingestão do webhook da Meta — ETP2/ETP5) concluídas.
 
 ## Stack (ETP3)
 
@@ -51,6 +51,7 @@ docker compose down -v            # parar e apagar os volumes (banco zerado)
 docker compose exec api npm test -w @whatsapp-agent/api   # testes
 docker compose exec api node scripts/smoke.mjs            # smoke ponta a ponta
 docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api  # isolamento por clínica
+docker compose exec api npm run simula:webhook -w @whatsapp-agent/api  # webhook da Meta ponta a ponta
 docker compose exec api sh -c "cd apps/api && npx prisma migrate dev"  # nova migration
 ```
 
@@ -79,12 +80,14 @@ apps/api                   backend NestJS
   prisma/schema.prisma     schema completo do domínio (ETP4)
   prisma/seed.ts           clínica inicial, admin, campanha orgânica, tags e templates
   scripts/verifica-tenant.ts  prova o isolamento por clínica contra o Postgres
+  scripts/simula-webhook.ts   simula o webhook da Meta (assinado) ponta a ponta
   src/config               validação de env (zod) e configuração tipada
   src/auth                 login, refresh, guards de JWT e papéis
   src/usuarios             CRUD de usuários da clínica (restrito por papel)
   src/prisma               PrismaService, healthcheck do banco e escopo por clínica
   src/redis                cliente ioredis compartilhado
-  src/queue                BullMQ: fila `system`, worker e serviço de enfileiramento
+  src/queue                BullMQ: filas `system` e `whatsapp`, worker de sistema
+  src/whatsapp             webhook da Meta: assinatura, parser, fila e worker
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
@@ -110,19 +113,32 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | POST   | `/api/usuarios`          | ADMIN             | Cria usuário                                     |
 | PATCH  | `/api/usuarios/:id`      | ADMIN             | Altera nome, papel ou situação                   |
 | POST   | `/api/system/queue-ping` | ADMIN             | Enfileira um job de teste                        |
+| GET    | `/api/webhooks/whatsapp` | público (Meta)    | Handshake: devolve `hub.challenge`               |
+| POST   | `/api/webhooks/whatsapp` | público (Meta)    | Recebe eventos; exige assinatura HMAC válida     |
 
 Toda rota é fechada por padrão: o `JwtAuthGuard` é global e só libera o que
 estiver marcado com `@Public()`.
 
+As duas rotas do webhook são públicas para o `JwtAuthGuard` (quem chama é a
+Meta, que não tem token nosso) e protegidas pelos mecanismos da própria Meta: o
+GET exige o verify token, o POST exige assinatura HMAC-SHA256 válida.
+
 Eventos de socket: `system:hello` (na conexão autenticada), `system:pong`
 (resposta a `system:ping`), `system:queue-processed` (emitido pelo worker),
-`system:unauthorized` (handshake sem token válido, seguido de desconexão).
+`system:unauthorized` (handshake sem token válido, seguido de desconexão),
+`whatsapp:mensagem-recebida` e `whatsapp:status-mensagem` (emitidos apenas na
+sala da clínica dona do número).
 
 ## Variáveis de ambiente
 
-Descritas em `.env.example`. As chaves `META_*` já estão declaradas mas só
-passam a ser usadas na Fase 4. `JWT_SECRET` é obrigatória e exige no mínimo 32
+Descritas em `.env.example`. `JWT_SECRET` é obrigatória e exige no mínimo 32
 caracteres — em produção, gere com `openssl rand -hex 32`.
+
+`META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_ACCESS_TOKEN` e
+`META_PHONE_NUMBER_ID` são **obrigatórias quando `NODE_ENV=production`**: a API
+se recusa a subir sem elas, em vez de descobrir a ausência no primeiro webhook.
+Em desenvolvimento, `.env.example` traz valores locais que fazem o simulador
+funcionar de imediato.
 
 ## Modelo de dados (ETP4)
 
@@ -138,6 +154,7 @@ caracteres — em produção, gere com `openssl rand -hex 32`.
 | `agendamentos`       | Consulta com dentista, status e marcos das automações da ETP14.       |
 | `campanhas`          | Origem do tráfego pago (ETP10) e base do ROI da ETP12.               |
 | `templates_mensagem` | Templates aprovados na Meta, obrigatórios fora da janela de 24h.      |
+| `webhook_eventos`    | Evento cru do webhook: dedup, auditoria e reprocessamento (Fase 4).   |
 
 Três desvios conscientes do texto da ETP4, anotados também no topo do
 `schema.prisma`:
@@ -167,13 +184,50 @@ construção: escritas aninhadas, `$queryRaw` e `$executeRaw`.
 `npm run verifica:tenant -w @whatsapp-agent/api` cria duas clínicas
 temporárias, tenta atravessar a fronteira nos dois sentidos e apaga tudo no fim.
 
+## Ingestão do webhook da Meta (ETP2/ETP5)
+
+Caminho de um evento: `POST` assinado → verificação HMAC → parser →
+`clinica` resolvida pelo `phone_number_id` → job no BullMQ → worker grava o
+evento cru → socket da clínica.
+
+- **Assinatura obrigatória.** O `X-Hub-Signature-256` é conferido contra o corpo
+  **cru** da requisição (`rawBody: true` no bootstrap) com comparação em tempo
+  constante. Não há modo de bypass: sem `META_APP_SECRET` o endpoint responde
+  503 em vez de aceitar sem verificar.
+- **Deduplicação em duas camadas.** Cada evento gera uma `chaveDedup`
+  (`msg:<wamid>`, `status:<wamid>:<status>`), usada como `jobId` no BullMQ e como
+  índice único em `webhook_eventos`. A fila absorve o reenvio imediato; a unique
+  cobre o caso do job já ter saído do Redis.
+- **Responde 200 sempre que a requisição é autêntica**, inclusive quando não há
+  nada a fazer (número desconhecido, evento sem id). Qualquer outro status faz a
+  Meta reenviar o mesmo webhook, e reenviar algo que nunca vai dar certo só
+  enche a fila.
+- **Status de entrega nunca regride**: um `sent` atrasado não desmarca uma
+  mensagem já lida, e uma falha é terminal.
+- **Multi-tenant desde já**: a clínica sai de `metadata.phone_number_id` →
+  `clinicas.meta_phone_number_id` (único). Número sem clínica, ou clínica
+  inativa, é registrado no log e descartado.
+
+Mensagem recebida é gravada com `processado_em` nulo de propósito: transformá-la
+em cliente + conversa + mensagem depende da identificação do lead e da
+atribuição de origem, que são a Fase 5. Essa fila de eventos pendentes é por
+onde ela começa.
+
+**O que ficou de fora, e por quê:** o *download* das mídias (a ETP5 pede
+armazenamento do arquivo) não entra aqui. O webhook traz apenas o `media_id`, e
+baixar o binário exige `META_ACCESS_TOKEN` real e uma decisão de armazenamento
+(volume local vs. S3/R2) que depende do provedor de hospedagem — ainda não
+escolhido. Os metadados da mídia (id, mime, nome, sha256, legenda) já são
+extraídos e guardados, então o download é um passo isolado quando houver token e
+destino. Envio de mensagem também não entra: vem junto com a triagem (Fase 6).
+
 ## Próximas fases
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-4. Ingestão do webhook da Meta — assinatura, dedup por `message_id` (ETP2/ETP5)
 5. Identificação do lead e atribuição de origem (ETP5/ETP10)
 6. Motor de triagem do chatbot (ETP11)
+7. Fila multi-atendente (ETP8/ETP9)
 
 ## Decisões técnicas tomadas até aqui
 

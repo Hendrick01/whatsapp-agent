@@ -29,7 +29,24 @@ export const envSchema = z.object({
     .min(32, 'JWT_SECRET precisa de pelo menos 32 caracteres'),
   JWT_ACCESS_EXPIRES_IN_MINUTES: z.coerce.number().int().positive().default(15),
   JWT_REFRESH_EXPIRES_IN_DAYS: z.coerce.number().int().positive().default(7),
+
+  // Meta WhatsApp Cloud API (ETP2/ETP5). Vazias sao aceitas em
+  // desenvolvimento, mas nao ha caminho que aceite webhook sem assinatura: sem
+  // META_APP_SECRET o endpoint responde 503. Em producao sao obrigatorias.
+  META_APP_SECRET: z.string().default(''),
+  META_VERIFY_TOKEN: z.string().default(''),
+  META_ACCESS_TOKEN: z.string().default(''),
+  META_PHONE_NUMBER_ID: z.string().default(''),
+  META_WABA_ID: z.string().default(''),
 });
+
+/** Variaveis da Meta sem as quais a integracao nao funciona em producao. */
+const META_OBRIGATORIAS_EM_PRODUCAO = [
+  'META_APP_SECRET',
+  'META_VERIFY_TOKEN',
+  'META_ACCESS_TOKEN',
+  'META_PHONE_NUMBER_ID',
+] as const;
 
 export type Env = z.infer<typeof envSchema>;
 
@@ -50,6 +67,23 @@ export function validateEnv(
       )
       .join('\n');
     throw new Error(`Variaveis de ambiente invalidas:\n${detalhes}`);
+  }
+
+  // Em producao a integracao com a Meta nao pode subir pela metade: um webhook
+  // sem segredo configurado seria porta aberta, e um token ausente so apareceria
+  // na primeira tentativa de envio.
+  if (parsed.data.NODE_ENV === 'production') {
+    const faltando = META_OBRIGATORIAS_EM_PRODUCAO.filter(
+      (chave) => !parsed.data[chave],
+    );
+
+    if (faltando.length > 0) {
+      throw new Error(
+        `Variaveis de ambiente invalidas:\n${faltando
+          .map((chave) => `  - ${chave}: obrigatoria quando NODE_ENV=production`)
+          .join('\n')}`,
+      );
+    }
   }
 
   return { ...raw, ...parsed.data };

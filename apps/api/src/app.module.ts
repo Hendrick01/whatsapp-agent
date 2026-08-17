@@ -10,6 +10,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 import { SystemModule } from './system/system.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
+import { WhatsappModule } from './whatsapp/whatsapp.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { UsuariosModule } from './usuarios/usuarios.module';
     UsuariosModule,
     RealtimeModule,
     QueueModule,
+    WhatsappModule,
     HealthModule,
     SystemModule,
   ],
