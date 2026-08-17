@@ -460,3 +460,47 @@ export function momentoDoEvento(evento: EventoWebhookSerializado): Date {
 
   return new Date();
 }
+
+/**
+ * Reconstroi o evento a partir do envelope guardado em `webhook_eventos.payload`.
+ *
+ * Usado para reprocessar um evento que ficou pendente ou falhou, sem depender do
+ * job original no Redis — e reaproveitando o mesmo parser da ingestao, para que
+ * nao existam duas interpretacoes do payload da Meta no codigo.
+ */
+export function eventoDoEnvelope(
+  envelope: unknown,
+): EventoWebhook | undefined {
+  if (!envelope || typeof envelope !== 'object') {
+    return undefined;
+  }
+
+  const { metadata, contato, mensagem, status } = envelope as {
+    metadata?: ValorMeta['metadata'];
+    contato?: ContatoMeta;
+    mensagem?: MensagemMeta;
+    status?: StatusMeta;
+  };
+
+  if (!mensagem && !status) {
+    return undefined;
+  }
+
+  return extrairEventos({
+    entry: [
+      {
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              metadata,
+              ...(contato ? { contacts: [contato] } : {}),
+              ...(mensagem ? { messages: [mensagem] } : {}),
+              ...(status ? { statuses: [status] } : {}),
+            },
+          },
+        ],
+      },
+    ],
+  })[0];
+}

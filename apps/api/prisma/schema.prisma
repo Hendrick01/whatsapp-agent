@@ -272,7 +272,10 @@ model Campanha {
   conversas Conversa[]
 
   @@unique([clinicaId, nome])
-  @@index([clinicaId, metaAnuncioId])
+  // Unique (e nao indice) para o upsert da atribuicao automatica: um anuncio da
+  // Meta corresponde a uma unica campanha dentro da clinica. Varios NULL
+  // convivem, entao campanha sem anuncio (organica, UTM) nao e afetada.
+  @@unique([clinicaId, metaAnuncioId])
   @@map("campanhas")
 }
 

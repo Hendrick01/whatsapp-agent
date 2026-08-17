@@ -4,7 +4,8 @@ Backend NestJS + painel React para atendimento de leads de WhatsApp, seguindo o
 plano de etapas ETP1–ETP16 documentado no Notion.
 
 > **Status:** Fases 1 (Infra & scaffolding), 2 (Auth & papéis), 3 (Schema do
-> banco — ETP4) e 4 (Ingestão do webhook da Meta — ETP2/ETP5) concluídas.
+> banco — ETP4), 4 (Ingestão do webhook — ETP2/ETP5) e 5 (Identificação do lead
+> e atribuição de origem — ETP5/ETP10) concluídas.
 
 ## Stack (ETP3)
 
@@ -51,7 +52,8 @@ docker compose down -v            # parar e apagar os volumes (banco zerado)
 docker compose exec api npm test -w @whatsapp-agent/api   # testes
 docker compose exec api node scripts/smoke.mjs            # smoke ponta a ponta
 docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api  # isolamento por clínica
-docker compose exec api npm run simula:webhook -w @whatsapp-agent/api  # webhook da Meta ponta a ponta
+docker compose exec api npm run simula:webhook -w @whatsapp-agent/api  # webhook + identificação ponta a ponta
+docker compose exec api npm run reprocessa:pendentes -w @whatsapp-agent/api  # retoma eventos pendentes
 docker compose exec api sh -c "cd apps/api && npx prisma migrate dev"  # nova migration
 ```
 
@@ -81,6 +83,7 @@ apps/api                   backend NestJS
   prisma/seed.ts           clínica inicial, admin, campanha orgânica, tags e templates
   scripts/verifica-tenant.ts  prova o isolamento por clínica contra o Postgres
   scripts/simula-webhook.ts   simula o webhook da Meta (assinado) ponta a ponta
+  scripts/reprocessa-pendentes.ts  retoma eventos cuja identificação falhou
   src/config               validação de env (zod) e configuração tipada
   src/auth                 login, refresh, guards de JWT e papéis
   src/usuarios             CRUD de usuários da clínica (restrito por papel)
@@ -88,6 +91,7 @@ apps/api                   backend NestJS
   src/redis                cliente ioredis compartilhado
   src/queue                BullMQ: filas `system` e `whatsapp`, worker de sistema
   src/whatsapp             webhook da Meta: assinatura, parser, fila e worker
+  src/atendimento          identificação do lead e atribuição de origem
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
@@ -126,8 +130,9 @@ GET exige o verify token, o POST exige assinatura HMAC-SHA256 válida.
 Eventos de socket: `system:hello` (na conexão autenticada), `system:pong`
 (resposta a `system:ping`), `system:queue-processed` (emitido pelo worker),
 `system:unauthorized` (handshake sem token válido, seguido de desconexão),
-`whatsapp:mensagem-recebida` e `whatsapp:status-mensagem` (emitidos apenas na
-sala da clínica dona do número).
+`whatsapp:mensagem-recebida` e `whatsapp:status-mensagem` (ingestão crua) e
+`atendimento:mensagem` (já com cliente, conversa e origem resolvidos) — os três
+últimos emitidos apenas na sala da clínica dona do número.
 
 ## Variáveis de ambiente
 
@@ -208,10 +213,11 @@ evento cru → socket da clínica.
   `clinicas.meta_phone_number_id` (único). Número sem clínica, ou clínica
   inativa, é registrado no log e descartado.
 
-Mensagem recebida é gravada com `processado_em` nulo de propósito: transformá-la
-em cliente + conversa + mensagem depende da identificação do lead e da
-atribuição de origem, que são a Fase 5. Essa fila de eventos pendentes é por
-onde ela começa.
+Mensagem recebida é gravada com `processado_em` nulo e só é concluída pela
+identificação do lead (abaixo). Se essa etapa falhar, o motivo fica em
+`webhook_eventos.erro`, o BullMQ refaz o job e, esgotadas as tentativas,
+`npm run reprocessa:pendentes` retoma a partir do evento guardado — sem depender
+do Redis.
 
 **O que ficou de fora, e por quê:** o *download* das mídias (a ETP5 pede
 armazenamento do arquivo) não entra aqui. O webhook traz apenas o `media_id`, e
@@ -221,13 +227,42 @@ escolhido. Os metadados da mídia (id, mime, nome, sha256, legenda) já são
 extraídos e guardados, então o download é um passo isolado quando houver token e
 destino. Envio de mensagem também não entra: vem junto com a triagem (Fase 6).
 
+## Identificação do lead e atribuição de origem (ETP5/ETP10)
+
+Cada evento `MENSAGEM_RECEBIDA` vira dado de domínio em uma única transação:
+cliente, conversa, mensagem, campanha e a conclusão do evento.
+
+- **Recorrente por telefone (ETP1).** O telefone (único por `clinica_id`) é a
+  chave: quem já está cadastrado com nome e tratamento pula a triagem e a
+  conversa nasce em `AGUARDANDO` (fila). Lead novo nasce em `BOT`, para a triagem
+  da Fase 6. Um lead que abandonou o bot antes de informar o tratamento volta
+  para o bot — mandá-lo para a fila entregaria ao atendente uma conversa vazia.
+- **Uma conversa por "entrada".** Mensagem nova entra na conversa aberta do
+  cliente, se houver; conversa encerrada não é reaberta, a volta abre outra.
+- **Origem (ETP10), nesta ordem:** `referral` do webhook → UTM no texto →
+  palavra-chave do link `wa.me/...?text=FACEBOOK` → `Orgânico`. O `referral`
+  ganha porque não depende do usuário, que pode editar o texto do link.
+- **Campanha do anúncio é criada automaticamente** quando ainda não existe,
+  amarrada pelo `meta_anuncio_id` (não pelo nome, que a clínica pode renomear).
+  Sem isso, todo lead de um anúncio novo ficaria órfão e o ROI da ETP12 não
+  fecharia. Origem por palavra-chave do link **não** cria campanha: ela diz o
+  canal, não a campanha.
+- **First touch preservado**: origem e campanha do cliente nunca são
+  sobrescritas; a atribuição da entrada específica fica na conversa, com o
+  `referral` cru guardado para auditoria.
+- **Paciente que volta a falar sai de um estado terminal do kanban**
+  (Concluído/Perdido/Faltou → Em Atendimento).
+- **Idempotência** pela unique de `mensagens.wa_message_id`: como o insert da
+  mensagem está na mesma transação dos contadores, uma reentrega da Meta não
+  duplica mensagem nem incrementa "não lidas" duas vezes.
+
 ## Próximas fases
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-5. Identificação do lead e atribuição de origem (ETP5/ETP10)
-6. Motor de triagem do chatbot (ETP11)
-7. Fila multi-atendente (ETP8/ETP9)
+6. Motor de triagem do chatbot — botões/listas, horário comercial (ETP11)
+7. Fila multi-atendente — claim, auto-liberação de 15 min (ETP8/ETP9)
+8. Painel de conversas — 3 colunas, tempo real (ETP6)
 
 ## Decisões técnicas tomadas até aqui
 

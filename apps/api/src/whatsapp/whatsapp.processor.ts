@@ -2,33 +2,41 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Prisma, TipoEventoWebhook } from '@prisma/client';
 import { Job } from 'bullmq';
+import { IdentificacaoService } from '../atendimento/identificacao.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   WHATSAPP_QUEUE,
   WhatsappEventoPayload,
 } from '../queue/queue.constants';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { EventoWebhookSerializado, statusSubstituiveis } from './payload';
+import {
+  EventoMensagemRecebida,
+  EventoWebhookSerializado,
+  statusSubstituiveis,
+} from './payload';
 
 export interface ResultadoProcessamento {
   duplicado: boolean;
   eventoId?: string;
   /** Mensagens cujo status de entrega foi atualizado. */
   mensagensAtualizadas?: number;
+  /** Conversa que recebeu a mensagem, quando houve identificacao (Fase 5). */
+  conversaId?: string;
 }
 
 /**
  * Worker da ingestao do webhook (ETP5).
  *
- * O que esta fase conclui:
+ * Responsabilidades:
  *   - grava o evento cru, de forma idempotente (`chave_dedup` unica);
  *   - aplica callbacks de entrega/leitura nas mensagens que nos enviamos;
+ *   - entrega mensagem recebida para o IdentificacaoService (Fase 5), que cria
+ *     cliente, conversa e mensagem e marca o evento como processado;
  *   - avisa o painel pelo socket da clinica.
  *
- * Mensagem recebida fica gravada com `processado_em` nulo de proposito: virar
- * cliente + conversa + mensagem depende da identificacao do lead e da atribuicao
- * de origem, que sao a Fase 5 (ETP5/ETP10). A fila de eventos pendentes e
- * justamente por onde ela vai comecar.
+ * Se a identificacao falhar, o motivo fica em `webhook_eventos.erro` e o evento
+ * segue pendente: o job e refeito pelo BullMQ e, esgotadas as tentativas, o
+ * script `reprocessa:pendentes` retoma de onde parou.
  */
 @Processor(WHATSAPP_QUEUE)
 export class WhatsappProcessor extends WorkerHost {
@@ -37,6 +45,7 @@ export class WhatsappProcessor extends WorkerHost {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
+    private readonly identificacao: IdentificacaoService,
   ) {
     super();
   }
@@ -65,8 +74,8 @@ export class WhatsappProcessor extends WorkerHost {
         ? await this.aplicarStatus(prisma, evento)
         : undefined;
 
-    // Status e notificacoes avulsas terminam aqui; mensagem recebida segue
-    // pendente para a Fase 5.
+    // Status e notificacoes avulsas terminam na ingestao; mensagem recebida so e
+    // concluida pela identificacao do lead, logo abaixo.
     const concluido = evento.tipo !== 'MENSAGEM_RECEBIDA';
 
     try {
@@ -86,7 +95,17 @@ export class WhatsappProcessor extends WorkerHost {
 
       this.notificar(clinicaId, registro.id, evento, mensagensAtualizadas);
 
-      return { duplicado: false, eventoId: registro.id, mensagensAtualizadas };
+      const conversaId =
+        evento.tipo === 'MENSAGEM_RECEBIDA'
+          ? await this.identificar(clinicaId, evento, registro.id)
+          : undefined;
+
+      return {
+        duplicado: false,
+        eventoId: registro.id,
+        mensagensAtualizadas,
+        conversaId,
+      };
     } catch (erro) {
       // Duas entregas simultaneas do mesmo evento: a unique decide quem grava.
       if (
@@ -98,6 +117,48 @@ export class WhatsappProcessor extends WorkerHost {
         );
         return { duplicado: true };
       }
+
+      throw erro;
+    }
+  }
+
+  /**
+   * Entrega a mensagem para a Fase 5. O erro e registrado no evento antes de
+   * subir: assim o motivo fica visivel no banco mesmo depois de o job estourar as
+   * tentativas, e o reprocessamento sabe o que retomar.
+   */
+  private async identificar(
+    clinicaId: string,
+    evento: Extract<EventoWebhookSerializado, { tipo: 'MENSAGEM_RECEBIDA' }>,
+    eventoId: string,
+  ): Promise<string | undefined> {
+    const comData: EventoMensagemRecebida = {
+      ...evento,
+      enviadaEm: new Date(evento.enviadaEm),
+    };
+
+    try {
+      const resultado = await this.identificacao.processarMensagem(
+        clinicaId,
+        comData,
+        eventoId,
+      );
+
+      return resultado.conversaId;
+    } catch (erro) {
+      const motivo = erro instanceof Error ? erro.message : String(erro);
+
+      this.logger.error(
+        `Identificacao do lead falhou para ${evento.waMessageId}: ${motivo}`,
+      );
+
+      await this.prisma
+        .paraClinica(clinicaId)
+        .webhookEvento.update({
+          where: { id: eventoId },
+          data: { erro: motivo.slice(0, 500) },
+        })
+        .catch(() => undefined);
 
       throw erro;
     }

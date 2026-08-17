@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { AtendimentoModule } from './atendimento/atendimento.module';
 import { AuthModule } from './auth/auth.module';
 import { configuration } from './config/configuration';
 import { validateEnv } from './config/env.validation';
@@ -26,6 +27,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     RedisModule,
     AuthModule,
     UsuariosModule,
+    AtendimentoModule,
     RealtimeModule,
     QueueModule,
     WhatsappModule,

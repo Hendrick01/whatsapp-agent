@@ -1,5 +1,6 @@
 import { Prisma, StatusEntrega, TipoMensagem } from '@prisma/client';
 import { Job } from 'bullmq';
+import { IdentificacaoService } from '../atendimento/identificacao.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { WhatsappEventoPayload } from '../queue/queue.constants';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -50,11 +51,16 @@ function erroP2002(): Prisma.PrismaClientKnownRequestError {
 }
 
 describe('WhatsappProcessor', () => {
-  const webhookEvento = { findUnique: jest.fn(), create: jest.fn() };
+  const webhookEvento = {
+    findUnique: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+  };
   const mensagem = { updateMany: jest.fn() };
   const escopado = { webhookEvento, mensagem };
   const prisma = { paraClinica: jest.fn(() => escopado) };
   const realtime = { broadcastParaClinica: jest.fn() };
+  const identificacao = { processarMensagem: jest.fn() };
 
   let processor: WhatsappProcessor;
 
@@ -64,10 +70,16 @@ describe('WhatsappProcessor', () => {
     webhookEvento.findUnique.mockResolvedValue(null);
     webhookEvento.create.mockResolvedValue({ id: 'evento-1' });
     mensagem.updateMany.mockResolvedValue({ count: 0 });
+    webhookEvento.update.mockResolvedValue({ id: 'evento-1' });
+    identificacao.processarMensagem.mockResolvedValue({
+      conversaId: 'conversa-1',
+      duplicada: false,
+    });
 
     processor = new WhatsappProcessor(
       prisma as unknown as PrismaService,
       realtime as unknown as RealtimeGateway,
+      identificacao as unknown as IdentificacaoService,
     );
   });
 
@@ -77,7 +89,7 @@ describe('WhatsappProcessor', () => {
     expect(prisma.paraClinica).toHaveBeenCalledWith(CLINICA_ID);
   });
 
-  it('grava mensagem recebida como pendente para a Fase 5', async () => {
+  it('grava o evento pendente e deixa a identificacao concluir', async () => {
     const resultado = await processor.process(job(mensagemRecebida));
 
     expect(resultado).toMatchObject({ duplicado: false, eventoId: 'evento-1' });
@@ -203,6 +215,50 @@ describe('WhatsappProcessor', () => {
     await processor.process(job(statusEntregue));
 
     expect(ordem).toEqual(['status', 'evento']);
+  });
+
+  it('entrega a mensagem recebida para a identificacao, com a data reconstruida', async () => {
+    const resultado = await processor.process(job(mensagemRecebida));
+
+    expect(identificacao.processarMensagem).toHaveBeenCalledWith(
+      CLINICA_ID,
+      expect.objectContaining({
+        waMessageId: 'wamid.ABC',
+        enviadaEm: new Date('2026-08-17T12:00:00.000Z'),
+      }),
+      'evento-1',
+    );
+    expect(resultado.conversaId).toBe('conversa-1');
+  });
+
+  it('nao chama a identificacao para callback de status', async () => {
+    await processor.process(job(statusEntregue));
+
+    expect(identificacao.processarMensagem).not.toHaveBeenCalled();
+  });
+
+  it('registra o motivo no evento quando a identificacao falha, e propaga', async () => {
+    identificacao.processarMensagem.mockRejectedValue(
+      new Error('banco fora do ar'),
+    );
+
+    await expect(processor.process(job(mensagemRecebida))).rejects.toThrow(
+      'banco fora do ar',
+    );
+
+    expect(webhookEvento.update).toHaveBeenCalledWith({
+      where: { id: 'evento-1' },
+      data: { erro: 'banco fora do ar' },
+    });
+  });
+
+  it('nao esconde a falha da identificacao se o registro do erro tambem falhar', async () => {
+    identificacao.processarMensagem.mockRejectedValue(new Error('falha real'));
+    webhookEvento.update.mockRejectedValue(new Error('banco inacessivel'));
+
+    await expect(processor.process(job(mensagemRecebida))).rejects.toThrow(
+      'falha real',
+    );
   });
 
   it('notificacao avulsa e apenas registrada, sem broadcast', async () => {

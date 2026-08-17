@@ -12,7 +12,7 @@
  *
  *   docker compose exec api npm run simula:webhook -w @whatsapp-agent/api
  */
-import { PrismaClient, StatusEntrega } from '@prisma/client';
+import { PrismaClient, StatusConversa, StatusEntrega } from '@prisma/client';
 import { assinarPayload, HEADER_ASSINATURA } from '../src/whatsapp/assinatura';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
@@ -27,6 +27,12 @@ const WAMID_TEXTO = `wamid.SIM-TEXTO-${EXECUCAO}`;
 const WAMID_IMAGEM = `wamid.SIM-IMAGEM-${EXECUCAO}`;
 const WAMID_BOTAO = `wamid.SIM-BOTAO-${EXECUCAO}`;
 const WAMID_ENVIADA = `wamid.SIM-SAIDA-${EXECUCAO}`;
+const TELEFONE_ORGANICO = '5511987650001';
+const TELEFONE_UTM = '5511987650002';
+const WAMID_ORGANICO = `wamid.SIM-ORGANICO-${EXECUCAO}`;
+const WAMID_UTM = `wamid.SIM-UTM-${EXECUCAO}`;
+const WAMID_SEGUNDA = `wamid.SIM-SEGUNDA-${EXECUCAO}`;
+const ANUNCIO = `12021000000${EXECUCAO}`.slice(0, 15);
 
 const prisma = new PrismaClient();
 
@@ -76,8 +82,10 @@ function mensagens(
   phoneNumberId: string,
   ...lista: Record<string, unknown>[]
 ): Record<string, unknown> {
+  const telefone = (lista[0]?.from as string) ?? TELEFONE;
+
   return envelope(phoneNumberId, {
-    contacts: [{ wa_id: TELEFONE, profile: { name: 'Paciente Simulado' } }],
+    contacts: [{ wa_id: telefone, profile: { name: 'Paciente Simulado' } }],
     messages: lista,
   });
 }
@@ -127,6 +135,31 @@ async function esperarEvento(
 
     if (evento) {
       return evento;
+    }
+
+    await new Promise((resolver) => setTimeout(resolver, 250));
+  }
+
+  return null;
+}
+
+/** O worker e assincrono: espera a mensagem virar dado de dominio. */
+async function esperarMensagem(waMessageId: string, tentativas = 40) {
+  for (let tentativa = 0; tentativa < tentativas; tentativa += 1) {
+    const mensagem = await prisma.mensagem.findUnique({
+      where: { waMessageId },
+      include: {
+        conversa: {
+          include: {
+            cliente: { include: { campanha: true } },
+            campanha: true,
+          },
+        },
+      },
+    });
+
+    if (mensagem) {
+      return mensagem;
     }
 
     await new Promise((resolver) => setTimeout(resolver, 250));
@@ -231,7 +264,8 @@ async function main(): Promise<void> {
       text: { body: 'Oi, vi o anuncio de implante' },
       referral: {
         source_type: 'ad',
-        source_id: '120210000000000',
+        source_id: ANUNCIO,
+        source_url: 'https://fb.me/simulado',
         headline: 'Implante com 20% off',
       },
     },
@@ -269,10 +303,6 @@ async function main(): Promise<void> {
   const eventoTexto = await esperarEvento(`msg:${WAMID_TEXTO}`);
   conferir(eventoTexto !== null, 'evento da mensagem de texto gravado');
   conferir(
-    eventoTexto?.processadoEm === null,
-    'mensagem recebida fica pendente para a Fase 5 (processado_em nulo)',
-  );
-  conferir(
     (await esperarEvento(`msg:${WAMID_IMAGEM}`)) !== null,
     'evento da imagem gravado',
   );
@@ -298,7 +328,7 @@ async function main(): Promise<void> {
     'nome de perfil preservado no payload (a Fase 5 depende dele)',
   );
   conferir(
-    payload?.mensagem?.referral?.source_id === '120210000000000',
+    payload?.mensagem?.referral?.source_id === ANUNCIO,
     'referral do anuncio preservado no payload (ETP10)',
   );
 
@@ -332,18 +362,168 @@ async function main(): Promise<void> {
     `evento de phone_number_id desconhecido e descartado com 200 (veio ${JSON.stringify(outroNumero.corpo)})`,
   );
 
+  console.log('\nidentificacao do lead (Fase 5):');
+  const mensagemTexto = await esperarMensagem(WAMID_TEXTO);
+  conferir(mensagemTexto !== null, 'mensagem virou registro de dominio');
+  conferir(
+    mensagemTexto?.conversa.cliente.telefone === TELEFONE,
+    'cliente criado com o telefone do remetente',
+  );
+  conferir(
+    mensagemTexto?.conversa.cliente.nome === 'Paciente Simulado',
+    'nome do perfil do WhatsApp virou nome do cliente',
+  );
+  conferir(
+    mensagemTexto?.conversa.status === StatusConversa.BOT,
+    `lead novo vai para a triagem do bot (veio ${mensagemTexto?.conversa.status})`,
+  );
+  conferir(
+    mensagemTexto?.remetente === 'CLIENTE',
+    'mensagem registrada como enviada pelo cliente',
+  );
+  conferir(
+    mensagemTexto?.conversa.ultimaMensagemClienteEm !== null,
+    'janela de 24h aberta pela mensagem do cliente (ETP2)',
+  );
+  conferir(
+    (await esperarEvento(`msg:${WAMID_TEXTO}`))?.processadoEm !== null,
+    'evento concluido pela identificacao (processado_em preenchido)',
+  );
+
+  console.log('\natribuicao de origem (ETP10):');
+  conferir(
+    mensagemTexto?.conversa.cliente.origem === 'Facebook',
+    `origem do lead pago veio do referral (veio ${mensagemTexto?.conversa.cliente.origem})`,
+  );
+  conferir(
+    mensagemTexto?.conversa.cliente.campanha?.metaAnuncioId === ANUNCIO,
+    'campanha criada automaticamente e amarrada ao anuncio',
+  );
+  conferir(
+    mensagemTexto?.conversa.cliente.campanha?.nome === 'Implante com 20% off',
+    `campanha nomeada pelo titulo do anuncio (veio ${mensagemTexto?.conversa.cliente.campanha?.nome})`,
+  );
+  conferir(
+    mensagemTexto?.conversa.campanhaId ===
+      mensagemTexto?.conversa.cliente.campanhaId,
+    'conversa e cliente apontam para a mesma campanha nesta entrada',
+  );
+
+  const midia = await esperarMensagem(WAMID_IMAGEM);
+  conferir(
+    midia?.arquivoId === '9876543210' && midia?.arquivoMime === 'image/jpeg',
+    'metadados da midia guardados na mensagem',
+  );
+  conferir(
+    midia?.conversaId === mensagemTexto?.conversaId,
+    'as tres mensagens do mesmo paciente ficaram na mesma conversa',
+  );
+
+  console.log('\nlead organico e UTM:');
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_ORGANICO,
+      from: TELEFONE_ORGANICO,
+      timestamp: agora(),
+      type: 'text',
+      text: { body: 'Bom dia, queria marcar uma limpeza' },
+    }),
+  );
+  const organica = await esperarMensagem(WAMID_ORGANICO);
+  conferir(
+    organica?.conversa.cliente.origem === 'Orgânico',
+    `lead sem parametro recebe o rotulo "Orgânico" (veio ${organica?.conversa.cliente.origem})`,
+  );
+  conferir(
+    organica?.conversa.cliente.campanha?.nome === 'Orgânico',
+    'lead organico ligado a campanha "Orgânico" do seed',
+  );
+
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_UTM,
+      from: TELEFONE_UTM,
+      timestamp: agora(),
+      type: 'text',
+      text: { body: `utm_source=google&utm_medium=cpc&utm_campaign=clareamento_${EXECUCAO}` },
+    }),
+  );
+  const porUtm = await esperarMensagem(WAMID_UTM);
+  conferir(
+    porUtm?.conversa.cliente.origem === 'Google',
+    `UTM define o canal quando nao ha referral (veio ${porUtm?.conversa.cliente.origem})`,
+  );
+  conferir(
+    porUtm?.conversa.cliente.campanha?.utmCampaign === `clareamento_${EXECUCAO}`,
+    'campanha criada a partir do utm_campaign',
+  );
+
+  console.log('\npaciente recorrente (ETP1):');
+  await prisma.cliente.update({
+    where: { id: organica!.conversa.cliente.id },
+    data: { tratamento: 'Limpeza' },
+  });
+  await prisma.conversa.update({
+    where: { id: organica!.conversaId },
+    data: { status: StatusConversa.ENCERRADA, encerradaEm: new Date() },
+  });
+
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_SEGUNDA,
+      from: TELEFONE_ORGANICO,
+      timestamp: agora(),
+      type: 'text',
+      text: { body: 'Oi, voltei para marcar retorno' },
+    }),
+  );
+  const retorno = await esperarMensagem(WAMID_SEGUNDA);
+  conferir(
+    retorno?.conversa.cliente.id === organica?.conversa.cliente.id,
+    'paciente reconhecido pelo telefone, sem cadastro duplicado',
+  );
+  conferir(
+    retorno?.conversa.status === StatusConversa.AGUARDANDO,
+    `recorrente com cadastro completo vai direto para a fila (veio ${retorno?.conversa.status})`,
+  );
+  conferir(
+    retorno?.conversaId !== organica?.conversaId,
+    'conversa encerrada nao e reaberta: a volta abre uma nova',
+  );
+
+  console.log('\nreentrega da Meta:');
+  const naoLidasAntes = (
+    await prisma.conversa.findUnique({
+      where: { id: mensagemTexto!.conversaId },
+      select: { naoLidas: true },
+    })
+  )?.naoLidas;
+  await postar(corpoTexto);
+  await new Promise((resolver) => setTimeout(resolver, 1500));
+  const naoLidasDepois = (
+    await prisma.conversa.findUnique({
+      where: { id: mensagemTexto!.conversaId },
+      select: { naoLidas: true },
+    })
+  )?.naoLidas;
+  conferir(
+    naoLidasAntes === naoLidasDepois,
+    `reenvio nao incrementa o contador de nao lidas (${naoLidasAntes} -> ${naoLidasDepois})`,
+  );
+  conferir(
+    (await prisma.mensagem.count({
+      where: { waMessageId: { contains: EXECUCAO }, remetente: 'CLIENTE' },
+    })) === 6,
+    'nenhuma mensagem duplicada no dominio',
+  );
+
   console.log('\ncallbacks de entrega:');
   // Uma mensagem "nossa" precisa existir para o status ter onde ser aplicado.
-  const cliente = await prisma.cliente.create({
-    data: { clinicaId: clinica.id, telefone: TELEFONE, nome: 'Paciente Simulado' },
-  });
-  const conversa = await prisma.conversa.create({
-    data: { clinicaId: clinica.id, clienteId: cliente.id },
-  });
+  const cliente = mensagemTexto!.conversa.cliente;
   await prisma.mensagem.create({
     data: {
       clinicaId: clinica.id,
-      conversaId: conversa.id,
+      conversaId: mensagemTexto!.conversaId,
       remetente: 'ATENDENTE',
       texto: 'Bom dia! Podemos agendar?',
       waMessageId: WAMID_ENVIADA,
@@ -437,7 +617,25 @@ async function main(): Promise<void> {
 
   console.log('\nlimpeza:');
   // O cascade do cliente leva conversa e mensagem.
-  await prisma.cliente.delete({ where: { id: cliente.id } });
+  await prisma.cliente.deleteMany({
+    where: {
+      id: {
+        in: [
+          cliente.id,
+          organica!.conversa.cliente.id,
+          porUtm!.conversa.cliente.id,
+        ],
+      },
+    },
+  });
+  await prisma.campanha.deleteMany({
+    where: {
+      OR: [
+        { metaAnuncioId: ANUNCIO },
+        { utmCampaign: `clareamento_${EXECUCAO}` },
+      ],
+    },
+  });
   const apagados = await prisma.webhookEvento.deleteMany({
     where: {
       OR: [
