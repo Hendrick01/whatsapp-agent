@@ -3,8 +3,10 @@ import {
   CategoriaTemplate,
   Clinica,
   PapelUsuario,
+  Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { HORARIO_PADRAO } from '../src/atendimento/horario';
 import * as bcrypt from 'bcryptjs';
 
 /**
@@ -157,10 +159,23 @@ async function main(): Promise<void> {
       slug: slugificar(nomeClinica),
       metaPhoneNumberId,
       metaWabaId,
+      // Gravado explicito para a clinica ter o que editar depois; o codigo cai
+      // neste mesmo default se a coluna estiver nula (ETP11).
+      horarioAtendimento: HORARIO_PADRAO as unknown as Prisma.InputJsonValue,
     },
   });
 
   console.log(`Clinica "${clinica.nome}" pronta (${clinica.id}).`);
+
+  if (!clinica.horarioAtendimento) {
+    await prisma.clinica.update({
+      where: { id: clinica.id },
+      data: {
+        horarioAtendimento: HORARIO_PADRAO as unknown as Prisma.InputJsonValue,
+      },
+    });
+    console.log('Horario de atendimento padrao gravado (seg-sex 8-18, sab 8-12).');
+  }
 
   if (clinica.metaPhoneNumberId) {
     console.log(`Numero da Meta vinculado: ${clinica.metaPhoneNumberId}.`);

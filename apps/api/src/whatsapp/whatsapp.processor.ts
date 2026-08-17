@@ -2,7 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Prisma, TipoEventoWebhook } from '@prisma/client';
 import { Job } from 'bullmq';
-import { IdentificacaoService } from '../atendimento/identificacao.service';
+import { EntradaService } from '../atendimento/entrada.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   WHATSAPP_QUEUE,
@@ -45,7 +45,7 @@ export class WhatsappProcessor extends WorkerHost {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
-    private readonly identificacao: IdentificacaoService,
+    private readonly entrada: EntradaService,
   ) {
     super();
   }
@@ -123,9 +123,9 @@ export class WhatsappProcessor extends WorkerHost {
   }
 
   /**
-   * Entrega a mensagem para a Fase 5. O erro e registrado no evento antes de
-   * subir: assim o motivo fica visivel no banco mesmo depois de o job estourar as
-   * tentativas, e o reprocessamento sabe o que retomar.
+   * Entrega a mensagem ao dominio (identificacao + triagem). O erro e registrado
+   * no evento antes de subir: assim o motivo fica visivel no banco mesmo depois de
+   * o job estourar as tentativas, e o reprocessamento sabe o que retomar.
    */
   private async identificar(
     clinicaId: string,
@@ -138,18 +138,18 @@ export class WhatsappProcessor extends WorkerHost {
     };
 
     try {
-      const resultado = await this.identificacao.processarMensagem(
+      const { identificacao } = await this.entrada.processarMensagem(
         clinicaId,
         comData,
         eventoId,
       );
 
-      return resultado.conversaId;
+      return identificacao.conversaId;
     } catch (erro) {
       const motivo = erro instanceof Error ? erro.message : String(erro);
 
       this.logger.error(
-        `Identificacao do lead falhou para ${evento.waMessageId}: ${motivo}`,
+        `Processamento da mensagem ${evento.waMessageId} falhou: ${motivo}`,
       );
 
       await this.prisma

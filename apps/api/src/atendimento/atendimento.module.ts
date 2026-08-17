@@ -1,14 +1,18 @@
 import { Module } from '@nestjs/common';
 import { RealtimeModule } from '../realtime/realtime.module';
+import { EnvioModule } from '../whatsapp/envio.module';
+import { EntradaService } from './entrada.service';
 import { IdentificacaoService } from './identificacao.service';
+import { TriagemService } from './triagem.service';
 
 /**
- * Dominio do atendimento. Nesta fase, so a entrada: identificar o lead e
- * atribuir a origem (ETP5/ETP10). Fila, painel e kanban vem nas Fases 7 a 9.
+ * Dominio do atendimento: identificacao do lead e atribuicao de origem
+ * (ETP5/ETP10) mais a triagem automatica do bot (ETP11). Fila, painel e kanban
+ * vem nas Fases 7 a 9.
  */
 @Module({
-  imports: [RealtimeModule],
-  providers: [IdentificacaoService],
-  exports: [IdentificacaoService],
+  imports: [RealtimeModule, EnvioModule],
+  providers: [IdentificacaoService, TriagemService, EntradaService],
+  exports: [EntradaService, IdentificacaoService, TriagemService],
 })
 export class AtendimentoModule {}

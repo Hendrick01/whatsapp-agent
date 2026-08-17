@@ -1,0 +1,448 @@
+import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { EnvioService } from '../whatsapp/envio.service';
+import { EventoMensagemRecebida } from '../whatsapp/payload';
+import { HORARIO_PADRAO } from './horario';
+import { Textos } from './triagem.mensagens';
+import {
+  interpretarIdade,
+  MAX_TENTATIVAS,
+  normalizarNome,
+  TriagemService,
+} from './triagem.service';
+
+const CLINICA = 'clinica-1';
+const CONVERSA = 'conversa-1';
+const CLIENTE = 'cliente-1';
+
+/** Segunda-feira, 10:00 em Sao Paulo. */
+const NO_HORARIO = new Date('2026-08-17T13:00:00.000Z');
+/** Segunda-feira, 02:00 em Sao Paulo. */
+const FORA_DO_HORARIO = new Date('2026-08-17T05:00:00.000Z');
+
+function evento(
+  parcial: Partial<EventoMensagemRecebida> = {},
+): EventoMensagemRecebida {
+  return {
+    tipo: 'MENSAGEM_RECEBIDA',
+    chaveDedup: 'msg:wamid.X',
+    waMessageId: 'wamid.X',
+    telefone: '5511987654321',
+    tipoMensagem: TipoMensagem.TEXTO,
+    texto: 'Oi',
+    enviadaEm: NO_HORARIO,
+    payload: {},
+    ...parcial,
+  };
+}
+
+describe('TriagemService', () => {
+  const conversa = { findUnique: jest.fn(), update: jest.fn() };
+  const cliente = { update: jest.fn() };
+  const clinica = { findUniqueOrThrow: jest.fn() };
+  const escopado = { conversa, cliente };
+  const prisma = { paraClinica: jest.fn(() => escopado), clinica };
+  const envio = {
+    enviarTexto: jest.fn(),
+    enviarLista: jest.fn(),
+    enviarBotoes: jest.fn(),
+  };
+
+  let service: TriagemService;
+
+  /** Estado da conversa que o servico vai ler. */
+  function conversaNoBot(
+    etapaBot: EtapaBot,
+    dadosCliente: Partial<{
+      nome: string | null;
+      idade: number | null;
+      tratamento: string | null;
+    }> = {},
+    tentativasBot = 0,
+  ): void {
+    conversa.findUnique.mockResolvedValue({
+      id: CONVERSA,
+      status: StatusConversa.BOT,
+      etapaBot,
+      tentativasBot,
+      cliente: {
+        id: CLIENTE,
+        nome: 'Maria',
+        idade: 34,
+        tratamento: null,
+        ...dadosCliente,
+      },
+    });
+  }
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    prisma.paraClinica.mockReturnValue(escopado);
+    conversa.update.mockResolvedValue({});
+    cliente.update.mockResolvedValue({});
+    envio.enviarTexto.mockResolvedValue({ waMessageId: 'x', simulado: true });
+    envio.enviarLista.mockResolvedValue({ waMessageId: 'y', simulado: true });
+    clinica.findUniqueOrThrow.mockResolvedValue({
+      nome: 'Clinica Modelo',
+      fusoHorario: 'America/Sao_Paulo',
+      horarioAtendimento: HORARIO_PADRAO,
+    });
+
+    service = new TriagemService(
+      prisma as unknown as PrismaService,
+      envio as unknown as EnvioService,
+    );
+  });
+
+  describe('fora do horario comercial (ETP11)', () => {
+    beforeEach(() => conversaNoBot(EtapaBot.NAO_INICIADA));
+
+    it('informa o retorno e encerra a conversa, sem coletar dados', async () => {
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        FORA_DO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('FORA_DE_HORARIO');
+      expect(envio.enviarTexto).toHaveBeenCalledTimes(1);
+      expect(envio.enviarTexto.mock.calls[0][2]).toContain('hoje às 08:00');
+      expect(envio.enviarLista).not.toHaveBeenCalled();
+      expect(cliente.update).not.toHaveBeenCalled();
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: StatusConversa.ENCERRADA,
+            etapaBot: EtapaBot.ENCERRADA_FORA_DE_HORARIO,
+            encerradaEm: expect.any(Date),
+          }),
+        }),
+      );
+    });
+
+    it('horario invalido no banco cai no padrao, em vez de deixar a clinica sem horario', async () => {
+      clinica.findUniqueOrThrow.mockResolvedValue({
+        nome: 'Clinica Modelo',
+        fusoHorario: 'America/Sao_Paulo',
+        horarioAtendimento: { '9': 'aberto' },
+      });
+
+      await service.processar(CLINICA, CONVERSA, evento(), FORA_DO_HORARIO);
+
+      expect(envio.enviarTexto.mock.calls[0][2]).toContain('hoje às 08:00');
+    });
+
+    it('sem horario calculavel, a mensagem nao promete um retorno inventado', () => {
+      // A promessa e omitida no texto; a decisao de quando ela existe esta em
+      // proximaAbertura (coberta em horario.spec.ts).
+      expect(Textos.foraDeHorario('Clinica Modelo', undefined)).toContain(
+        'horário comercial',
+      );
+      expect(Textos.foraDeHorario('Clinica Modelo', 'amanhã às 08:00')).toContain(
+        'amanhã às 08:00',
+      );
+    });
+  });
+
+  describe('primeira mensagem no horario', () => {
+    it('sauda e pergunta o servico quando nome e idade ja sao conhecidos', async () => {
+      conversaNoBot(EtapaBot.NAO_INICIADA);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(envio.enviarTexto.mock.calls[0][2]).toContain('Clinica Modelo');
+      expect(envio.enviarLista).toHaveBeenCalled();
+      expect(resultado).toEqual({
+        acao: 'PERGUNTOU_SERVICO',
+        etapa: EtapaBot.AGUARDANDO_TRATAMENTO,
+      });
+    });
+
+    it('pergunta o nome quando o perfil do WhatsApp nao trouxe', async () => {
+      conversaNoBot(EtapaBot.NAO_INICIADA, { nome: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_NOME');
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { etapaBot: EtapaBot.AGUARDANDO_NOME, tentativasBot: 0 },
+        }),
+      );
+    });
+
+    it('pergunta a idade quando ela ainda falta (ETP11)', async () => {
+      conversaNoBot(EtapaBot.NAO_INICIADA, { idade: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_IDADE');
+      expect(envio.enviarLista).not.toHaveBeenCalled();
+    });
+
+    it('oferece os servicos por lista interativa, sem opcao de urgencia (ETP1)', async () => {
+      conversaNoBot(EtapaBot.NAO_INICIADA);
+
+      await service.processar(CLINICA, CONVERSA, evento(), NO_HORARIO);
+
+      const itens = envio.enviarLista.mock.calls[0][4] as { titulo: string }[];
+      expect(itens.length).toBeLessThanOrEqual(10);
+      expect(
+        itens.some((item) => /urg|emerg|dor/i.test(item.titulo)),
+      ).toBe(false);
+    });
+  });
+
+  describe('coleta de nome', () => {
+    it('guarda o nome e segue para a idade', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_NOME, { nome: null, idade: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: '  Joana   Prado ' }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: CLIENTE },
+        data: { nome: 'Joana Prado' },
+      });
+      expect(resultado.acao).toBe('PERGUNTOU_IDADE');
+    });
+
+    it('insiste quando a resposta nao parece nome', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_NOME, { nome: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: '123' }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).not.toHaveBeenCalled();
+      expect(resultado.acao).toBe('PERGUNTOU_NOME');
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { tentativasBot: { increment: 1 } },
+        }),
+      );
+    });
+  });
+
+  describe('coleta de idade', () => {
+    it('aceita a idade e vai para a lista de servicos', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_IDADE, { idade: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'tenho 42 anos' }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: CLIENTE },
+        data: { idade: 42 },
+      });
+      expect(resultado.acao).toBe('PERGUNTOU_SERVICO');
+    });
+
+    it('insiste quando a idade nao da para interpretar', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_IDADE, { idade: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'sou de 1990, dia 12' }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).not.toHaveBeenCalled();
+      expect(resultado.acao).toBe('PERGUNTOU_IDADE');
+    });
+  });
+
+  describe('escolha do servico e handoff', () => {
+    it('grava o tratamento e escala para a fila humana', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({
+          tipoMensagem: TipoMensagem.INTERATIVO,
+          respostaId: 'trat_implante',
+          texto: 'Implante',
+        }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: CLIENTE },
+        data: { tratamento: 'Implante' },
+      });
+      expect(resultado).toEqual({
+        acao: 'ESCALOU',
+        etapa: EtapaBot.CONCLUIDA,
+        semTriagem: false,
+      });
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: StatusConversa.AGUARDANDO,
+            etapaBot: EtapaBot.CONCLUIDA,
+            tentativasBot: 0,
+          }),
+        }),
+      );
+    });
+
+    it('nao interpreta texto livre como escolha de servico (ETP11)', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'quero implante' }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).not.toHaveBeenCalled();
+      expect(resultado.acao).toBe('PERGUNTOU_SERVICO');
+      expect(envio.enviarLista).toHaveBeenCalled();
+    });
+
+    it('ignora id de servico inexistente', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ respostaId: 'trat_inventado' }),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_SERVICO');
+    });
+
+    it('depois de MAX_TENTATIVAS desiste e chama um humano', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO, {}, MAX_TENTATIVAS - 1);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'nao quero usar a lista' }),
+        NO_HORARIO,
+      );
+
+      expect(resultado).toMatchObject({ acao: 'ESCALOU', semTriagem: true });
+      expect(envio.enviarTexto.mock.calls[0][2]).toContain('atendente');
+    });
+  });
+
+  describe('limites de responsabilidade', () => {
+    it('nao age em conversa que um atendente ja assumiu', async () => {
+      conversa.findUnique.mockResolvedValue({
+        id: CONVERSA,
+        status: StatusConversa.EM_ATENDIMENTO,
+        etapaBot: EtapaBot.CONCLUIDA,
+        tentativasBot: 0,
+        cliente: { id: CLIENTE, nome: 'Maria', idade: 34, tratamento: 'X' },
+      });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('IGNORADO');
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(clinica.findUniqueOrThrow).not.toHaveBeenCalled();
+    });
+
+    it('nao age em conversa inexistente', async () => {
+      conversa.findUnique.mockResolvedValue(null);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('IGNORADO');
+    });
+
+    it('estado inesperado escala em vez de reiniciar a conversa', async () => {
+      conversaNoBot(EtapaBot.CONCLUIDA);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado).toMatchObject({ acao: 'ESCALOU', semTriagem: true });
+    });
+
+    it('usa o cliente Prisma escopado na clinica', async () => {
+      conversaNoBot(EtapaBot.NAO_INICIADA);
+
+      await service.processar(CLINICA, CONVERSA, evento(), NO_HORARIO);
+
+      expect(prisma.paraClinica).toHaveBeenCalledWith(CLINICA);
+    });
+  });
+});
+
+describe('normalizarNome', () => {
+  it('aceita nome comum e colapsa espacos', () => {
+    expect(normalizarNome('  Ana   Maria ')).toBe('Ana Maria');
+  });
+
+  it('recusa vazio, muito curto, so numeros e texto quilometrico', () => {
+    expect(normalizarNome(undefined)).toBeUndefined();
+    expect(normalizarNome('   ')).toBeUndefined();
+    expect(normalizarNome('A')).toBeUndefined();
+    expect(normalizarNome('42')).toBeUndefined();
+    expect(normalizarNome('x'.repeat(81))).toBeUndefined();
+  });
+});
+
+describe('interpretarIdade', () => {
+  it('aceita numero puro e numero com palavra', () => {
+    expect(interpretarIdade('34')).toBe(34);
+    expect(interpretarIdade('tenho 7 anos')).toBe(7);
+    expect(interpretarIdade(' 120 ')).toBe(120);
+  });
+
+  it('recusa ausencia, fora de faixa e ambiguidade', () => {
+    expect(interpretarIdade(undefined)).toBeUndefined();
+    expect(interpretarIdade('nao quero dizer')).toBeUndefined();
+    expect(interpretarIdade('0')).toBeUndefined();
+    expect(interpretarIdade('130')).toBeUndefined();
+    // Dois numeros: nao da para saber qual e a idade.
+    expect(interpretarIdade('12/05/1990')).toBeUndefined();
+  });
+});

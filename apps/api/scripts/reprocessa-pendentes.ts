@@ -11,7 +11,7 @@
  */
 import { NestFactory } from '@nestjs/core';
 import { TipoEventoWebhook } from '@prisma/client';
-import { IdentificacaoService } from '../src/atendimento/identificacao.service';
+import { EntradaService } from '../src/atendimento/entrada.service';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { eventoDoEnvelope } from '../src/whatsapp/payload';
@@ -25,7 +25,7 @@ async function main(): Promise<number> {
 
   try {
     const prisma = app.get(PrismaService);
-    const identificacao = app.get(IdentificacaoService);
+    const entrada = app.get(EntradaService);
 
     const pendentes = await prisma.webhookEvento.findMany({
       where: {
@@ -64,11 +64,12 @@ async function main(): Promise<number> {
       }
 
       try {
-        const resultado = await identificacao.processarMensagem(
-          registro.clinicaId,
-          evento,
-          registro.id,
-        );
+        const { identificacao: resultado, triagem } =
+          await entrada.processarMensagem(
+            registro.clinicaId,
+            evento,
+            registro.id,
+          );
 
         if (resultado.duplicada) {
           duplicados += 1;
@@ -78,7 +79,8 @@ async function main(): Promise<number> {
         } else {
           processados += 1;
           console.log(
-            `  ok   ${registro.chaveDedup}: conversa ${resultado.conversaId} (${resultado.statusConversa})`,
+            `  ok   ${registro.chaveDedup}: conversa ${resultado.conversaId}` +
+              (triagem ? ` (triagem: ${triagem.acao})` : ''),
           );
         }
       } catch (erro) {

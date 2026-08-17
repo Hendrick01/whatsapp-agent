@@ -125,6 +125,20 @@ enum StatusAprovacaoMeta {
   PAUSADO
 }
 
+/// Passo da triagem automatica do bot (ETP11). Vive na conversa, nao no cliente:
+/// e estado de uma entrada especifica, nao do cadastro.
+enum EtapaBot {
+  /// Ninguem falou nada ainda: a proxima mensagem do bot e a saudacao.
+  NAO_INICIADA
+  AGUARDANDO_NOME
+  AGUARDANDO_IDADE
+  AGUARDANDO_TRATAMENTO
+  /// Triagem terminada; a conversa foi escalada para a fila humana.
+  CONCLUIDA
+  /// Fora do horario comercial: o bot informou o retorno e encerrou (ETP11).
+  ENCERRADA_FORA_DE_HORARIO
+}
+
 /// Tipo de evento recebido no webhook da Cloud API (ETP5).
 enum TipoEventoWebhook {
   /// Mensagem nova de um paciente.
@@ -153,6 +167,15 @@ model Clinica {
   /// WhatsApp Business Account que contem o numero. Guardado para auditoria e
   /// para a gestao de templates.
   metaWabaId String? @map("meta_waba_id")
+
+  /// Fuso usado para decidir o que e "horario comercial" (ETP11). Sem isso o
+  /// servidor em UTC atenderia a clinica tres horas adiantado.
+  fusoHorario String @default("America/Sao_Paulo") @map("fuso_horario")
+  /// Janelas de atendimento humano por dia da semana, no formato
+  /// `{ "1": [{ "inicio": "08:00", "fim": "18:00" }], ... }` (1 = segunda,
+  /// 7 = domingo; dia ausente = fechado). O bot responde 24h, mas fora dessas
+  /// janelas ele informa o retorno e encerra a conversa.
+  horarioAtendimento Json? @map("horario_atendimento")
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
@@ -299,6 +322,10 @@ model Cliente {
   /// posterior fica na conversa.
   campanhaId String? @map("campanha_id") @db.Uuid
 
+  /// Idade informada na triagem (ETP11). Guardada como idade, e nao como data de
+  /// nascimento, para seguir o que a etapa pede — perguntar a data por WhatsApp
+  /// erra mais e a idade basta para o encaminhamento clinico do v1.
+  idade Int?
   /// Tratamento de interesse, preenchido pela triagem da ETP11.
   tratamento  String?
   statusFunil StatusFunil @default(NOVO_LEAD) @map("status_funil")
@@ -375,6 +402,12 @@ model Conversa {
   /// Payload `referral` cru do webhook, guardado para auditoria de atribuicao:
   /// se a amarracao com a campanha falhar, ainda da para reprocessar.
   referral Json?
+
+  /// Passo da triagem automatica (ETP11).
+  etapaBot EtapaBot @default(NAO_INICIADA) @map("etapa_bot")
+  /// Respostas invalidas seguidas na triagem. Depois de algumas, o bot desiste e
+  /// escala para humano em vez de repetir a pergunta para sempre.
+  tentativasBot Int @default(0) @map("tentativas_bot")
 
   /// Momento em que o atendente assumiu. Base do auto-release de 15 min (ETP8).
   assumidaEm DateTime? @map("assumida_em")

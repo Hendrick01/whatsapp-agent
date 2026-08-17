@@ -33,6 +33,59 @@ const WAMID_ORGANICO = `wamid.SIM-ORGANICO-${EXECUCAO}`;
 const WAMID_UTM = `wamid.SIM-UTM-${EXECUCAO}`;
 const WAMID_SEGUNDA = `wamid.SIM-SEGUNDA-${EXECUCAO}`;
 const ANUNCIO = `12021000000${EXECUCAO}`.slice(0, 15);
+const TELEFONE_FORA = '5511987650003';
+const WAMID_IDADE = `wamid.SIM-IDADE-${EXECUCAO}`;
+const WAMID_TEXTO_LIVRE = `wamid.SIM-LIVRE-${EXECUCAO}`;
+const WAMID_ESCOLHA = `wamid.SIM-ESCOLHA-${EXECUCAO}`;
+const WAMID_FORA = `wamid.SIM-FORA-${EXECUCAO}`;
+
+/** Toda mensagem que o "paciente" manda nesta execucao, para conferir a dedup. */
+const WAMIDS_DO_PACIENTE = [
+  WAMID_TEXTO,
+  WAMID_IMAGEM,
+  WAMID_BOTAO,
+  WAMID_ORGANICO,
+  WAMID_UTM,
+  WAMID_SEGUNDA,
+  WAMID_IDADE,
+  WAMID_TEXTO_LIVRE,
+  WAMID_ESCOLHA,
+  WAMID_FORA,
+];
+
+/** Horario que cobre o dia inteiro: deixa a simulacao independente da hora atual. */
+const SEMPRE_ABERTO = Object.fromEntries(
+  ['1', '2', '3', '4', '5', '6', '7'].map((dia) => [
+    dia,
+    [{ inicio: '00:00', fim: '23:59' }],
+  ]),
+);
+/**
+ * Horario que garante clinica fechada agora: uma janela curta em outro dia da
+ * semana. Nao da para usar `{}` — o codigo trata horario vazio como "nao
+ * configurado" e cai no padrao comercial, que pode estar aberto na hora do teste.
+ */
+function fechadoAgora(): Record<string, { inicio: string; fim: string }[]> {
+  const diaDeHoje = Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: FUSO_DA_SIMULACAO,
+      weekday: 'short',
+    })
+      .format(new Date())
+      .replace(/Mon|Tue|Wed|Thu|Fri|Sat|Sun/, (dia) =>
+        String(
+          { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[
+            dia as 'Mon'
+          ],
+        ),
+      ),
+  );
+  const outroDia = (diaDeHoje % 7) + 1;
+
+  return { [String(outroDia)]: [{ inicio: '08:00', fim: '09:00' }] };
+}
+
+const FUSO_DA_SIMULACAO = 'America/Sao_Paulo';
 
 const prisma = new PrismaClient();
 
@@ -168,6 +221,64 @@ async function esperarMensagem(waMessageId: string, tentativas = 40) {
   return null;
 }
 
+async function conversaDaMensagem(waMessageId: string) {
+  const mensagem = await esperarMensagem(waMessageId);
+
+  if (!mensagem) {
+    return null;
+  }
+
+  return prisma.conversa.findUnique({
+    where: { id: mensagem.conversaId },
+    include: { cliente: true },
+  });
+}
+
+/** Espera o bot responder: conta as mensagens que sairam daqui na conversa. */
+async function esperarRespostaDoBot(
+  conversaId: string,
+  minimo: number,
+  tentativas = 40,
+) {
+  for (let tentativa = 0; tentativa < tentativas; tentativa += 1) {
+    const mensagens = await prisma.mensagem.findMany({
+      where: { conversaId, remetente: 'BOT' },
+      orderBy: { criadoEm: 'asc' },
+    });
+
+    if (mensagens.length >= minimo) {
+      return mensagens;
+    }
+
+    await new Promise((resolver) => setTimeout(resolver, 250));
+  }
+
+  return prisma.mensagem.findMany({
+    where: { conversaId, remetente: 'BOT' },
+    orderBy: { criadoEm: 'asc' },
+  });
+}
+
+async function esperarEtapa(conversaId: string, etapa: string, tentativas = 40) {
+  for (let tentativa = 0; tentativa < tentativas; tentativa += 1) {
+    const conversa = await prisma.conversa.findUnique({
+      where: { id: conversaId },
+      include: { cliente: true },
+    });
+
+    if (conversa?.etapaBot === etapa) {
+      return conversa;
+    }
+
+    await new Promise((resolver) => setTimeout(resolver, 250));
+  }
+
+  return prisma.conversa.findUnique({
+    where: { id: conversaId },
+    include: { cliente: true },
+  });
+}
+
 async function statusDaMensagem(): Promise<StatusEntrega | undefined> {
   const mensagem = await prisma.mensagem.findUnique({
     where: { waMessageId: WAMID_ENVIADA },
@@ -203,7 +314,12 @@ async function main(): Promise<void> {
 
   const clinica = await prisma.clinica.findFirst({
     where: { metaPhoneNumberId: { not: null } },
-    select: { id: true, nome: true, metaPhoneNumberId: true },
+    select: {
+      id: true,
+      nome: true,
+      metaPhoneNumberId: true,
+      horarioAtendimento: true,
+    },
   });
 
   if (!clinica?.metaPhoneNumberId) {
@@ -216,6 +332,15 @@ async function main(): Promise<void> {
   console.log(
     `Simulando webhook para "${clinica.nome}" (phone_number_id ${phoneNumberId})\n`,
   );
+
+  // A triagem depende do horario comercial (ETP11). Fixamos 24h durante a
+  // simulacao e devolvemos a configuracao original no fim, para o resultado nao
+  // depender da hora em que o script roda.
+  const horarioOriginal = clinica.horarioAtendimento;
+  await prisma.clinica.update({
+    where: { id: clinica.id },
+    data: { horarioAtendimento: SEMPRE_ABERTO },
+  });
 
   console.log('handshake de verificacao:');
   const handshake = await fetch(
@@ -458,6 +583,158 @@ async function main(): Promise<void> {
     'campanha criada a partir do utm_campaign',
   );
 
+  console.log('\ntriagem do bot (ETP11):');
+  const conversaBot = await esperarEtapa(
+    mensagemTexto!.conversaId,
+    'AGUARDANDO_IDADE',
+  );
+  conferir(
+    conversaBot?.etapaBot === 'AGUARDANDO_IDADE',
+    `bot saudou e pediu a idade (etapa ${conversaBot?.etapaBot})`,
+  );
+
+  const respostasIniciais = await esperarRespostaDoBot(
+    mensagemTexto!.conversaId,
+    2,
+  );
+  conferir(
+    respostasIniciais.length >= 2,
+    `bot respondeu no historico da conversa (${respostasIniciais.length} mensagem(ns))`,
+  );
+  conferir(
+    respostasIniciais[0]?.texto?.includes(clinica.nome) === true,
+    'saudacao identifica a clinica',
+  );
+  conferir(
+    respostasIniciais.every(
+      (mensagem) => mensagem.statusEntrega === StatusEntrega.ENVIADA,
+    ),
+    'mensagens do bot ficam registradas como ENVIADA',
+  );
+  conferir(
+    respostasIniciais.every((mensagem) => mensagem.waMessageId !== null),
+    'cada envio guarda o id devolvido pela Cloud API',
+  );
+
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_IDADE,
+      from: TELEFONE,
+      timestamp: agora(),
+      type: 'text',
+      text: { body: 'tenho 41 anos' },
+    }),
+  );
+  const comIdade = await esperarEtapa(
+    mensagemTexto!.conversaId,
+    'AGUARDANDO_TRATAMENTO',
+  );
+  conferir(comIdade?.cliente.idade === 41, 'idade informada foi registrada');
+  conferir(
+    comIdade?.etapaBot === 'AGUARDANDO_TRATAMENTO',
+    'bot avancou para a lista de servicos',
+  );
+
+  const comLista = await prisma.mensagem.findFirst({
+    where: { conversaId: mensagemTexto!.conversaId, remetente: 'BOT', tipo: 'INTERATIVO' },
+  });
+  conferir(
+    comLista !== null,
+    'lista de servicos enviada como mensagem interativa (ETP11)',
+  );
+
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_TEXTO_LIVRE,
+      from: TELEFONE,
+      timestamp: agora(),
+      type: 'text',
+      text: { body: 'quero implante' },
+    }),
+  );
+  await new Promise((resolver) => setTimeout(resolver, 1500));
+  const aposTextoLivre = await prisma.conversa.findUnique({
+    where: { id: mensagemTexto!.conversaId },
+    include: { cliente: true },
+  });
+  conferir(
+    aposTextoLivre?.cliente.tratamento === null &&
+      aposTextoLivre?.etapaBot === 'AGUARDANDO_TRATAMENTO',
+    'texto livre nao e aceito como escolha de servico',
+  );
+  conferir(
+    (aposTextoLivre?.tentativasBot ?? 0) > 0,
+    'tentativa invalida foi contabilizada',
+  );
+
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_ESCOLHA,
+      from: TELEFONE,
+      timestamp: agora(),
+      type: 'interactive',
+      interactive: {
+        type: 'list_reply',
+        list_reply: { id: 'trat_implante', title: 'Implante' },
+      },
+    }),
+  );
+  const aposEscolha = await esperarEtapa(mensagemTexto!.conversaId, 'CONCLUIDA');
+  conferir(
+    aposEscolha?.cliente.tratamento === 'Implante',
+    `escolha da lista virou tratamento (veio ${aposEscolha?.cliente.tratamento})`,
+  );
+  conferir(
+    aposEscolha?.status === StatusConversa.AGUARDANDO,
+    `bot escalou para a fila humana (status ${aposEscolha?.status})`,
+  );
+  conferir(
+    aposEscolha?.tentativasBot === 0,
+    'contador de tentativas zerado no handoff',
+  );
+
+  console.log('\nfora do horario comercial (ETP11):');
+  await prisma.clinica.update({
+    where: { id: clinica.id },
+    data: { horarioAtendimento: fechadoAgora() },
+  });
+
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_FORA,
+      from: TELEFONE_FORA,
+      timestamp: agora(),
+      type: 'text',
+      text: { body: 'boa noite, queria um horario' },
+    }),
+  );
+  const foraDoHorario = await conversaDaMensagem(WAMID_FORA);
+  conferir(
+    foraDoHorario?.status === StatusConversa.ENCERRADA,
+    `conversa encerrada fora do horario (status ${foraDoHorario?.status})`,
+  );
+  conferir(
+    foraDoHorario?.etapaBot === 'ENCERRADA_FORA_DE_HORARIO',
+    'etapa registra o encerramento por horario',
+  );
+  conferir(
+    foraDoHorario?.cliente.idade === null &&
+      foraDoHorario?.cliente.tratamento === null,
+    'nenhum dado de triagem foi coletado fora do horario',
+  );
+  const avisoDeHorario = await prisma.mensagem.findFirst({
+    where: { conversaId: foraDoHorario!.id, remetente: 'BOT' },
+  });
+  conferir(
+    avisoDeHorario?.texto?.includes('fechado') === true,
+    'bot avisou que o atendimento esta fechado',
+  );
+
+  await prisma.clinica.update({
+    where: { id: clinica.id },
+    data: { horarioAtendimento: SEMPRE_ABERTO },
+  });
+
   console.log('\npaciente recorrente (ETP1):');
   await prisma.cliente.update({
     where: { id: organica!.conversa.cliente.id },
@@ -490,6 +767,14 @@ async function main(): Promise<void> {
     retorno?.conversaId !== organica?.conversaId,
     'conversa encerrada nao e reaberta: a volta abre uma nova',
   );
+  conferir(
+    retorno?.conversa.etapaBot === 'NAO_INICIADA',
+    'recorrente nao passa pelo bot: a etapa de triagem fica intocada',
+  );
+  conferir(
+    retorno?.conversa.cliente.idade === null,
+    'criterio de cadastro completo e nome + tratamento (idade nao bloqueia a fila)',
+  );
 
   console.log('\nreentrega da Meta:');
   const naoLidasAntes = (
@@ -510,11 +795,12 @@ async function main(): Promise<void> {
     naoLidasAntes === naoLidasDepois,
     `reenvio nao incrementa o contador de nao lidas (${naoLidasAntes} -> ${naoLidasDepois})`,
   );
+  const doPaciente = await prisma.mensagem.count({
+    where: { waMessageId: { in: WAMIDS_DO_PACIENTE }, remetente: 'CLIENTE' },
+  });
   conferir(
-    (await prisma.mensagem.count({
-      where: { waMessageId: { contains: EXECUCAO }, remetente: 'CLIENTE' },
-    })) === 6,
-    'nenhuma mensagem duplicada no dominio',
+    doPaciente === WAMIDS_DO_PACIENTE.length,
+    `uma mensagem por evento, sem duplicata (${doPaciente} de ${WAMIDS_DO_PACIENTE.length})`,
   );
 
   console.log('\ncallbacks de entrega:');
@@ -617,6 +903,10 @@ async function main(): Promise<void> {
 
   console.log('\nlimpeza:');
   // O cascade do cliente leva conversa e mensagem.
+  await prisma.clinica.update({
+    where: { id: clinica.id },
+    data: { horarioAtendimento: horarioOriginal ?? undefined },
+  });
   await prisma.cliente.deleteMany({
     where: {
       id: {
@@ -624,6 +914,7 @@ async function main(): Promise<void> {
           cliente.id,
           organica!.conversa.cliente.id,
           porUtm!.conversa.cliente.id,
+          foraDoHorario!.cliente.id,
         ],
       },
     },

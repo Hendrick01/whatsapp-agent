@@ -1,0 +1,433 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { EtapaBot, StatusConversa } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { EnvioService } from '../whatsapp/envio.service';
+import { EventoMensagemRecebida } from '../whatsapp/payload';
+import {
+  estaEmHorarioDeAtendimento,
+  horarioDaClinica,
+  proximaAbertura,
+} from './horario';
+import {
+  IDADE_MAXIMA,
+  IDADE_MINIMA,
+  ROTULO_LISTA,
+  SERVICOS,
+  servicoPorId,
+  Textos,
+} from './triagem.mensagens';
+
+export type AcaoTriagem =
+  | 'IGNORADO'
+  | 'FORA_DE_HORARIO'
+  | 'PERGUNTOU_NOME'
+  | 'PERGUNTOU_IDADE'
+  | 'PERGUNTOU_SERVICO'
+  | 'ESCALOU';
+
+export interface ResultadoTriagem {
+  acao: AcaoTriagem;
+  etapa: EtapaBot;
+  /** Escalou sem completar a triagem (paciente nao usou a lista). */
+  semTriagem?: boolean;
+}
+
+/** Depois disso o bot desiste de insistir e chama um humano. */
+export const MAX_TENTATIVAS = 3;
+
+/**
+ * Triagem automatica do chatbot (ETP11).
+ *
+ * Decisoes que vem travadas da etapa:
+ *   - **Botoes e listas**, nao texto livre, para escolher o servico: menos erro de
+ *     digitacao e suporte nativo da Cloud API. Nome e idade nao tem alternativa
+ *     interativa, entao seguem em texto.
+ *   - **Fora do horario comercial** o bot informa quando a clinica volta e encerra
+ *     a conversa ali, sem coletar dados. O paciente precisa escrever de novo no
+ *     expediente — e ai a Fase 5 abre uma conversa nova.
+ *   - **Sempre escala para humano** logo depois da triagem. O bot nao tenta
+ *     responder endereco, preco ou convenio na v1.
+ *   - Lead organico passa pela mesma triagem do lead pago (ETP1).
+ *
+ * A maquina de estados vive em `conversas.etapa_bot`, e nao em memoria: cada
+ * mensagem do paciente chega em um job diferente, possivelmente em outro processo.
+ */
+@Injectable()
+export class TriagemService {
+  private readonly logger = new Logger(TriagemService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly envio: EnvioService,
+  ) {}
+
+  async processar(
+    clinicaId: string,
+    conversaId: string,
+    evento: EventoMensagemRecebida,
+    agora: Date = new Date(),
+  ): Promise<ResultadoTriagem> {
+    const prisma = this.prisma.paraClinica(clinicaId);
+
+    const conversa = await prisma.conversa.findUnique({
+      where: { id: conversaId },
+      select: {
+        id: true,
+        status: true,
+        etapaBot: true,
+        tentativasBot: true,
+        cliente: {
+          select: { id: true, nome: true, idade: true, tratamento: true },
+        },
+      },
+    });
+
+    // Conversa que um atendente ja assumiu (ou que foi encerrada) nao volta para
+    // o bot: o humano tem a palavra final.
+    if (!conversa || conversa.status !== StatusConversa.BOT) {
+      return {
+        acao: 'IGNORADO',
+        etapa: conversa?.etapaBot ?? EtapaBot.CONCLUIDA,
+      };
+    }
+
+    const clinica = await this.prisma.clinica.findUniqueOrThrow({
+      where: { id: clinicaId },
+      select: { nome: true, fusoHorario: true, horarioAtendimento: true },
+    });
+
+    const horario = horarioDaClinica(clinica.horarioAtendimento);
+
+    if (!estaEmHorarioDeAtendimento(agora, horario, clinica.fusoHorario)) {
+      return this.encerrarForaDeHorario(
+        clinicaId,
+        conversaId,
+        clinica.nome,
+        proximaAbertura(agora, horario, clinica.fusoHorario),
+      );
+    }
+
+    const cliente = conversa.cliente;
+
+    switch (conversa.etapaBot) {
+      case EtapaBot.NAO_INICIADA:
+        await this.envio.enviarTexto(
+          clinicaId,
+          conversaId,
+          Textos.saudacao(clinica.nome),
+        );
+
+        return this.perguntarProximo(clinicaId, conversaId, cliente);
+
+      case EtapaBot.AGUARDANDO_NOME:
+        return this.receberNome(clinicaId, conversa, evento);
+
+      case EtapaBot.AGUARDANDO_IDADE:
+        return this.receberIdade(clinicaId, conversa, evento);
+
+      case EtapaBot.AGUARDANDO_TRATAMENTO:
+        return this.receberServico(clinicaId, conversa, evento);
+
+      default:
+        // Estado inesperado (triagem ja concluida com a conversa ainda no bot):
+        // escalar e mais seguro do que reiniciar a conversa do zero.
+        return this.escalar(clinicaId, conversaId, cliente.nome, true);
+    }
+  }
+
+  /** Pergunta o proximo dado que falta, ou escala se nada falta. */
+  private async perguntarProximo(
+    clinicaId: string,
+    conversaId: string,
+    cliente: { nome: string | null; idade: number | null },
+  ): Promise<ResultadoTriagem> {
+    const prisma = this.prisma.paraClinica(clinicaId);
+
+    if (!cliente.nome) {
+      await this.envio.enviarTexto(clinicaId, conversaId, Textos.perguntaNome());
+      await prisma.conversa.update({
+        where: { id: conversaId },
+        data: { etapaBot: EtapaBot.AGUARDANDO_NOME, tentativasBot: 0 },
+      });
+
+      return { acao: 'PERGUNTOU_NOME', etapa: EtapaBot.AGUARDANDO_NOME };
+    }
+
+    if (cliente.idade === null) {
+      await this.envio.enviarTexto(
+        clinicaId,
+        conversaId,
+        Textos.perguntaIdade(cliente.nome),
+      );
+      await prisma.conversa.update({
+        where: { id: conversaId },
+        data: { etapaBot: EtapaBot.AGUARDANDO_IDADE, tentativasBot: 0 },
+      });
+
+      return { acao: 'PERGUNTOU_IDADE', etapa: EtapaBot.AGUARDANDO_IDADE };
+    }
+
+    return this.perguntarServico(clinicaId, conversaId, cliente.nome);
+  }
+
+  private async perguntarServico(
+    clinicaId: string,
+    conversaId: string,
+    nome: string | null,
+  ): Promise<ResultadoTriagem> {
+    await this.envio.enviarLista(
+      clinicaId,
+      conversaId,
+      Textos.perguntaServico(nome ?? undefined),
+      ROTULO_LISTA,
+      SERVICOS,
+    );
+
+    await this.prisma.paraClinica(clinicaId).conversa.update({
+      where: { id: conversaId },
+      data: { etapaBot: EtapaBot.AGUARDANDO_TRATAMENTO, tentativasBot: 0 },
+    });
+
+    return { acao: 'PERGUNTOU_SERVICO', etapa: EtapaBot.AGUARDANDO_TRATAMENTO };
+  }
+
+  private async receberNome(
+    clinicaId: string,
+    conversa: ConversaEmTriagem,
+    evento: EventoMensagemRecebida,
+  ): Promise<ResultadoTriagem> {
+    const nome = normalizarNome(evento.texto);
+
+    if (!nome) {
+      return this.insistir(
+        clinicaId,
+        conversa,
+        Textos.nomeInvalido(),
+        'PERGUNTOU_NOME',
+      );
+    }
+
+    const prisma = this.prisma.paraClinica(clinicaId);
+
+    await prisma.cliente.update({
+      where: { id: conversa.cliente.id },
+      data: { nome },
+    });
+
+    return this.perguntarProximo(clinicaId, conversa.id, {
+      ...conversa.cliente,
+      nome,
+    });
+  }
+
+  private async receberIdade(
+    clinicaId: string,
+    conversa: ConversaEmTriagem,
+    evento: EventoMensagemRecebida,
+  ): Promise<ResultadoTriagem> {
+    const idade = interpretarIdade(evento.texto);
+
+    if (idade === undefined) {
+      return this.insistir(
+        clinicaId,
+        conversa,
+        Textos.idadeInvalida(),
+        'PERGUNTOU_IDADE',
+      );
+    }
+
+    const prisma = this.prisma.paraClinica(clinicaId);
+
+    await prisma.cliente.update({
+      where: { id: conversa.cliente.id },
+      data: { idade },
+    });
+
+    return this.perguntarServico(clinicaId, conversa.id, conversa.cliente.nome);
+  }
+
+  private async receberServico(
+    clinicaId: string,
+    conversa: ConversaEmTriagem,
+    evento: EventoMensagemRecebida,
+  ): Promise<ResultadoTriagem> {
+    // A escolha vale pelo id do item da lista; o texto digitado nao e
+    // interpretado de proposito (decisao de botoes/listas da ETP11).
+    const servico = servicoPorId(evento.respostaId);
+
+    if (!servico) {
+      if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
+        return this.escalar(clinicaId, conversa.id, conversa.cliente.nome, true);
+      }
+
+      await this.envio.enviarTexto(
+        clinicaId,
+        conversa.id,
+        Textos.servicoInvalido(),
+      );
+
+      return this.perguntarServicoDeNovo(clinicaId, conversa);
+    }
+
+    await this.prisma.paraClinica(clinicaId).cliente.update({
+      where: { id: conversa.cliente.id },
+      data: { tratamento: servico.titulo },
+    });
+
+    return this.escalar(clinicaId, conversa.id, conversa.cliente.nome, false);
+  }
+
+  /** Reenvia a lista mantendo a contagem de tentativas. */
+  private async perguntarServicoDeNovo(
+    clinicaId: string,
+    conversa: ConversaEmTriagem,
+  ): Promise<ResultadoTriagem> {
+    await this.envio.enviarLista(
+      clinicaId,
+      conversa.id,
+      Textos.perguntaServico(conversa.cliente.nome ?? undefined),
+      ROTULO_LISTA,
+      SERVICOS,
+    );
+
+    await this.prisma.paraClinica(clinicaId).conversa.update({
+      where: { id: conversa.id },
+      data: {
+        etapaBot: EtapaBot.AGUARDANDO_TRATAMENTO,
+        tentativasBot: { increment: 1 },
+      },
+    });
+
+    return { acao: 'PERGUNTOU_SERVICO', etapa: EtapaBot.AGUARDANDO_TRATAMENTO };
+  }
+
+  /** Repete a pergunta de texto, desistindo para humano depois de MAX_TENTATIVAS. */
+  private async insistir(
+    clinicaId: string,
+    conversa: ConversaEmTriagem,
+    texto: string,
+    acao: AcaoTriagem,
+  ): Promise<ResultadoTriagem> {
+    if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
+      return this.escalar(clinicaId, conversa.id, conversa.cliente.nome, true);
+    }
+
+    await this.envio.enviarTexto(clinicaId, conversa.id, texto);
+    await this.prisma.paraClinica(clinicaId).conversa.update({
+      where: { id: conversa.id },
+      data: { tentativasBot: { increment: 1 } },
+    });
+
+    return { acao, etapa: conversa.etapaBot };
+  }
+
+  /**
+   * Handoff para a fila humana (ETP8/ETP9). E o unico final feliz da triagem: a
+   * ETP11 travou que o bot nao tenta responder duvidas por conta propria.
+   */
+  private async escalar(
+    clinicaId: string,
+    conversaId: string,
+    nome: string | null,
+    semTriagem: boolean,
+  ): Promise<ResultadoTriagem> {
+    await this.envio.enviarTexto(
+      clinicaId,
+      conversaId,
+      semTriagem ? Textos.handoffSemTriagem() : Textos.handoff(nome ?? undefined),
+    );
+
+    await this.prisma.paraClinica(clinicaId).conversa.update({
+      where: { id: conversaId },
+      data: {
+        status: StatusConversa.AGUARDANDO,
+        etapaBot: EtapaBot.CONCLUIDA,
+        tentativasBot: 0,
+      },
+    });
+
+    this.logger.log(
+      `Conversa ${conversaId} escalada para a fila${
+        semTriagem ? ' sem completar a triagem' : ''
+      }`,
+    );
+
+    return { acao: 'ESCALOU', etapa: EtapaBot.CONCLUIDA, semTriagem };
+  }
+
+  private async encerrarForaDeHorario(
+    clinicaId: string,
+    conversaId: string,
+    nomeClinica: string,
+    retorno: string | undefined,
+  ): Promise<ResultadoTriagem> {
+    await this.envio.enviarTexto(
+      clinicaId,
+      conversaId,
+      Textos.foraDeHorario(nomeClinica, retorno),
+    );
+
+    await this.prisma.paraClinica(clinicaId).conversa.update({
+      where: { id: conversaId },
+      data: {
+        status: StatusConversa.ENCERRADA,
+        etapaBot: EtapaBot.ENCERRADA_FORA_DE_HORARIO,
+        encerradaEm: new Date(),
+      },
+    });
+
+    this.logger.log(
+      `Conversa ${conversaId} encerrada fora do horario de atendimento`,
+    );
+
+    return {
+      acao: 'FORA_DE_HORARIO',
+      etapa: EtapaBot.ENCERRADA_FORA_DE_HORARIO,
+    };
+  }
+}
+
+interface ConversaEmTriagem {
+  id: string;
+  etapaBot: EtapaBot;
+  tentativasBot: number;
+  cliente: {
+    id: string;
+    nome: string | null;
+    idade: number | null;
+    tratamento: string | null;
+  };
+}
+
+/** Nome digitado pelo paciente: sem mensagem de midia, sem texto quilometrico. */
+export function normalizarNome(texto: string | undefined): string | undefined {
+  const limpo = texto?.replace(/\s+/g, ' ').trim();
+
+  if (!limpo || limpo.length < 2 || limpo.length > 80) {
+    return undefined;
+  }
+
+  // So digitos nao e nome (costuma ser o paciente respondendo outra coisa).
+  if (/^\d+$/.test(limpo)) {
+    return undefined;
+  }
+
+  return limpo;
+}
+
+/** Aceita "34", "34 anos", "tenho 34". Recusa o que nao virar idade plausivel. */
+export function interpretarIdade(texto: string | undefined): number | undefined {
+  const numeros = texto?.match(/\d{1,3}/g);
+
+  if (!numeros || numeros.length !== 1) {
+    return undefined;
+  }
+
+  const idade = Number(numeros[0]);
+
+  if (idade < IDADE_MINIMA || idade > IDADE_MAXIMA) {
+    return undefined;
+  }
+
+  return idade;
+}

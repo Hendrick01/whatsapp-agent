@@ -4,8 +4,9 @@ Backend NestJS + painel React para atendimento de leads de WhatsApp, seguindo o
 plano de etapas ETP1–ETP16 documentado no Notion.
 
 > **Status:** Fases 1 (Infra & scaffolding), 2 (Auth & papéis), 3 (Schema do
-> banco — ETP4), 4 (Ingestão do webhook — ETP2/ETP5) e 5 (Identificação do lead
-> e atribuição de origem — ETP5/ETP10) concluídas.
+> banco — ETP4), 4 (Ingestão do webhook — ETP2/ETP5), 5 (Identificação do lead e
+> atribuição de origem — ETP5/ETP10) e 6 (Triagem do chatbot e envio de
+> mensagens — ETP11) concluídas.
 
 ## Stack (ETP3)
 
@@ -90,8 +91,8 @@ apps/api                   backend NestJS
   src/prisma               PrismaService, healthcheck do banco e escopo por clínica
   src/redis                cliente ioredis compartilhado
   src/queue                BullMQ: filas `system` e `whatsapp`, worker de sistema
-  src/whatsapp             webhook da Meta: assinatura, parser, fila e worker
-  src/atendimento          identificação do lead e atribuição de origem
+  src/whatsapp             Meta Cloud API: webhook (assinatura, parser, fila) e envio
+  src/atendimento          identificação do lead, atribuição de origem e triagem do bot
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
@@ -131,8 +132,9 @@ Eventos de socket: `system:hello` (na conexão autenticada), `system:pong`
 (resposta a `system:ping`), `system:queue-processed` (emitido pelo worker),
 `system:unauthorized` (handshake sem token válido, seguido de desconexão),
 `whatsapp:mensagem-recebida` e `whatsapp:status-mensagem` (ingestão crua) e
-`atendimento:mensagem` (já com cliente, conversa e origem resolvidos) — os três
-últimos emitidos apenas na sala da clínica dona do número.
+`atendimento:mensagem` (já com cliente, conversa e origem resolvidos) e
+`atendimento:mensagem-enviada` (o que sai daqui) — todos emitidos apenas na sala
+da clínica dona do número.
 
 ## Variáveis de ambiente
 
@@ -256,13 +258,56 @@ cliente, conversa, mensagem, campanha e a conclusão do evento.
   mensagem está na mesma transação dos contadores, uma reentrega da Meta não
   duplica mensagem nem incrementa "não lidas" duas vezes.
 
+## Triagem do chatbot e envio de mensagens (ETP11)
+
+O bot responde 24h; o atendimento humano tem horário. A máquina de estados vive
+em `conversas.etapa_bot` (não em memória: cada mensagem chega em um job
+diferente).
+
+| Etapa | O que o bot faz |
+| ----- | --------------- |
+| `NAO_INICIADA` | Saúda e faz a primeira pergunta que falta |
+| `AGUARDANDO_NOME` | Só quando o perfil do WhatsApp não trouxe o nome |
+| `AGUARDANDO_IDADE` | Aceita "34", "tenho 34 anos"; recusa o ambíguo |
+| `AGUARDANDO_TRATAMENTO` | Lista interativa de serviços; texto livre não conta |
+| `CONCLUIDA` | Escalou para a fila (`AGUARDANDO`) |
+| `ENCERRADA_FORA_DE_HORARIO` | Informou o retorno e encerrou |
+
+- **Fora do horário** o bot informa quando a clínica volta ("hoje às 08:00",
+  "na segunda-feira às 08:00") e encerra a conversa, sem coletar dados. O
+  horário fica em `clinicas.horario_atendimento` (JSON por dia da semana, com
+  janelas) e é avaliado no `clinicas.fuso_horario` — comparar com a hora do
+  servidor em UTC atenderia a clínica três horas adiantado.
+- **Botões e listas, não texto livre**, para escolher o serviço: a escolha vale
+  pelo `id` do item, não pelo que o paciente digitou. Nome e idade não têm
+  alternativa interativa e seguem em texto.
+- **Nenhuma opção de urgência na lista**, porque a ETP1 decidiu que a v1 não faz
+  triagem de gravidade — oferecer o botão criaria uma expectativa de prioridade
+  que o sistema ainda não entrega.
+- **Sempre escala para humano** ao fim da triagem; o bot não tenta responder
+  endereço, preço ou convênio. Depois de 3 respostas inválidas ele desiste e
+  escala de qualquer forma, em vez de repetir a pergunta para sempre.
+- Conversa que um atendente já assumiu não volta para o bot.
+
+### Envio pela Cloud API
+
+`EnvioService` grava a mensagem **antes** de enviar e atualiza depois: se a Meta
+recusar, ela fica no histórico como `FALHOU` com o motivo, em vez de o paciente
+receber algo que o painel não mostra. Texto livre é barrado quando a conversa
+está fora da janela de 24h (ETP2) — só template aprovado passa.
+
+Sem `META_ACCESS_TOKEN`, o envio é **simulado**: o payload vai para o log e a
+resposta traz um id local, o que permite exercitar a triagem inteira sem número
+real. Isso nunca acontece em produção, porque o boot exige as variáveis `META_*`
+quando `NODE_ENV=production`.
+
 ## Próximas fases
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-6. Motor de triagem do chatbot — botões/listas, horário comercial (ETP11)
 7. Fila multi-atendente — claim, auto-liberação de 15 min (ETP8/ETP9)
 8. Painel de conversas — 3 colunas, tempo real (ETP6)
+9. Kanban — colunas do funil (ETP7)
 
 ## Decisões técnicas tomadas até aqui
 

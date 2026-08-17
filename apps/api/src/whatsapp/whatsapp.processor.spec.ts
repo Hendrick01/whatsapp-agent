@@ -1,6 +1,6 @@
 import { Prisma, StatusEntrega, TipoMensagem } from '@prisma/client';
 import { Job } from 'bullmq';
-import { IdentificacaoService } from '../atendimento/identificacao.service';
+import { EntradaService } from '../atendimento/entrada.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { WhatsappEventoPayload } from '../queue/queue.constants';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -60,7 +60,7 @@ describe('WhatsappProcessor', () => {
   const escopado = { webhookEvento, mensagem };
   const prisma = { paraClinica: jest.fn(() => escopado) };
   const realtime = { broadcastParaClinica: jest.fn() };
-  const identificacao = { processarMensagem: jest.fn() };
+  const entrada = { processarMensagem: jest.fn() };
 
   let processor: WhatsappProcessor;
 
@@ -71,15 +71,14 @@ describe('WhatsappProcessor', () => {
     webhookEvento.create.mockResolvedValue({ id: 'evento-1' });
     mensagem.updateMany.mockResolvedValue({ count: 0 });
     webhookEvento.update.mockResolvedValue({ id: 'evento-1' });
-    identificacao.processarMensagem.mockResolvedValue({
-      conversaId: 'conversa-1',
-      duplicada: false,
+    entrada.processarMensagem.mockResolvedValue({
+      identificacao: { conversaId: 'conversa-1', duplicada: false },
     });
 
     processor = new WhatsappProcessor(
       prisma as unknown as PrismaService,
       realtime as unknown as RealtimeGateway,
-      identificacao as unknown as IdentificacaoService,
+      entrada as unknown as EntradaService,
     );
   });
 
@@ -217,10 +216,10 @@ describe('WhatsappProcessor', () => {
     expect(ordem).toEqual(['status', 'evento']);
   });
 
-  it('entrega a mensagem recebida para a identificacao, com a data reconstruida', async () => {
+  it('entrega a mensagem recebida ao dominio, com a data reconstruida', async () => {
     const resultado = await processor.process(job(mensagemRecebida));
 
-    expect(identificacao.processarMensagem).toHaveBeenCalledWith(
+    expect(entrada.processarMensagem).toHaveBeenCalledWith(
       CLINICA_ID,
       expect.objectContaining({
         waMessageId: 'wamid.ABC',
@@ -231,14 +230,14 @@ describe('WhatsappProcessor', () => {
     expect(resultado.conversaId).toBe('conversa-1');
   });
 
-  it('nao chama a identificacao para callback de status', async () => {
+  it('nao chama o dominio para callback de status', async () => {
     await processor.process(job(statusEntregue));
 
-    expect(identificacao.processarMensagem).not.toHaveBeenCalled();
+    expect(entrada.processarMensagem).not.toHaveBeenCalled();
   });
 
-  it('registra o motivo no evento quando a identificacao falha, e propaga', async () => {
-    identificacao.processarMensagem.mockRejectedValue(
+  it('registra o motivo no evento quando o processamento falha, e propaga', async () => {
+    entrada.processarMensagem.mockRejectedValue(
       new Error('banco fora do ar'),
     );
 
@@ -252,8 +251,8 @@ describe('WhatsappProcessor', () => {
     });
   });
 
-  it('nao esconde a falha da identificacao se o registro do erro tambem falhar', async () => {
-    identificacao.processarMensagem.mockRejectedValue(new Error('falha real'));
+  it('nao esconde a falha do processamento se o registro do erro tambem falhar', async () => {
+    entrada.processarMensagem.mockRejectedValue(new Error('falha real'));
     webhookEvento.update.mockRejectedValue(new Error('banco inacessivel'));
 
     await expect(processor.process(job(mensagemRecebida))).rejects.toThrow(
