@@ -1,11 +1,18 @@
-import { PapelUsuario, PrismaClient } from '@prisma/client';
+import {
+  CanalCampanha,
+  CategoriaTemplate,
+  Clinica,
+  PapelUsuario,
+  PrismaClient,
+} from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 
 /**
- * Cria a clinica inicial e o usuario ADMIN.
+ * Cria a clinica inicial, o usuario ADMIN e os dados de base do dominio
+ * (campanha organica, tags e templates).
  *
- * Idempotente: rodar de novo nao duplica nem sobrescreve a senha de um usuario
- * ja existente. Rode com `npm run seed -w @whatsapp-agent/api`.
+ * Idempotente: rodar de novo nao duplica nada nem sobrescreve a senha de um
+ * usuario ja existente. Rode com `npm run seed -w @whatsapp-agent/api`.
  */
 const prisma = new PrismaClient();
 
@@ -18,23 +25,62 @@ function slugificar(valor: string): string {
     .replace(/(^-|-$)/g, '');
 }
 
-async function main(): Promise<void> {
-  const nomeClinica = process.env.SEED_CLINICA_NOME ?? 'Clinica Modelo';
+/** Tags iniciais listadas na ETP4. */
+const TAGS = [
+  'novo lead',
+  'agendamento',
+  'orçamento',
+  'implante',
+  'limpeza',
+  'urgente',
+];
+
+/**
+ * Templates que as automacoes da ETP14 precisam para falar com quem esta fora
+ * da janela de 24h. Entram como PENDENTE: o texto e o nosso, mas quem aprova e
+ * a Meta — o `meta_template_name` e preenchido depois da aprovacao.
+ */
+const TEMPLATES: {
+  nome: string;
+  categoria: CategoriaTemplate;
+  texto: string;
+}[] = [
+  {
+    nome: 'confirmacao_agendamento',
+    categoria: CategoriaTemplate.UTILITY,
+    texto:
+      'Olá, {{1}}! Sua consulta na {{2}} está confirmada para {{3}}. Se precisar remarcar, responda esta mensagem.',
+  },
+  {
+    nome: 'lembrete_consulta',
+    categoria: CategoriaTemplate.UTILITY,
+    texto:
+      'Olá, {{1}}! Passando para lembrar da sua consulta amanhã, {{2}}, na {{3}}. Podemos confirmar?',
+  },
+  {
+    nome: 'retorno_falta',
+    categoria: CategoriaTemplate.UTILITY,
+    texto:
+      'Olá, {{1}}! Sentimos sua falta na consulta de {{2}}. Quer que eu veja um novo horário para você?',
+  },
+  {
+    nome: 'pesquisa_satisfacao',
+    categoria: CategoriaTemplate.MARKETING,
+    texto:
+      'Olá, {{1}}! Como foi seu atendimento na {{2}}? Sua resposta ajuda a gente a melhorar.',
+  },
+];
+
+async function semearAdmin(clinica: Clinica): Promise<void> {
   const email = (process.env.SEED_ADMIN_EMAIL ?? 'admin@clinica.local')
     .toLowerCase()
     .trim();
   const senha = process.env.SEED_ADMIN_SENHA ?? 'admin12345';
 
-  const clinica = await prisma.clinica.upsert({
-    where: { slug: slugificar(nomeClinica) },
-    update: {},
-    create: { nome: nomeClinica, slug: slugificar(nomeClinica) },
-  });
-
   const existente = await prisma.usuario.findUnique({ where: { email } });
 
   if (existente) {
-    console.log(`Usuario ${email} ja existe — nada a fazer.`);
+    console.log(`Usuario ${email} ja existe — senha preservada.`);
     return;
   }
 
@@ -48,8 +94,63 @@ async function main(): Promise<void> {
     },
   });
 
-  console.log(`Clinica "${clinica.nome}" e admin ${email} criados.`);
-  console.log('Troque a senha do admin antes de qualquer uso real.');
+  console.log(`Admin ${email} criado. Troque a senha antes de qualquer uso real.`);
+}
+
+async function semearDominio(clinica: Clinica): Promise<void> {
+  // Campanha default da ETP10: todo lead sem parametro de anuncio cai aqui, o
+  // que mantem os relatorios da ETP12 somando 100% dos leads.
+  await prisma.campanha.upsert({
+    where: { clinicaId_nome: { clinicaId: clinica.id, nome: 'Orgânico' } },
+    update: {},
+    create: {
+      clinicaId: clinica.id,
+      nome: 'Orgânico',
+      canal: CanalCampanha.ORGANICO,
+    },
+  });
+
+  for (const nome of TAGS) {
+    await prisma.tag.upsert({
+      where: { clinicaId_nome: { clinicaId: clinica.id, nome } },
+      update: {},
+      create: { clinicaId: clinica.id, nome },
+    });
+  }
+
+  for (const template of TEMPLATES) {
+    await prisma.templateMensagem.upsert({
+      where: { clinicaId_nome: { clinicaId: clinica.id, nome: template.nome } },
+      // `update: {}` de proposito: se alguem ja ajustou o texto ou marcou como
+      // aprovado na Meta, o seed nao pode desfazer isso.
+      update: {},
+      create: {
+        clinicaId: clinica.id,
+        nome: template.nome,
+        categoria: template.categoria,
+        texto: template.texto,
+      },
+    });
+  }
+
+  console.log(
+    `Dominio semeado: 1 campanha organica, ${TAGS.length} tags, ${TEMPLATES.length} templates.`,
+  );
+}
+
+async function main(): Promise<void> {
+  const nomeClinica = process.env.SEED_CLINICA_NOME ?? 'Clinica Modelo';
+
+  const clinica = await prisma.clinica.upsert({
+    where: { slug: slugificar(nomeClinica) },
+    update: {},
+    create: { nome: nomeClinica, slug: slugificar(nomeClinica) },
+  });
+
+  console.log(`Clinica "${clinica.nome}" pronta (${clinica.id}).`);
+
+  await semearAdmin(clinica);
+  await semearDominio(clinica);
 }
 
 main()

@@ -12,6 +12,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "seed": "prisma db seed",
+    "verifica:tenant": "ts-node scripts/verifica-tenant.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },

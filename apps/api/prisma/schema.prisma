@@ -1,11 +1,24 @@
 // Schema do banco.
 //
-// A Fase 2 (Auth & papeis) traz apenas o que a autenticacao exige: clinicas,
-// usuarios e refresh tokens. As demais tabelas (Clientes, Conversas, Mensagens,
-// Campanhas, Templates...) entram na Fase 3 / ETP4.
+// Fase 2 (Auth & papeis): clinicas, usuarios, refresh_tokens.
+// Fase 3 (ETP4): o dominio do atendimento — clientes, conversas, mensagens,
+// dentistas, tags, agendamentos, campanhas e templates.
 //
 // Convencao adotada desde o inicio: toda tabela de dominio carrega `clinica_id`,
-// para que a conversao multi-tenant do SaaS nao exija migracao de dados.
+// para que a conversao multi-tenant do SaaS nao exija migracao de dados. O
+// filtro por `clinica_id` e aplicado em runtime pela extension do Prisma em
+// `src/prisma/tenant.ts` — o schema so garante que a coluna e o indice existam.
+//
+// Desvios conscientes do texto da ETP4:
+//   - "Atendentes" da ETP4 e a tabela `usuarios` da Fase 2 (mesmos campos, mais
+//     papeis); ganhou aqui apenas a coluna `online`, que a ETP9 exige para a
+//     distribuicao automatica.
+//   - "Conversas" da ETP4 juntava conversa e mensagem no mesmo registro. Virou
+//     `conversas` (a thread, com fila e atendente) + `mensagens` (cada evento),
+//     sem o que o painel da ETP6 e a deduplicacao da ETP5 nao funcionam.
+//   - "Agendamentos" tinha `data` e `hora` separados; aqui e um unico
+//     `inicio_em` timestamp, necessario para ordenar a agenda e agendar os
+//     lembretes da ETP14.
 
 generator client {
   provider = "prisma-client-js"
@@ -16,12 +29,105 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
 enum PapelUsuario {
   ADMIN
   SUPERVISOR
   ATENDENTE
   DENTISTA
 }
+
+/// Colunas do kanban da ETP7. FALTOU e PERDIDO sao os dois estados terminais
+/// fora do fluxo felizes.
+enum StatusFunil {
+  NOVO_LEAD
+  EM_ATENDIMENTO
+  ORCAMENTO
+  AGENDADO
+  CONCLUIDO
+  FALTOU
+  PERDIDO
+}
+
+/// Estado da conversa na fila da ETP8.
+enum StatusConversa {
+  /// Passou pela triagem do bot e espera alguem assumir.
+  AGUARDANDO
+  /// Alguem assumiu (`atendente_id` preenchido).
+  EM_ATENDIMENTO
+  /// Bot ainda conduzindo a triagem (ETP11).
+  BOT
+  ENCERRADA
+}
+
+enum RemetenteMensagem {
+  CLIENTE
+  BOT
+  ATENDENTE
+  /// Eventos gerados pelo proprio sistema (transferencia, automacao da ETP14).
+  SISTEMA
+}
+
+enum TipoMensagem {
+  TEXTO
+  IMAGEM
+  AUDIO
+  VIDEO
+  DOCUMENTO
+  STICKER
+  LOCALIZACAO
+  CONTATO
+  /// Resposta a um botao/lista interativa da triagem (ETP11).
+  INTERATIVO
+  TEMPLATE
+  /// Tipo que a Cloud API enviou e ainda nao tratamos.
+  DESCONHECIDO
+}
+
+/// Espelha os callbacks de status da Cloud API. Só se aplica ao que sai daqui.
+enum StatusEntrega {
+  PENDENTE
+  ENVIADA
+  ENTREGUE
+  LIDA
+  FALHOU
+}
+
+enum StatusAgendamento {
+  AGENDADO
+  CONFIRMADO
+  ATENDIDO
+  FALTOU
+  CANCELADO
+}
+
+enum CanalCampanha {
+  FACEBOOK
+  INSTAGRAM
+  GOOGLE
+  /// Default da ETP10 para quem chega sem parametro nenhum.
+  ORGANICO
+}
+
+enum CategoriaTemplate {
+  MARKETING
+  UTILITY
+  AUTHENTICATION
+}
+
+enum StatusAprovacaoMeta {
+  PENDENTE
+  APROVADO
+  REJEITADO
+  PAUSADO
+}
+
+// ---------------------------------------------------------------------------
+// Tenant e usuarios
+// ---------------------------------------------------------------------------
 
 model Clinica {
   id           String   @id @default(uuid()) @db.Uuid
@@ -31,7 +137,16 @@ model Clinica {
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
-  usuarios Usuario[]
+  usuarios      Usuario[]
+  clientes      Cliente[]
+  conversas     Conversa[]
+  mensagens     Mensagem[]
+  dentistas     Dentista[]
+  tags          Tag[]
+  clienteTags   ClienteTag[]
+  agendamentos  Agendamento[]
+  campanhas     Campanha[]
+  templates     TemplateMensagem[]
 
   @@map("clinicas")
 }
@@ -46,15 +161,25 @@ model Usuario {
   // pertencendo a uma unica delas.
   email String @unique
 
-  senhaHash     String       @map("senha_hash")
-  papel         PapelUsuario
-  ativo         Boolean      @default(true)
-  ultimoLoginEm DateTime?    @map("ultimo_login_em")
-  criadoEm      DateTime     @default(now()) @map("criado_em")
-  atualizadoEm  DateTime     @updatedAt @map("atualizado_em")
+  senhaHash String       @map("senha_hash")
+  papel     PapelUsuario
+  ativo     Boolean      @default(true)
+  // Presenca do atendente. A distribuicao automatica da ETP9 so considera quem
+  // esta online; e alternado pelo painel, nao pela conexao do socket, para que
+  // uma queda de rede momentanea nao tire ninguem da fila.
+  online    Boolean      @default(false) @map("online")
+
+  ultimoLoginEm DateTime? @map("ultimo_login_em")
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
 
   clinica       Clinica        @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
   refreshTokens RefreshToken[]
+
+  dentista            Dentista?
+  conversas           Conversa[]
+  mensagensEnviadas   Mensagem[]
+  agendamentosCriados Agendamento[]
 
   @@index([clinicaId])
   @@map("usuarios")
@@ -74,4 +199,285 @@ model RefreshToken {
 
   @@index([usuarioId])
   @@map("refresh_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Dominio do atendimento
+// ---------------------------------------------------------------------------
+
+/// Dentista que atende. Tabela separada de `usuarios` porque a ETP12 pede
+/// "conversoes por dentista" e a maioria dos dentistas nao precisa de login no
+/// painel; quem precisa recebe um usuario com papel DENTISTA e e ligado aqui
+/// por `usuario_id`.
+model Dentista {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  nome         String
+  especialidade String?
+  ativo        Boolean  @default(true)
+  usuarioId    String?  @unique @map("usuario_id") @db.Uuid
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica      Clinica       @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  usuario      Usuario?      @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  agendamentos Agendamento[]
+
+  @@index([clinicaId, ativo])
+  @@map("dentistas")
+}
+
+/// Campanha de origem (ETP10). Necessaria para o ROI e o "leads por campanha"
+/// da ETP12. `meta_anuncio_id` guarda o `source_id` que vem no campo `referral`
+/// do webhook, que e como amarramos um lead ao anuncio sem depender do texto do
+/// link wa.me.
+model Campanha {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  nome          String
+  canal         CanalCampanha
+  utmSource     String?       @map("utm_source")
+  utmMedium     String?       @map("utm_medium")
+  utmCampaign   String?       @map("utm_campaign")
+  metaAnuncioId String?       @map("meta_anuncio_id")
+  ativa         Boolean       @default(true)
+  criadoEm      DateTime      @default(now()) @map("criado_em")
+  atualizadoEm  DateTime      @updatedAt @map("atualizado_em")
+
+  clinica   Clinica    @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  clientes  Cliente[]
+  conversas Conversa[]
+
+  @@unique([clinicaId, nome])
+  @@index([clinicaId, metaAnuncioId])
+  @@map("campanhas")
+}
+
+/// Lead/paciente. O telefone e a chave de negocio: a ETP5 identifica cliente
+/// recorrente por ele no momento do webhook, por isso o unique composto com a
+/// clinica (o mesmo numero pode ser paciente de duas clinicas no SaaS).
+model Cliente {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  nome     String?
+  /// Sempre no formato E.164 sem "+" (o `wa_id` que a Meta manda).
+  telefone String
+  email    String?
+
+  /// Rotulo de origem legivel, exibido no painel e nos relatorios — por isso e
+  /// o unico lugar com acento no schema (o resto do codigo e ASCII). Default
+  /// "Organico" travado na ETP10 para quem chega sem parametro nenhum.
+  origem String @default("Orgânico")
+  /// Campanha de primeiro contato (first touch). A campanha de cada entrada
+  /// posterior fica na conversa.
+  campanhaId String? @map("campanha_id") @db.Uuid
+
+  /// Tratamento de interesse, preenchido pela triagem da ETP11.
+  tratamento  String?
+  statusFunil StatusFunil @default(NOVO_LEAD) @map("status_funil")
+
+  /// Consentimento LGPD (ETP15). A data fica registrada para auditoria.
+  consentimentoEm DateTime? @map("consentimento_em")
+
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica      Clinica       @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  campanha     Campanha?     @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
+  conversas    Conversa[]
+  agendamentos Agendamento[]
+  tags         ClienteTag[]
+
+  @@unique([clinicaId, telefone])
+  @@index([clinicaId, statusFunil])
+  @@index([clinicaId, campanhaId])
+  @@map("clientes")
+}
+
+/// Tag livre por clinica (ETP4): novo lead, orcamento, implante, urgente...
+model Tag {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  nome     String
+  /// Cor hex opcional para o painel; sem cor o front usa a paleta padrao.
+  cor      String?
+  criadoEm DateTime @default(now()) @map("criado_em")
+
+  clinica  Clinica      @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  clientes ClienteTag[]
+
+  @@unique([clinicaId, nome])
+  @@map("tags")
+}
+
+/// Join explicito em vez de implicito para carregar `clinica_id` (a extension de
+/// tenant nao alcanca tabelas implicitas do Prisma) e para saber quando a tag
+/// foi aplicada.
+model ClienteTag {
+  clienteId String @map("cliente_id") @db.Uuid
+  tagId     String @map("tag_id") @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  criadoEm DateTime @default(now()) @map("criado_em")
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@id([clienteId, tagId])
+  @@index([clinicaId])
+  @@index([tagId])
+  @@map("cliente_tags")
+}
+
+/// Thread de atendimento. Um cliente pode ter varias ao longo do tempo (uma por
+/// "entrada"), o que preserva o historico e permite atribuir cada entrada a uma
+/// campanha diferente.
+model Conversa {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+  clienteId String @map("cliente_id") @db.Uuid
+
+  /// Quem assumiu (ETP8). Nulo enquanto esta na fila.
+  atendenteId String? @map("atendente_id") @db.Uuid
+  status      StatusConversa @default(BOT)
+
+  /// Campanha desta entrada especifica (ETP10).
+  campanhaId String? @map("campanha_id") @db.Uuid
+  /// Payload `referral` cru do webhook, guardado para auditoria de atribuicao:
+  /// se a amarracao com a campanha falhar, ainda da para reprocessar.
+  referral Json?
+
+  /// Momento em que o atendente assumiu. Base do auto-release de 15 min (ETP8).
+  assumidaEm DateTime? @map("assumida_em")
+  /// Ultima mensagem de qualquer lado — ordena a lista do painel (ETP6).
+  ultimaMensagemEm DateTime? @map("ultima_mensagem_em")
+  /// Ultima mensagem *do cliente*: e o unico marco que abre a janela de 24h da
+  /// Meta (ETP2). Fora dela so se pode responder com template aprovado.
+  ultimaMensagemClienteEm DateTime? @map("ultima_mensagem_cliente_em")
+  /// Contador de nao lidas para o badge da ETP13.
+  naoLidas   Int       @default(0) @map("nao_lidas")
+  encerradaEm DateTime? @map("encerrada_em")
+
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica      Clinica       @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  cliente      Cliente       @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  atendente    Usuario?      @relation(fields: [atendenteId], references: [id], onDelete: SetNull)
+  campanha     Campanha?     @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
+  mensagens    Mensagem[]
+  agendamentos Agendamento[]
+
+  @@index([clinicaId, status, ultimaMensagemEm])
+  @@index([clinicaId, atendenteId])
+  @@index([clienteId])
+  @@map("conversas")
+}
+
+model Mensagem {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+  conversaId String @map("conversa_id") @db.Uuid
+
+  remetente RemetenteMensagem
+  /// Preenchido quando `remetente` = ATENDENTE, para as metricas por atendente
+  /// da ETP12.
+  usuarioId String? @map("usuario_id") @db.Uuid
+
+  tipo  TipoMensagem @default(TEXTO)
+  texto String?
+
+  /// Midia. `arquivo_id` e o media id da Meta, que precisa ser baixado com
+  /// token antes de expirar; `arquivo_url` e a copia nossa.
+  arquivoId   String? @map("arquivo_id")
+  arquivoUrl  String? @map("arquivo_url")
+  arquivoNome String? @map("arquivo_nome")
+  arquivoMime String? @map("arquivo_mime")
+
+  /// `id` da mensagem na Cloud API. Unico global porque a Meta ja garante isso,
+  /// e e o que torna o webhook da ETP5 idempotente contra reentrega.
+  waMessageId String? @unique @map("wa_message_id")
+
+  statusEntrega StatusEntrega @default(PENDENTE) @map("status_entrega")
+  erro          String?
+
+  /// Horario informado pela Meta (ou o do envio, para o que sai daqui).
+  enviadaEm DateTime @default(now()) @map("enviada_em")
+  criadoEm  DateTime @default(now()) @map("criado_em")
+
+  clinica  Clinica  @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  conversa Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+  usuario  Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([conversaId, enviadaEm])
+  @@index([clinicaId, enviadaEm])
+  @@map("mensagens")
+}
+
+model Agendamento {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+  clienteId String @map("cliente_id") @db.Uuid
+
+  dentistaId String? @map("dentista_id") @db.Uuid
+  /// Conversa que originou o agendamento, para medir conversao por origem.
+  conversaId String? @map("conversa_id") @db.Uuid
+
+  /// Data e hora num unico timestamp (ver nota de desvio no topo do arquivo).
+  inicioEm        DateTime          @map("inicio_em")
+  duracaoMinutos  Int               @default(30) @map("duracao_minutos")
+  status          StatusAgendamento @default(AGENDADO)
+  procedimento    String?
+  observacao      String?
+
+  /// Marcos usados pelas automacoes da ETP14 (lembrete e follow-up de falta).
+  lembreteEnviadoEm  DateTime? @map("lembrete_enviado_em")
+  followupFaltaEm    DateTime? @map("followup_falta_em")
+
+  criadoPorId  String?  @map("criado_por_id") @db.Uuid
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica   Clinica   @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  cliente   Cliente   @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  dentista  Dentista? @relation(fields: [dentistaId], references: [id], onDelete: SetNull)
+  conversa  Conversa? @relation(fields: [conversaId], references: [id], onDelete: SetNull)
+  criadoPor Usuario?  @relation(fields: [criadoPorId], references: [id], onDelete: SetNull)
+
+  @@index([clinicaId, inicioEm])
+  @@index([clinicaId, status])
+  @@index([clienteId])
+  @@index([dentistaId, inicioEm])
+  @@map("agendamentos")
+}
+
+/// Template aprovado na Meta (ETP2). Obrigatorio para falar com quem esta fora
+/// da janela de 24h — o que inclui quase toda automacao da ETP14.
+model TemplateMensagem {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  /// Nome interno usado pelo codigo das automacoes.
+  nome String
+  /// Nome exato registrado na Meta, que e o que vai no payload do envio.
+  metaTemplateName String? @map("meta_template_name")
+
+  categoria CategoriaTemplate
+  status    StatusAprovacaoMeta @default(PENDENTE) @map("status_aprovacao_meta")
+  idioma    String              @default("pt_BR")
+  /// Corpo com os placeholders {{1}}, {{2}}... como registrados na Meta.
+  texto     String
+
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicaId, nome])
+  @@map("templates_mensagem")
 }

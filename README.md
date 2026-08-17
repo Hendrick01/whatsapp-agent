@@ -3,7 +3,8 @@
 Backend NestJS + painel React para atendimento de leads de WhatsApp, seguindo o
 plano de etapas ETP1–ETP16 documentado no Notion.
 
-> **Status:** Fases 1 (Infra & scaffolding) e 2 (Auth & papéis) concluídas.
+> **Status:** Fases 1 (Infra & scaffolding), 2 (Auth & papéis) e 3 (Schema do
+> banco — ETP4) concluídas.
 
 ## Stack (ETP3)
 
@@ -26,9 +27,12 @@ docker compose up --build
 docker compose exec api npm run seed -w @whatsapp-agent/api   # cria clínica + admin
 ```
 
-O seed cria a clínica inicial e o usuário administrador
-(`admin@clinica.local` / `admin12345` por padrão — troque em `.env`). É
-idempotente: rodar de novo não duplica nem sobrescreve senha.
+O seed cria a clínica inicial, o usuário administrador
+(`admin@clinica.local` / `admin12345` por padrão — troque em `.env`) e os dados
+de base do domínio: a campanha "Orgânico" (default da ETP10), as seis tags da
+ETP4 e os quatro templates que as automações da ETP14 precisam. É idempotente:
+rodar de novo não duplica nada, não sobrescreve senha e não desfaz ajustes
+feitos nos templates.
 
 - Painel: <http://localhost:5173>
 - API: <http://localhost:3000/api>
@@ -46,6 +50,7 @@ docker compose down               # parar
 docker compose down -v            # parar e apagar os volumes (banco zerado)
 docker compose exec api npm test -w @whatsapp-agent/api   # testes
 docker compose exec api node scripts/smoke.mjs            # smoke ponta a ponta
+docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api  # isolamento por clínica
 docker compose exec api sh -c "cd apps/api && npx prisma migrate dev"  # nova migration
 ```
 
@@ -71,12 +76,13 @@ npm run dev -w @whatsapp-agent/web
 
 ```
 apps/api                   backend NestJS
-  prisma/schema.prisma     clínicas, usuários e refresh tokens (demais tabelas: Fase 3)
-  prisma/seed.ts           clínica inicial + usuário ADMIN
+  prisma/schema.prisma     schema completo do domínio (ETP4)
+  prisma/seed.ts           clínica inicial, admin, campanha orgânica, tags e templates
+  scripts/verifica-tenant.ts  prova o isolamento por clínica contra o Postgres
   src/config               validação de env (zod) e configuração tipada
   src/auth                 login, refresh, guards de JWT e papéis
   src/usuarios             CRUD de usuários da clínica (restrito por papel)
-  src/prisma               PrismaService + healthcheck do banco
+  src/prisma               PrismaService, healthcheck do banco e escopo por clínica
   src/redis                cliente ioredis compartilhado
   src/queue                BullMQ: fila `system`, worker e serviço de enfileiramento
   src/realtime             gateway Socket.io (handshake autenticado)
@@ -118,20 +124,62 @@ Descritas em `.env.example`. As chaves `META_*` já estão declaradas mas só
 passam a ser usadas na Fase 4. `JWT_SECRET` é obrigatória e exige no mínimo 32
 caracteres — em produção, gere com `openssl rand -hex 32`.
 
+## Modelo de dados (ETP4)
+
+| Tabela               | Papel no fluxo                                                        |
+| -------------------- | --------------------------------------------------------------------- |
+| `clinicas`           | Tenant. Toda tabela de domínio aponta para cá por `clinica_id`.        |
+| `usuarios`           | Os "atendentes" da ETP4, com papel e flag `online` (ETP9).            |
+| `dentistas`          | Quem atende; `usuario_id` opcional para o dentista que usa o painel.  |
+| `clientes`           | Lead/paciente. Único por `(clinica_id, telefone)` — a busca da ETP5.  |
+| `tags` / `cliente_tags` | Etiquetas por clínica, aplicadas aos clientes.                     |
+| `conversas`          | Thread de atendimento: fila, atendente, campanha e janela de 24h.     |
+| `mensagens`          | Cada evento da conversa; `wa_message_id` único garante idempotência.  |
+| `agendamentos`       | Consulta com dentista, status e marcos das automações da ETP14.       |
+| `campanhas`          | Origem do tráfego pago (ETP10) e base do ROI da ETP12.               |
+| `templates_mensagem` | Templates aprovados na Meta, obrigatórios fora da janela de 24h.      |
+
+Três desvios conscientes do texto da ETP4, anotados também no topo do
+`schema.prisma`:
+
+1. **"Atendentes" = `usuarios`.** A tabela já existia desde a Fase 2 com os
+   mesmos campos e mais papéis; ganhou só a coluna `online` que a ETP9 exige.
+2. **"Conversas" virou `conversas` + `mensagens`.** O texto original guardava
+   `remetente`/`texto`/`arquivo` no mesmo registro da conversa, o que
+   impossibilita o painel da ETP6 e a deduplicação do webhook da ETP5.
+3. **`data` + `hora` do agendamento viraram um `inicio_em`** timestamp — é o que
+   permite ordenar a agenda e agendar os lembretes da ETP14.
+
+### Escopo por clínica em runtime
+
+`prisma.paraClinica(clinicaId)` devolve um cliente Prisma em que toda operação
+sobre as tabelas de domínio já sai filtrada por `clinica_id` (via
+`AND: [{ clinicaId }]`, o único formato que o `upsert` aceita). Serviços de
+domínio devem usar sempre esse cliente, com o `clinicaId` do token.
+
+Divisão entre tipo e runtime: os tipos gerados pelo Prisma continuam exigindo
+`clinicaId` no `create` e não há como reescrevê-los pela extension — então o
+`create` passa o campo explicitamente (o compilador não deixa esquecer, e a
+extension confere que é a clínica do escopo), enquanto leituras, updates e
+deletes não escrevem filtro nenhum. Fora do alcance da extension, por
+construção: escritas aninhadas, `$queryRaw` e `$executeRaw`.
+
+`npm run verifica:tenant -w @whatsapp-agent/api` cria duas clínicas
+temporárias, tenta atravessar a fronteira nos dois sentidos e apaga tudo no fim.
+
 ## Próximas fases
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-3. Schema do banco — Clientes, Conversas, Mensagens, Campanhas, Templates (ETP4)
 4. Ingestão do webhook da Meta — assinatura, dedup por `message_id` (ETP2/ETP5)
 5. Identificação do lead e atribuição de origem (ETP5/ETP10)
+6. Motor de triagem do chatbot (ETP11)
 
 ## Decisões técnicas tomadas até aqui
 
-- **Prisma** como camada de acesso ao banco (migrations versionadas e client
-  extensions, que serão usadas para aplicar o filtro por `clinica_id` do
-  multi-tenant). O schema tem só o necessário para a autenticação; as tabelas de
-  negócio entram na Fase 3.
+- **Prisma** como camada de acesso ao banco, com migrations versionadas e uma
+  client extension que aplica o filtro por `clinica_id` do multi-tenant (ver
+  "Escopo por clínica em runtime").
 - **Escopo por `clinica_id` vindo do token**, nunca do corpo da requisição — é o
   que impede um admin de uma clínica de enxergar usuários de outra quando o
   produto virar SaaS.
