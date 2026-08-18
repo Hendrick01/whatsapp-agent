@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Agenda } from './components/agenda/Agenda';
+import { Dashboard } from './components/dashboard/Dashboard';
 import { AutomacoesCard } from './components/AutomacoesCard';
 import { HealthCard } from './components/HealthCard';
 import { Kanban } from './components/kanban/Kanban';
@@ -18,7 +19,7 @@ import {
 import { RealtimeProvider, useRealtime } from './contexts/RealtimeContext';
 import { useHealth } from './hooks/useHealth';
 
-type Aba = 'conversas' | 'kanban' | 'agenda' | 'diagnostico';
+type Aba = 'conversas' | 'kanban' | 'agenda' | 'dashboard' | 'diagnostico';
 
 export function App() {
   const { usuario, carregando } = useAuth();
@@ -58,6 +59,9 @@ function Painel() {
 
   // Dentista nao atende no WhatsApp (ETP8): so o diagnostico faz sentido.
   const atende = usuario.papel !== 'DENTISTA';
+  // Dashboard junta receita e desempenho por pessoa: informacao de gestao (ETP12).
+  const supervisiona =
+    usuario.papel === 'ADMIN' || usuario.papel === 'SUPERVISOR';
 
   return (
     <div className={aba === 'conversas' && atende ? 'app largo' : 'app'}>
@@ -95,6 +99,14 @@ function Painel() {
           >
             Agenda
           </button>
+          {supervisiona && (
+            <button
+              className={aba === 'dashboard' ? 'aba ativa' : 'aba'}
+              onClick={() => setAba('dashboard')}
+            >
+              Dashboard
+            </button>
+          )}
           <button
             className={aba === 'diagnostico' ? 'aba ativa' : 'aba'}
             onClick={() => setAba('diagnostico')}
@@ -147,7 +159,10 @@ function Painel() {
         />
       )}
 
-      {(aba === 'diagnostico' || (!atende && aba !== 'agenda')) && <Diagnostico />}
+      {supervisiona && aba === 'dashboard' && <Dashboard />}
+
+      {(aba === 'diagnostico' ||
+        (!atende && aba !== 'agenda' && aba !== 'dashboard')) && <Diagnostico />}
     </div>
   );
 }

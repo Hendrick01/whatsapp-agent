@@ -4,7 +4,11 @@ import { AgendarConsulta } from '../agenda/AgendarConsulta';
 
 interface Props {
   detalhe: DetalheDaConversa | null;
-  aoSalvar: (dados: { nome?: string; observacoes?: string }) => Promise<void>;
+  aoSalvar: (dados: {
+    nome?: string;
+    cidade?: string;
+    observacoes?: string;
+  }) => Promise<void>;
 }
 
 const rotulosDoFunil: Record<string, string> = {
@@ -25,15 +29,22 @@ const rotulosDoFunil: Record<string, string> = {
  */
 export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
   const [nome, setNome] = useState('');
+  const [cidade, setCidade] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
 
   useEffect(() => {
     setNome(detalhe?.cliente.nome ?? '');
+    setCidade(detalhe?.cliente.cidade ?? '');
     setObservacoes(detalhe?.cliente.observacoes ?? '');
     setSalvo(false);
-  }, [detalhe?.conversaId, detalhe?.cliente.nome, detalhe?.cliente.observacoes]);
+  }, [
+    detalhe?.conversaId,
+    detalhe?.cliente.nome,
+    detalhe?.cliente.cidade,
+    detalhe?.cliente.observacoes,
+  ]);
 
   if (!detalhe) {
     return <aside className="painel-coluna painel-dados" />;
@@ -44,7 +55,7 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
   const salvar = async () => {
     setSalvando(true);
     try {
-      await aoSalvar({ nome, observacoes });
+      await aoSalvar({ nome, cidade, observacoes });
       setSalvo(true);
     } finally {
       setSalvando(false);
@@ -52,7 +63,9 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
   };
 
   const alterado =
-    nome !== (cliente.nome ?? '') || observacoes !== (cliente.observacoes ?? '');
+    nome !== (cliente.nome ?? '') ||
+    cidade !== (cliente.cidade ?? '') ||
+    observacoes !== (cliente.observacoes ?? '');
 
   return (
     <aside className="painel-coluna painel-dados">
@@ -64,6 +77,19 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
         value={nome}
         onChange={(evento) => {
           setNome(evento.target.value);
+          setSalvo(false);
+        }}
+      />
+
+      {/* Cidade e digitada pelo atendente: a triagem nao pergunta, e sem ela o
+          "leads por cidade" da ETP12 fica so com a estimativa pelo DDD. */}
+      <label htmlFor="cliente-cidade">Cidade</label>
+      <input
+        id="cliente-cidade"
+        value={cidade}
+        placeholder="Estimada pelo DDD quando vazia"
+        onChange={(evento) => {
+          setCidade(evento.target.value);
           setSalvo(false);
         }}
       />

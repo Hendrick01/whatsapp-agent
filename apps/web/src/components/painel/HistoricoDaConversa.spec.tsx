@@ -17,6 +17,7 @@ const detalhe: DetalheDaConversa = {
     telefone: '5511970000102',
     email: null,
     idade: 30,
+    cidade: null,
     origem: 'Orgânico',
     campanha: null,
     tratamento: 'Limpeza',

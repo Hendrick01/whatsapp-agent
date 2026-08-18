@@ -9,6 +9,7 @@ import type {
   DentistaPublico,
   RegraDeAutomacao,
   ResumoDeAvisos,
+  Metricas,
   Sessao,
   StatusAgendamento,
   StatusFunil,
@@ -277,6 +278,7 @@ export const criarAgendamento = (dados: {
   conversaId?: string;
   duracaoMinutos?: number;
   procedimento?: string;
+  valor?: number;
 }): Promise<AgendamentoDoPainel> =>
   apiFetch('/api/agendamentos', {
     method: 'POST',
@@ -285,7 +287,12 @@ export const criarAgendamento = (dados: {
 
 export const reagendar = (
   id: string,
-  dados: { inicioEm?: string; dentistaId?: string; observacao?: string },
+  dados: {
+    inicioEm?: string;
+    dentistaId?: string;
+    observacao?: string;
+    valor?: number | null;
+  },
 ): Promise<AgendamentoDoPainel> =>
   apiFetch(`/api/agendamentos/${id}`, {
     method: 'PATCH',
@@ -325,3 +332,30 @@ export const listarAutomacoes = (): Promise<{
 
 export const obterResumoDeAvisos = (): Promise<ResumoDeAvisos> =>
   apiFetch<ResumoDeAvisos>('/api/notificacoes/resumo');
+
+// ---------------------------------------------------------------------------
+// Dashboard (ETP12)
+// ---------------------------------------------------------------------------
+
+export const obterMetricas = (periodo: {
+  de?: string;
+  ate?: string;
+}): Promise<Metricas> => {
+  const query = new URLSearchParams();
+
+  if (periodo.de) query.set('de', periodo.de);
+  if (periodo.ate) query.set('ate', periodo.ate);
+
+  const sufixo = query.toString();
+
+  return apiFetch<Metricas>(`/api/metricas${sufixo ? `?${sufixo}` : ''}`);
+};
+
+export const definirInvestimento = (
+  id: string,
+  investimento: number | null,
+): Promise<CampanhaPublica> =>
+  apiFetch(`/api/campanhas/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ investimento }),
+  });

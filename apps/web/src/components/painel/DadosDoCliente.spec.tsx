@@ -17,6 +17,7 @@ const detalhe: DetalheDaConversa = {
     telefone: '5511970000101',
     email: null,
     idade: 38,
+    cidade: 'Santo André',
     origem: 'Facebook',
     campanha: 'Implante agosto',
     tratamento: 'Implante',
@@ -68,10 +69,38 @@ describe('DadosDoCliente', () => {
 
     expect(aoSalvar).toHaveBeenCalledWith({
       nome: 'Marina Alves',
+      cidade: 'Santo André',
       observacoes: 'Prefere manhã e sábado',
     });
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Salvo' })).toBeInTheDocument(),
+    );
+  });
+
+  it('deixa a cidade editavel, que e o que alimenta o mapa da ETP12', async () => {
+    const aoSalvar = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <DadosDoCliente
+        detalhe={{
+          ...detalhe,
+          cliente: { ...detalhe.cliente, cidade: null },
+        }}
+        aoSalvar={aoSalvar}
+      />,
+    );
+
+    const campo = screen.getByLabelText('Cidade');
+    expect(campo).toHaveValue('');
+    expect(campo).toHaveAttribute('placeholder', 'Estimada pelo DDD quando vazia');
+
+    await userEvent.type(campo, 'Osasco');
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(aoSalvar).toHaveBeenCalledWith(
+        expect.objectContaining({ cidade: 'Osasco' }),
+      ),
     );
   });
 

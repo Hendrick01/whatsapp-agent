@@ -10,6 +10,7 @@ import { ConversasModule } from './conversas/conversas.module';
 import { FilaModule } from './fila/fila.module';
 import { HealthModule } from './health/health.module';
 import { KanbanModule } from './kanban/kanban.module';
+import { MetricasModule } from './metricas/metricas.module';
 import { NotificacoesModule } from './notificacoes/notificacoes.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QueueModule } from './queue/queue.module';
@@ -40,6 +41,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     AgendaModule,
     AutomacoesModule,
     NotificacoesModule,
+    MetricasModule,
     RealtimeModule,
     QueueModule,
     WhatsappModule,

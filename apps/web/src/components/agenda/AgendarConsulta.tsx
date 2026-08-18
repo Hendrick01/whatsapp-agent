@@ -31,6 +31,7 @@ export function AgendarConsulta({ clienteId, conversaId, tratamento }: Props) {
   const [quando, setQuando] = useState('');
   const [dentistaId, setDentistaId] = useState('');
   const [procedimento, setProcedimento] = useState(tratamento ?? '');
+  const [valor, setValor] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -65,10 +66,14 @@ export function AgendarConsulta({ clienteId, conversaId, tratamento }: Props) {
         inicioEm: new Date(quando).toISOString(),
         dentistaId: dentistaId || undefined,
         procedimento: procedimento.trim() || undefined,
+        // Valor entra ja na marcacao, mas so vira receita quando a consulta for
+        // marcada como atendida (ETP12).
+        valor: valor.trim() ? Number(valor.replace(',', '.')) : undefined,
       });
 
       setMarcados((atuais) => [...atuais, criado]);
       setQuando('');
+      setValor('');
       setAberto(false);
     } catch (falha) {
       setErro(falha instanceof Error ? falha.message : 'Falha ao agendar');
@@ -123,6 +128,15 @@ export function AgendarConsulta({ clienteId, conversaId, tratamento }: Props) {
             id="agendar-procedimento"
             value={procedimento}
             onChange={(evento) => setProcedimento(evento.target.value)}
+          />
+
+          <label htmlFor="agendar-valor">Valor (R$)</label>
+          <input
+            id="agendar-valor"
+            inputMode="decimal"
+            placeholder="Opcional"
+            value={valor}
+            onChange={(evento) => setValor(evento.target.value)}
           />
 
           {erro && <p className="erro">{erro}</p>}

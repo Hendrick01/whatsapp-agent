@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  Prisma,
   RemetenteMensagem,
   StatusAgendamento,
   StatusConversa,
@@ -48,6 +49,8 @@ export interface AgendamentoDoPainel {
   status: StatusAgendamento;
   procedimento: string | null;
   observacao: string | null;
+  /** Valor cobrado, base da receita por campanha da ETP12. */
+  valor: number | null;
 }
 
 export interface DadosDeAgendamento {
@@ -58,6 +61,7 @@ export interface DadosDeAgendamento {
   duracaoMinutos?: number;
   procedimento?: string;
   observacao?: string;
+  valor?: number;
 }
 
 /**
@@ -144,6 +148,7 @@ export class AgendamentosService {
         duracaoMinutos,
         procedimento: dados.procedimento,
         observacao: dados.observacao,
+        valor: dados.valor,
         criadoPorId: autor.id,
       },
       include: { cliente: true, dentista: true },
@@ -185,6 +190,7 @@ export class AgendamentosService {
       dentistaId?: string | null;
       procedimento?: string;
       observacao?: string;
+      valor?: number | null;
     },
   ): Promise<AgendamentoDoPainel> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
@@ -233,6 +239,7 @@ export class AgendamentosService {
         ...(dados.observacao !== undefined
           ? { observacao: dados.observacao }
           : {}),
+        ...(dados.valor !== undefined ? { valor: dados.valor } : {}),
         // Voltar a ter horario marcado significa voltar para AGENDADO; o
         // follow-up de falta da ETP14 nao deve continuar perseguindo quem ja
         // remarcou.
@@ -446,6 +453,7 @@ export class AgendamentosService {
     status: StatusAgendamento;
     procedimento: string | null;
     observacao: string | null;
+    valor: Prisma.Decimal | null;
     cliente: { nome: string | null; telefone: string };
     dentista: { id: string; nome: string; especialidade: string | null } | null;
   }): AgendamentoDoPainel {
@@ -469,6 +477,9 @@ export class AgendamentosService {
       status: agendamento.status,
       procedimento: agendamento.procedimento,
       observacao: agendamento.observacao,
+      // Decimal do Prisma vira number aqui: o painel consome JSON, e um Decimal
+      // serializado sozinho sairia como objeto.
+      valor: agendamento.valor === null ? null : Number(agendamento.valor),
     };
   }
 

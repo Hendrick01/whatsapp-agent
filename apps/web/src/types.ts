@@ -109,6 +109,7 @@ export interface DetalheDaConversa {
     telefone: string;
     email: string | null;
     idade: number | null;
+    cidade: string | null;
     origem: string;
     campanha: string | null;
     tratamento: string | null;
@@ -176,6 +177,7 @@ export interface AgendamentoDoPainel {
   status: StatusAgendamento;
   procedimento: string | null;
   observacao: string | null;
+  valor: number | null;
 }
 
 export interface DentistaPublico {
@@ -213,4 +215,79 @@ export interface ResumoDeAvisos {
   minhasNaoLidas: number;
   /** O contador de atendimentos pendentes da ETP13. */
   pendentes: number;
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard (ETP12)
+// ---------------------------------------------------------------------------
+
+export interface LinhaSimples {
+  rotulo: string;
+  total: number;
+}
+
+export interface LinhaDeCidade extends LinhaSimples {
+  /** Quantos vieram do DDD porque ninguém preencheu a cidade. */
+  estimados: number;
+}
+
+export interface LinhaDeAtendente {
+  usuarioId: string | null;
+  nome: string;
+  marcadas: number;
+  compareceram: number;
+  faltaram: number;
+}
+
+export interface LinhaDeDentista {
+  dentistaId: string | null;
+  nome: string;
+  atendidas: number;
+  faltas: number;
+}
+
+export interface LinhaDeCampanha {
+  campanhaId: string;
+  nome: string;
+  leads: number;
+  receita: number;
+  investimento: number | null;
+  roi: number | null;
+}
+
+export interface Metricas {
+  periodo: { de: string; ate: string };
+  leads: {
+    recebidos: number;
+    porCampanha: LinhaSimples[];
+    porCidade: LinhaDeCidade[];
+  };
+  atendimento: {
+    conversasComHumano: number;
+    conversasRespondidas: number;
+    taxaDeResposta: number | null;
+    tempoMedioPrimeiraRespostaMin: number | null;
+    conversasNaMedia: number;
+  };
+  agenda: {
+    agendamentos: number;
+    compareceram: number;
+    faltaram: number;
+    cancelados: number;
+    taxaDeComparecimento: number | null;
+  };
+  conversoes: {
+    porAtendente: LinhaDeAtendente[];
+    porDentista: LinhaDeDentista[];
+  };
+  campanhas: LinhaDeCampanha[];
+}
+
+export interface CampanhaPublica {
+  id: string;
+  nome: string;
+  canal: string;
+  ativa: boolean;
+  investimento: number | null;
+  leads: number;
 }

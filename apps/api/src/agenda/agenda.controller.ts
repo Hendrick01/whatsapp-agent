@@ -68,6 +68,7 @@ export class AgendamentosController {
       duracaoMinutos: dto.duracaoMinutos,
       procedimento: dto.procedimento,
       observacao: dto.observacao,
+      valor: dto.valor,
     });
   }
 
@@ -84,6 +85,7 @@ export class AgendamentosController {
       dentistaId: dto.dentistaId,
       procedimento: dto.procedimento,
       observacao: dto.observacao,
+      valor: dto.valor,
     });
   }
 

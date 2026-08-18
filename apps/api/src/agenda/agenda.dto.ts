@@ -6,6 +6,7 @@ import {
   IsDateString,
   IsEnum,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -68,6 +69,13 @@ export class CriarAgendamentoDto {
   @IsString()
   @MaxLength(500)
   observacao?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => Number(value))
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(999999)
+  valor?: number;
 }
 
 export class ReagendarDto {
@@ -95,6 +103,13 @@ export class ReagendarDto {
   @IsString()
   @MaxLength(500)
   observacao?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => Number(value))
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(999999)
+  valor?: number;
 }
 
 export class RegistrarStatusDto {

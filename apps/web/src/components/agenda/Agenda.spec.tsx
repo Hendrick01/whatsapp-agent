@@ -41,6 +41,7 @@ const consulta: AgendamentoDoPainel = {
   status: 'AGENDADO',
   procedimento: 'Implante',
   observacao: null,
+  valor: null,
 };
 
 describe('Agenda', () => {

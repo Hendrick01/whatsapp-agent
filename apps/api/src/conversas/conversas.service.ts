@@ -63,6 +63,7 @@ export interface DetalheDaConversa {
     telefone: string;
     email: string | null;
     idade: number | null;
+    cidade: string | null;
     origem: string;
     campanha: string | null;
     tratamento: string | null;
@@ -189,6 +190,7 @@ export class ConversasService {
         campanha: conversa.campanha?.nome ?? conversa.cliente.campanha?.nome ?? null,
         tratamento: conversa.cliente.tratamento,
         statusFunil: conversa.cliente.statusFunil,
+        cidade: conversa.cliente.cidade,
         observacoes: conversa.cliente.observacoes,
         criadoEm: conversa.cliente.criadoEm,
       },
@@ -303,7 +305,7 @@ export class ConversasService {
   async atualizarCliente(
     autor: UsuarioAutenticado,
     conversaId: string,
-    dados: { nome?: string; observacoes?: string },
+    dados: { nome?: string; cidade?: string; observacoes?: string },
   ): Promise<DetalheDaConversa> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
     const conversa = await this.buscar(prisma, conversaId);
@@ -322,6 +324,9 @@ export class ConversasService {
       where: { id: conversa.clienteId },
       data: {
         ...(dados.nome !== undefined ? { nome: dados.nome.trim() || null } : {}),
+        ...(dados.cidade !== undefined
+          ? { cidade: dados.cidade.trim() || null }
+          : {}),
         ...(dados.observacoes !== undefined
           ? { observacoes: dados.observacoes.trim() || null }
           : {}),

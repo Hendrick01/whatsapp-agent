@@ -54,6 +54,12 @@ export class AtualizarClienteDto {
   @MaxLength(120)
   nome?: string;
 
+  /** Cidade do paciente, que alimenta o "leads por cidade" da ETP12. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  cidade?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(2000)
