@@ -30,6 +30,10 @@ export interface ResultadoIdentificacao {
   novaConversa: boolean;
   /** Conversa vai para o bot (triagem da ETP11) ou direto para a fila. */
   statusConversa: StatusConversa;
+  /** Quem ja tinha assumido a conversa, quando alguem tinha (ETP8/ETP13). */
+  atendenteId: string | null;
+  /** Nome cadastrado do paciente, que nem sempre e o nome do perfil da Meta. */
+  nomeCliente: string | null;
   origem: OrigemResolvida;
   campanhaId?: string;
 }
@@ -84,7 +88,17 @@ export class IdentificacaoService {
     // Caminho rapido para a reentrega: evita abrir transacao para nada.
     const jaRegistrada = await prisma.mensagem.findUnique({
       where: { waMessageId: evento.waMessageId },
-      select: { id: true, conversaId: true, conversa: { select: { clienteId: true } } },
+      select: {
+        id: true,
+        conversaId: true,
+        conversa: {
+          select: {
+            clienteId: true,
+            atendenteId: true,
+            cliente: { select: { nome: true } },
+          },
+        },
+      },
     });
 
     if (jaRegistrada) {
@@ -99,6 +113,8 @@ export class IdentificacaoService {
         recorrente: true,
         novaConversa: false,
         statusConversa: StatusConversa.BOT,
+        atendenteId: jaRegistrada.conversa.atendenteId,
+        nomeCliente: jaRegistrada.conversa.cliente.nome,
         origem,
       };
     }
@@ -215,6 +231,8 @@ export class IdentificacaoService {
       recorrente,
       novaConversa: aberta === null,
       statusConversa: conversa.status,
+      atendenteId: conversa.atendenteId,
+      nomeCliente: cliente.nome ?? evento.nomePerfil ?? null,
       origem,
       campanhaId: campanhaId ?? undefined,
     };
@@ -394,10 +412,14 @@ export class IdentificacaoService {
       conversaId: resultado.conversaId,
       mensagemId: resultado.mensagemId,
       telefone: evento.telefone,
-      nome: evento.nomePerfil,
+      // Nome cadastrado primeiro: o perfil da Meta so vem em algumas entregas, e
+      // o aviso da ETP13 nao deve alternar entre nome e telefone.
+      nome: resultado.nomeCliente ?? evento.nomePerfil ?? null,
       tipoMensagem: evento.tipoMensagem,
       texto: evento.texto,
       statusConversa: resultado.statusConversa,
+      // Quem e o dono da conversa decide se o aviso da ETP13 e "para mim".
+      atendenteId: resultado.atendenteId,
       novoCliente: resultado.novoCliente,
       origem: resultado.origem.rotulo,
       enviadaEm: evento.enviadaEm.toISOString(),

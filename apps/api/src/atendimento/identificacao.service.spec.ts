@@ -427,7 +427,11 @@ describe('IdentificacaoService', () => {
       mensagem.findUnique.mockResolvedValue({
         id: 'mensagem-ja-existente',
         conversaId: 'conversa-1',
-        conversa: { clienteId: 'cliente-1' },
+        conversa: {
+          clienteId: 'cliente-1',
+          atendenteId: null,
+          cliente: { nome: 'Marina' },
+        },
       });
 
       const resultado = await service.processarMensagem(
@@ -450,7 +454,11 @@ describe('IdentificacaoService', () => {
       mensagem.findUnique.mockResolvedValue({
         id: 'mensagem-ja-existente',
         conversaId: 'conversa-1',
-        conversa: { clienteId: 'cliente-1' },
+        conversa: {
+          clienteId: 'cliente-1',
+          atendenteId: null,
+          cliente: { nome: 'Marina' },
+        },
       });
 
       await service.processarMensagem(CLINICA, evento(), 'evento-1');

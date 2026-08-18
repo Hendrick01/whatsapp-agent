@@ -8,6 +8,7 @@ import type {
   ResumoDeConversa,
   DentistaPublico,
   RegraDeAutomacao,
+  ResumoDeAvisos,
   Sessao,
   StatusAgendamento,
   StatusFunil,
@@ -317,3 +318,10 @@ export const listarAutomacoes = (): Promise<{
   ativas: boolean;
   regras: RegraDeAutomacao[];
 }> => apiFetch('/api/automacoes');
+
+// ---------------------------------------------------------------------------
+// Notificações (ETP13)
+// ---------------------------------------------------------------------------
+
+export const obterResumoDeAvisos = (): Promise<ResumoDeAvisos> =>
+  apiFetch<ResumoDeAvisos>('/api/notificacoes/resumo');

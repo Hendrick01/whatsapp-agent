@@ -1,10 +1,11 @@
 /**
  * Verificacao ponta a ponta das telas do painel: conversas (ETP6), kanban do
- * funil (ETP7) e agenda (ETP1).
+ * funil (ETP7), agenda (ETP1) e os contadores das notificacoes (ETP13).
  *
  * Exercita pelas rotas HTTP o que as telas consomem: lista, historico, dados do
  * cliente, resposta ao paciente, marcacao de lida, movimentacao de cartao,
- * marcacao de consulta e registro de comparecimento. Apaga tudo no fim.
+ * marcacao de consulta, registro de comparecimento e resumo de pendencias.
+ * Apaga tudo no fim.
  *
  *   docker compose exec api npm run verifica:painel -w @whatsapp-agent/api
  */
@@ -460,6 +461,116 @@ async function main(): Promise<void> {
       notasDaAgenda.some((nota) => nota.texto?.includes('Consulta remarcada')),
     'marcacao, falta e remarcacao ficam no historico da conversa',
   );
+
+  console.log('\nnotificacoes (ETP13):');
+  const resumoAntes = await chamar<{
+    naFila: number;
+    minhasConversas: number;
+    minhasNaoLidas: number;
+    pendentes: number;
+  }>(ana, 'GET', '/notificacoes/resumo');
+  conferir(
+    resumoAntes.corpo.minhasConversas >= 1,
+    'conversa assumida conta em "minhas conversas"',
+  );
+
+  // Paciente novo entrando na fila: e o gatilho do aviso da ETP13.
+  const clienteNaFila = await prisma.cliente.create({
+    data: {
+      clinicaId: clinica.id,
+      telefone: `5511931${EXECUCAO}`.slice(0, 13),
+      nome: 'Paciente na Fila',
+      origem: 'Orgânico',
+    },
+  });
+  const conversaNaFila = await prisma.conversa.create({
+    data: {
+      clinicaId: clinica.id,
+      clienteId: clienteNaFila.id,
+      status: StatusConversa.AGUARDANDO,
+      naoLidas: 1,
+      ultimaMensagemEm: new Date(),
+      ultimaMensagemClienteEm: new Date(),
+    },
+  });
+
+  const resumoDepois = await chamar<{
+    naFila: number;
+    minhasNaoLidas: number;
+    pendentes: number;
+  }>(ana, 'GET', '/notificacoes/resumo');
+  conferir(
+    resumoDepois.corpo.naFila === resumoAntes.corpo.naFila + 1,
+    'paciente novo na fila aparece no contador',
+  );
+  conferir(
+    resumoDepois.corpo.pendentes ===
+      resumoDepois.corpo.naFila + resumoDepois.corpo.minhasNaoLidas,
+    'pendentes = fila da clinica + nao lidas nas minhas conversas',
+  );
+
+  // Mensagem nova numa conversa que ja e da Ana: pendente para ela, nao para Bia.
+  await prisma.conversa.update({
+    where: { id: conversa.id },
+    data: { naoLidas: 3 },
+  });
+  const resumoDaAna = await chamar<{ minhasNaoLidas: number }>(
+    ana,
+    'GET',
+    '/notificacoes/resumo',
+  );
+  const resumoDaBia = await chamar<{ minhasNaoLidas: number; minhasConversas: number }>(
+    bia,
+    'GET',
+    '/notificacoes/resumo',
+  );
+  conferir(
+    resumoDaAna.corpo.minhasNaoLidas >= 3,
+    'nao lidas da conversa assumida entram no contador de quem assumiu',
+  );
+  conferir(
+    resumoDaBia.corpo.minhasNaoLidas === 0 &&
+      resumoDaBia.corpo.minhasConversas === 0,
+    'conversa de outro atendente nao vira pendencia minha',
+  );
+
+  const sugerida = await chamar<{ sugeridasParaMim: number }>(
+    bia,
+    'GET',
+    '/notificacoes/resumo',
+  );
+  await prisma.conversa.update({
+    where: { id: conversaNaFila.id },
+    data: { atendenteSugeridoId: bia.id, sugeridoEm: new Date() },
+  });
+  const comSugestao = await chamar<{ sugeridasParaMim: number }>(
+    bia,
+    'GET',
+    '/notificacoes/resumo',
+  );
+  conferir(
+    comSugestao.corpo.sugeridasParaMim === sugerida.corpo.sugeridasParaMim + 1,
+    'sugestao da distribuicao automatica aparece para quem foi sugerido (ETP9)',
+  );
+
+  const emailDentista = `painel-d-${EXECUCAO}@teste.local`;
+  await prisma.usuario.create({
+    data: {
+      clinicaId: clinica.id,
+      nome: 'Dentista Painel',
+      email: emailDentista,
+      senhaHash: await bcrypt.hash(SENHA, 10),
+      papel: PapelUsuario.DENTISTA,
+    },
+  });
+  const sessaoDentista = await logar(emailDentista, SENHA);
+  const negado = await chamar(sessaoDentista, 'GET', '/notificacoes/resumo');
+  conferir(
+    negado.status === 403,
+    `dentista nao recebe contador de atendimento (${negado.status})`,
+  );
+
+  await prisma.cliente.delete({ where: { id: clienteNaFila.id } });
 
   console.log('\nlimpeza:');
   await prisma.cliente.delete({ where: { id: cliente.id } });

@@ -357,6 +357,7 @@ describe('FilaService', () => {
           clinicaId: CLINICA,
           assumidaEm: haMuito,
           ultimaRespostaAtendenteEm: null,
+          cliente: { nome: 'Maria', telefone: '5511970000101' },
         },
       ]);
 
@@ -383,6 +384,7 @@ describe('FilaService', () => {
           clinicaId: CLINICA,
           assumidaEm: haMuito,
           ultimaRespostaAtendenteEm: agoraMesmo,
+          cliente: { nome: 'Maria', telefone: '5511970000101' },
         },
       ]);
 
@@ -399,6 +401,7 @@ describe('FilaService', () => {
           clinicaId: CLINICA,
           assumidaEm: haMuito,
           ultimaRespostaAtendenteEm: null,
+          cliente: { nome: 'Maria', telefone: '5511970000101' },
         },
       ]);
 
@@ -407,7 +410,7 @@ describe('FilaService', () => {
       expect(realtime.broadcastParaClinica).toHaveBeenCalledWith(
         CLINICA,
         'fila:conversa-liberada',
-        expect.objectContaining({ motivo: 'inatividade' }),
+        expect.objectContaining({ motivo: 'inatividade', nome: 'Maria' }),
       );
     });
 

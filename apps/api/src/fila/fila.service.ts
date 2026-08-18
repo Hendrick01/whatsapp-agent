@@ -205,12 +205,17 @@ export class FilaService {
       `Conversa devolvida a fila (${motivo}).`,
     );
 
+    const item = (await this.naFila(prisma, conversaId))!;
+
     this.avisar(autor.clinicaId, 'fila:conversa-liberada', {
       conversaId,
       motivo,
+      // O nome vai junto para o aviso da ETP13 nao precisar de outra requisicao
+      // so para dizer quem voltou para a fila.
+      nome: item.nome ?? item.telefone,
     });
 
-    return (await this.naFila(prisma, conversaId))!;
+    return item;
   }
 
   /** Reatribuicao manual (ETP8): so supervisao. */
@@ -397,6 +402,7 @@ export class FilaService {
         clinicaId: true,
         assumidaEm: true,
         ultimaRespostaAtendenteEm: true,
+        cliente: { select: { nome: true, telefone: true } },
       },
     });
 
@@ -422,6 +428,7 @@ export class FilaService {
       this.avisar(conversa.clinicaId, 'fila:conversa-liberada', {
         conversaId: conversa.id,
         motivo: 'inatividade',
+        nome: conversa.cliente.nome ?? conversa.cliente.telefone,
       });
 
       liberadas += 1;

@@ -843,3 +843,82 @@ button.secundario {
   display: block;
   margin: 0.15rem 0 0;
 }
+
+/* ---------------------------------------------------------------------------
+   Notificações (ETP13)
+   --------------------------------------------------------------------------- */
+
+.avisos {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.avisos-contador {
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  padding: 0.35rem 0.8rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.avisos-contador.ativo {
+  color: #052e16;
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.aviso-botao {
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.aviso-botao.ligado {
+  color: var(--text);
+}
+
+.aviso-bloqueado {
+  font-size: 0.75rem;
+  color: var(--down);
+}
+
+.aba .badge {
+  margin-left: 0.4rem;
+}
+
+.faixa-aviso {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.75rem 1.5rem 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.faixa-aviso.alerta {
+  border-left-color: var(--down);
+}
+
+.faixa-aviso p {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.faixa-acoes {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}

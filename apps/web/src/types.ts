@@ -197,3 +197,20 @@ export interface RegraDeAutomacao {
   template: string | null;
   minutos: number;
 }
+
+// ---------------------------------------------------------------------------
+// Notificações (ETP13)
+// ---------------------------------------------------------------------------
+
+export interface ResumoDeAvisos {
+  /** Conversas aguardando atendimento na clínica inteira. */
+  naFila: number;
+  /** Da fila, quantas a distribuição sugeriu para mim (ETP9). */
+  sugeridasParaMim: number;
+  /** Conversas que assumi e ainda estão abertas. */
+  minhasConversas: number;
+  /** Mensagens não lidas somadas nas conversas que assumi. */
+  minhasNaoLidas: number;
+  /** O contador de atendimentos pendentes da ETP13. */
+  pendentes: number;
+}

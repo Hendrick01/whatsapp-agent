@@ -4,11 +4,17 @@ import { AutomacoesCard } from './components/AutomacoesCard';
 import { HealthCard } from './components/HealthCard';
 import { Kanban } from './components/kanban/Kanban';
 import { LoginForm } from './components/LoginForm';
+import { Avisos } from './components/painel/Avisos';
+import { FaixaDeAviso } from './components/painel/FaixaDeAviso';
 import { PainelConversas } from './components/painel/PainelConversas';
 import { Presenca } from './components/painel/Presenca';
 import { QueueCard } from './components/QueueCard';
 import { UsuariosCard } from './components/UsuariosCard';
 import { useAuth } from './contexts/AuthContext';
+import {
+  NotificacoesProvider,
+  useNotificacoes,
+} from './contexts/NotificacoesContext';
 import { RealtimeProvider, useRealtime } from './contexts/RealtimeContext';
 import { useHealth } from './hooks/useHealth';
 
@@ -27,13 +33,21 @@ export function App() {
 
   return (
     <RealtimeProvider ativo>
-      <Painel />
+      {/* Dentista fica de fora dos avisos: nao entra na fila nem responde no
+          WhatsApp, entao contador e som nao teriam o que dizer a ele (ETP13). */}
+      <NotificacoesProvider
+        usuarioId={usuario.id}
+        ativo={usuario.papel !== 'DENTISTA'}
+      >
+        <Painel />
+      </NotificacoesProvider>
     </RealtimeProvider>
   );
 }
 
 function Painel() {
   const { usuario, sair } = useAuth();
+  const { resumo } = useNotificacoes();
   // Dentista nao atende no WhatsApp: para ele a agenda e a tela inicial (ETP1).
   const [aba, setAba] = useState<Aba>(
     usuario?.papel === 'DENTISTA' ? 'agenda' : 'conversas',
@@ -63,6 +77,9 @@ function Painel() {
                 onClick={() => setAba('conversas')}
               >
                 Conversas
+                {resumo.pendentes > 0 && (
+                  <span className="badge">{resumo.pendentes}</span>
+                )}
               </button>
               <button
                 className={aba === 'kanban' ? 'aba ativa' : 'aba'}
@@ -84,12 +101,22 @@ function Painel() {
           >
             Diagnóstico
           </button>
+          {atende && <Avisos />}
           {atende && <Presenca />}
           <button className="secundario" onClick={() => void sair()}>
             Sair
           </button>
         </nav>
       </header>
+
+      {atende && (
+        <FaixaDeAviso
+          aoAbrirConversa={(conversaId) => {
+            setConversaDoKanban(conversaId);
+            setAba('conversas');
+          }}
+        />
+      )}
 
       {atende && aba === 'conversas' && (
         <PainelConversas
