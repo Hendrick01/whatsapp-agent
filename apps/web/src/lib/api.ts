@@ -1,9 +1,12 @@
 import type {
+  CartaoDoFunil,
+  ColunaDoFunil,
   DetalheDaConversa,
   ItemDaFila,
   MensagemDoPainel,
   ResumoDeConversa,
   Sessao,
+  StatusFunil,
 } from '../types';
 
 const CHAVE_REFRESH = 'whatsapp-agent:refresh-token';
@@ -219,4 +222,22 @@ export const definirPresenca = (
   apiFetch('/api/fila/presenca', {
     method: 'PUT',
     body: JSON.stringify({ online }),
+  });
+
+// ---------------------------------------------------------------------------
+// Kanban do funil (ETP7)
+// ---------------------------------------------------------------------------
+
+export const listarQuadro = (busca?: string): Promise<ColunaDoFunil[]> =>
+  apiFetch<ColunaDoFunil[]>(
+    `/api/kanban${busca ? `?busca=${encodeURIComponent(busca)}` : ''}`,
+  );
+
+export const moverCartao = (
+  clienteId: string,
+  statusFunil: StatusFunil,
+): Promise<CartaoDoFunil> =>
+  apiFetch(`/api/kanban/${clienteId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ statusFunil }),
   });

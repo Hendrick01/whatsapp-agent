@@ -572,3 +572,125 @@ button.secundario {
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Kanban do funil (ETP7)
+   --------------------------------------------------------------------------- */
+
+.kanban {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.75rem 1rem 1rem;
+}
+
+.kanban-topo {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.kanban-topo .painel-busca {
+  margin: 0 0 0.75rem;
+  width: 320px;
+}
+
+.kanban-colunas {
+  flex: 1;
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  min-height: 0;
+  padding-bottom: 0.5rem;
+}
+
+.kanban-coluna {
+  flex: 0 0 240px;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-height: 0;
+}
+
+/* Faltou e Perdido sao saidas do fluxo: ficam visualmente destacadas. */
+.kanban-coluna.saida {
+  background: transparent;
+  border-style: dashed;
+}
+
+.kanban-coluna header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.kanban-coluna h3 {
+  margin: 0;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.kanban-cartoes {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.kanban-cartao {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.55rem 0.6rem;
+  cursor: grab;
+}
+
+.kanban-cartao:active {
+  cursor: grabbing;
+}
+
+.kanban-cartao .item-previa {
+  margin: 0.2rem 0 0.45rem;
+}
+
+.kanban-cartao-acoes {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.kanban-cartao select {
+  flex: 1;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 0.75rem;
+  padding: 0.2rem 0.3rem;
+}
+
+.vazio.pequeno {
+  padding: 0.5rem;
+  font-size: 0.78rem;
+  margin: 0;
+}
+
+/* Rotulo lido por leitor de tela, invisivel na tela. */
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

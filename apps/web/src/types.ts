@@ -131,3 +131,25 @@ export interface ItemDaFila {
   esperandoDesde: string;
   atendenteSugeridoId: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Kanban do funil (ETP7)
+// ---------------------------------------------------------------------------
+
+export interface CartaoDoFunil {
+  clienteId: string;
+  nome: string | null;
+  telefone: string;
+  origem: string;
+  tratamento: string | null;
+  atualizadoEm: string;
+  conversaId: string | null;
+  statusConversa: StatusConversa | null;
+  atendenteId: string | null;
+}
+
+export interface ColunaDoFunil {
+  status: StatusFunil;
+  total: number;
+  cartoes: CartaoDoFunil[];
+}

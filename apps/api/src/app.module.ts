@@ -7,6 +7,7 @@ import { validateEnv } from './config/env.validation';
 import { ConversasModule } from './conversas/conversas.module';
 import { FilaModule } from './fila/fila.module';
 import { HealthModule } from './health/health.module';
+import { KanbanModule } from './kanban/kanban.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QueueModule } from './queue/queue.module';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -32,6 +33,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     AtendimentoModule,
     FilaModule,
     ConversasModule,
+    KanbanModule,
     RealtimeModule,
     QueueModule,
     WhatsappModule,

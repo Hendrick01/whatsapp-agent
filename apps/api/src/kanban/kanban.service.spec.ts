@@ -1,0 +1,245 @@
+import { NotFoundException } from '@nestjs/common';
+import {
+  PapelUsuario,
+  RemetenteMensagem,
+  StatusConversa,
+  StatusEntrega,
+  StatusFunil,
+} from '@prisma/client';
+import { UsuarioAutenticado } from '../auth/auth.types';
+import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { CARTOES_POR_COLUNA, COLUNAS, KanbanService, rotulo } from './kanban.service';
+
+const CLINICA = 'clinica-1';
+
+const ana: UsuarioAutenticado = {
+  id: 'usuario-1',
+  clinicaId: CLINICA,
+  papel: PapelUsuario.ATENDENTE,
+  email: 'ana@clinica.local',
+};
+
+function clienteBase(parcial: Record<string, unknown> = {}) {
+  return {
+    id: 'cliente-1',
+    nome: 'Marina',
+    telefone: '5511970000101',
+    origem: 'Facebook',
+    tratamento: 'Implante',
+    statusFunil: StatusFunil.NOVO_LEAD,
+    atualizadoEm: new Date('2026-08-18T12:00:00.000Z'),
+    conversas: [
+      {
+        id: 'conversa-1',
+        status: StatusConversa.AGUARDANDO,
+        atendenteId: null,
+      },
+    ],
+    ...parcial,
+  };
+}
+
+describe('KanbanService', () => {
+  const cliente = { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), groupBy: jest.fn() };
+  const mensagem = { create: jest.fn() };
+  const escopado = { cliente, mensagem };
+  const prisma = { paraClinica: jest.fn(() => escopado) };
+  const realtime = { broadcastParaClinica: jest.fn() };
+
+  let service: KanbanService;
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    prisma.paraClinica.mockReturnValue(escopado);
+    cliente.findMany.mockResolvedValue([clienteBase()]);
+    cliente.groupBy.mockResolvedValue([
+      { statusFunil: StatusFunil.NOVO_LEAD, _count: { _all: 1 } },
+    ]);
+    cliente.findUnique.mockResolvedValue(clienteBase());
+    cliente.update.mockImplementation(async ({ data }: { data: { statusFunil: StatusFunil } }) => ({
+      ...clienteBase(),
+      statusFunil: data.statusFunil,
+    }));
+    mensagem.create.mockResolvedValue({ id: 'nota-1' });
+
+    service = new KanbanService(
+      prisma as unknown as PrismaService,
+      realtime as unknown as RealtimeGateway,
+    );
+  });
+
+  describe('quadro', () => {
+    it('devolve as sete colunas da ETP7, sempre na mesma ordem', async () => {
+      const quadro = await service.quadro(ana);
+
+      expect(quadro.map((coluna) => coluna.status)).toEqual(COLUNAS);
+    });
+
+    it('coloca o cartao na coluna do status do cliente', async () => {
+      const quadro = await service.quadro(ana);
+      const novos = quadro.find((c) => c.status === StatusFunil.NOVO_LEAD);
+
+      expect(novos?.cartoes).toHaveLength(1);
+      expect(novos?.cartoes[0]).toMatchObject({
+        clienteId: 'cliente-1',
+        nome: 'Marina',
+        origem: 'Facebook',
+        conversaId: 'conversa-1',
+      });
+    });
+
+    it('coluna vazia vem com lista vazia, e nao ausente', async () => {
+      const quadro = await service.quadro(ana);
+      const perdido = quadro.find((c) => c.status === StatusFunil.PERDIDO);
+
+      expect(perdido).toEqual({
+        status: StatusFunil.PERDIDO,
+        total: 0,
+        cartoes: [],
+      });
+    });
+
+    it('total vem do groupBy, para o painel saber o que ficou fora da pagina', async () => {
+      cliente.groupBy.mockResolvedValue([
+        { statusFunil: StatusFunil.NOVO_LEAD, _count: { _all: 137 } },
+      ]);
+
+      const quadro = await service.quadro(ana);
+
+      expect(quadro[0].total).toBe(137);
+      expect(quadro[0].cartoes).toHaveLength(1);
+    });
+
+    it('limita a quantidade de cartoes por coluna', async () => {
+      cliente.findMany.mockResolvedValue(
+        Array.from({ length: CARTOES_POR_COLUNA + 10 }, (_, indice) =>
+          clienteBase({ id: `cliente-${indice}` }),
+        ),
+      );
+
+      const quadro = await service.quadro(ana);
+
+      expect(quadro[0].cartoes).toHaveLength(CARTOES_POR_COLUNA);
+    });
+
+    it('cliente sem conversa aberta vira cartao sem link de conversa', async () => {
+      cliente.findMany.mockResolvedValue([clienteBase({ conversas: [] })]);
+
+      const quadro = await service.quadro(ana);
+
+      expect(quadro[0].cartoes[0]).toMatchObject({
+        conversaId: null,
+        statusConversa: null,
+      });
+    });
+
+    it('busca por nome ou telefone alcanca as duas consultas', async () => {
+      await service.quadro(ana, { busca: ' Marina ' });
+
+      const filtro = {
+        OR: [
+          { nome: { contains: 'Marina', mode: 'insensitive' } },
+          { telefone: { contains: 'Marina' } },
+        ],
+      };
+      expect(cliente.groupBy.mock.calls[0][0].where).toEqual(filtro);
+      expect(cliente.findMany.mock.calls[0][0].where).toEqual(filtro);
+    });
+  });
+
+  describe('mover', () => {
+    it('muda a coluna do cliente', async () => {
+      const cartao = await service.mover(ana, 'cliente-1', StatusFunil.ORCAMENTO);
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: 'cliente-1' },
+        data: { statusFunil: StatusFunil.ORCAMENTO },
+      });
+      expect(cartao.clienteId).toBe('cliente-1');
+    });
+
+    it('registra a mudanca no historico da conversa aberta', async () => {
+      await service.mover(ana, 'cliente-1', StatusFunil.PERDIDO);
+
+      expect(mensagem.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            remetente: RemetenteMensagem.SISTEMA,
+            statusEntrega: StatusEntrega.INTERNA,
+            texto: 'Funil: Novos Leads → Perdido (por ana@clinica.local).',
+          }),
+        }),
+      );
+    });
+
+    it('avisa o painel para o quadro de todo mundo mexer junto', async () => {
+      await service.mover(ana, 'cliente-1', StatusFunil.AGENDADO);
+
+      expect(realtime.broadcastParaClinica).toHaveBeenCalledWith(
+        CLINICA,
+        'kanban:cartao-movido',
+        expect.objectContaining({
+          clienteId: 'cliente-1',
+          de: StatusFunil.NOVO_LEAD,
+          para: StatusFunil.AGENDADO,
+        }),
+      );
+    });
+
+    it('mover para a mesma coluna nao gera nota nem escrita', async () => {
+      await service.mover(ana, 'cliente-1', StatusFunil.NOVO_LEAD);
+
+      expect(cliente.update).not.toHaveBeenCalled();
+      expect(mensagem.create).not.toHaveBeenCalled();
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+    });
+
+    it('cliente sem conversa aberta muda de coluna do mesmo jeito', async () => {
+      cliente.findUnique.mockResolvedValue(clienteBase({ conversas: [] }));
+
+      const cartao = await service.mover(ana, 'cliente-1', StatusFunil.CONCLUIDO);
+
+      expect(cliente.update).toHaveBeenCalled();
+      expect(mensagem.create).not.toHaveBeenCalled();
+      expect(cartao.conversaId).toBeNull();
+    });
+
+    it('permite qualquer transicao, inclusive voltar no funil', async () => {
+      cliente.findUnique.mockResolvedValue(
+        clienteBase({ statusFunil: StatusFunil.CONCLUIDO }),
+      );
+
+      await service.mover(ana, 'cliente-1', StatusFunil.EM_ATENDIMENTO);
+
+      expect(cliente.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { statusFunil: StatusFunil.EM_ATENDIMENTO },
+        }),
+      );
+    });
+
+    it('cliente inexistente devolve 404', async () => {
+      cliente.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.mover(ana, 'cliente-1', StatusFunil.ORCAMENTO),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  it('usa o cliente Prisma escopado na clinica', async () => {
+    await service.quadro(ana);
+
+    expect(prisma.paraClinica).toHaveBeenCalledWith(CLINICA);
+  });
+});
+
+describe('rotulo', () => {
+  it('usa os nomes das colunas como a ETP7 escreveu', () => {
+    expect(rotulo(StatusFunil.NOVO_LEAD)).toBe('Novos Leads');
+    expect(rotulo(StatusFunil.ORCAMENTO)).toBe('Orçamento');
+    expect(rotulo(StatusFunil.CONCLUIDO)).toBe('Concluído');
+    expect(rotulo(StatusFunil.FALTOU)).toBe('Faltou');
+  });
+});

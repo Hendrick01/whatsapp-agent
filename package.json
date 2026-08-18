@@ -13,10 +13,12 @@
     "logs": "docker compose logs -f api web",
     "api": "npm run -w @whatsapp-agent/api",
     "web": "npm run -w @whatsapp-agent/web",
-    "test": "npm run test -w @whatsapp-agent/api",
+    "test": "npm run test -w @whatsapp-agent/api && npm run test -w @whatsapp-agent/web",
     "smoke": "node scripts/smoke.mjs",
     "lint": "eslint apps/api/src apps/web/src",
-    "format": "prettier --write \"apps/**/*.{ts,tsx,json,css,md}\""
+    "format": "prettier --write \"apps/**/*.{ts,tsx,json,css,md}\"",
+    "test:api": "npm run test -w @whatsapp-agent/api",
+    "test:web": "npm run test -w @whatsapp-agent/web"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

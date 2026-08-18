@@ -1,0 +1,174 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { DetalheDaConversa, MensagemDoPainel } from '../../types';
+import { HistoricoDaConversa } from './HistoricoDaConversa';
+
+const detalhe: DetalheDaConversa = {
+  conversaId: 'conversa-1',
+  status: 'EM_ATENDIMENTO',
+  etapaBot: 'CONCLUIDA',
+  atendenteId: 'usuario-1',
+  assumidaEm: new Date().toISOString(),
+  dentroDaJanela: true,
+  cliente: {
+    id: 'cliente-1',
+    nome: 'Rafael Lima',
+    telefone: '5511970000102',
+    email: null,
+    idade: 30,
+    origem: 'Orgânico',
+    campanha: null,
+    tratamento: 'Limpeza',
+    statusFunil: 'EM_ATENDIMENTO',
+    observacoes: null,
+    criadoEm: new Date().toISOString(),
+  },
+  dentista: null,
+};
+
+const mensagens: MensagemDoPainel[] = [
+  {
+    id: 'm1',
+    remetente: 'CLIENTE',
+    tipo: 'TEXTO',
+    texto: 'Bom dia, preciso remarcar',
+    arquivoNome: null,
+    arquivoMime: null,
+    statusEntrega: 'ENTREGUE',
+    erro: null,
+    usuarioId: null,
+    enviadaEm: new Date().toISOString(),
+  },
+  {
+    id: 'm2',
+    remetente: 'SISTEMA',
+    tipo: 'TEXTO',
+    texto: 'Atendimento assumido por ana@clinica.local.',
+    arquivoNome: null,
+    arquivoMime: null,
+    statusEntrega: 'INTERNA',
+    erro: null,
+    usuarioId: null,
+    enviadaEm: new Date().toISOString(),
+  },
+  {
+    id: 'm3',
+    remetente: 'ATENDENTE',
+    tipo: 'TEXTO',
+    texto: 'Claro! Tenho sábado às 9h.',
+    arquivoNome: null,
+    arquivoMime: null,
+    statusEntrega: 'FALHOU',
+    erro: '131047 - fora da janela',
+    usuarioId: 'usuario-1',
+    enviadaEm: new Date().toISOString(),
+  },
+];
+
+function montar(props: Partial<Parameters<typeof HistoricoDaConversa>[0]> = {}) {
+  const aoEnviar = vi.fn();
+  const aoAssumir = vi.fn();
+  const aoLiberar = vi.fn();
+
+  render(
+    <HistoricoDaConversa
+      detalhe={detalhe}
+      mensagens={mensagens}
+      usuarioId="usuario-1"
+      enviando={false}
+      erro={null}
+      aoEnviar={aoEnviar}
+      aoAssumir={aoAssumir}
+      aoLiberar={aoLiberar}
+      {...props}
+    />,
+  );
+
+  return { aoEnviar, aoAssumir, aoLiberar };
+}
+
+describe('HistoricoDaConversa', () => {
+  it('pede que o atendente escolha uma conversa quando nao ha nenhuma aberta', () => {
+    montar({ detalhe: null });
+
+    expect(screen.getByText(/Escolha uma conversa/)).toBeInTheDocument();
+  });
+
+  it('mostra mensagens do paciente, do sistema e do atendente', () => {
+    montar();
+
+    expect(screen.getByText('Bom dia, preciso remarcar')).toBeInTheDocument();
+    expect(
+      screen.getByText('Atendimento assumido por ana@clinica.local.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Claro! Tenho sábado às 9h.')).toBeInTheDocument();
+  });
+
+  it('mostra o motivo da falha de entrega, em vez de esconder o erro', () => {
+    montar();
+
+    expect(screen.getByText(/131047 - fora da janela/)).toBeInTheDocument();
+  });
+
+  it('envia com Enter e limpa o campo', async () => {
+    const { aoEnviar } = montar();
+    const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+
+    await userEvent.type(campo, 'Perfeito{Enter}');
+
+    expect(aoEnviar).toHaveBeenCalledWith('Perfeito');
+    expect(campo).toHaveValue('');
+  });
+
+  it('Shift+Enter quebra linha em vez de enviar', async () => {
+    const { aoEnviar } = montar();
+
+    await userEvent.type(
+      screen.getByPlaceholderText(/Escreva sua resposta/),
+      'linha{Shift>}{Enter}{/Shift}',
+    );
+
+    expect(aoEnviar).not.toHaveBeenCalled();
+  });
+
+  it('nao envia mensagem vazia', async () => {
+    const { aoEnviar } = montar();
+
+    await userEvent.type(screen.getByPlaceholderText(/Escreva sua resposta/), '   {Enter}');
+
+    expect(aoEnviar).not.toHaveBeenCalled();
+  });
+
+  it('bloqueia o envio de quem nao assumiu (exclusividade da ETP8)', () => {
+    montar({ detalhe: { ...detalhe, atendenteId: 'outro-atendente' } });
+
+    expect(
+      screen.getByPlaceholderText(/Assuma a conversa para poder responder/),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Assumir de outro' })).toBeInTheDocument();
+  });
+
+  it('oferece devolver a fila para quem assumiu', async () => {
+    const { aoLiberar } = montar();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Devolver à fila' }));
+
+    expect(aoLiberar).toHaveBeenCalled();
+  });
+
+  it('avisa e bloqueia o composer fora da janela de 24h (ETP2)', () => {
+    montar({ detalhe: { ...detalhe, dentroDaJanela: false } });
+
+    expect(screen.getByText(/Fora da janela de 24 h/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Escreva sua resposta/)).toBeDisabled();
+  });
+
+  it('mostra o erro devolvido pelo servidor', () => {
+    montar({ erro: 'Assuma a conversa antes de responder o paciente' });
+
+    expect(
+      screen.getByText('Assuma a conversa antes de responder o paciente'),
+    ).toBeInTheDocument();
+  });
+});

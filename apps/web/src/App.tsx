@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HealthCard } from './components/HealthCard';
+import { Kanban } from './components/kanban/Kanban';
 import { LoginForm } from './components/LoginForm';
 import { PainelConversas } from './components/painel/PainelConversas';
 import { Presenca } from './components/painel/Presenca';
@@ -9,7 +10,7 @@ import { useAuth } from './contexts/AuthContext';
 import { RealtimeProvider, useRealtime } from './contexts/RealtimeContext';
 import { useHealth } from './hooks/useHealth';
 
-type Aba = 'conversas' | 'diagnostico';
+type Aba = 'conversas' | 'kanban' | 'diagnostico';
 
 export function App() {
   const { usuario, carregando } = useAuth();
@@ -32,6 +33,7 @@ export function App() {
 function Painel() {
   const { usuario, sair } = useAuth();
   const [aba, setAba] = useState<Aba>('conversas');
+  const [conversaDoKanban, setConversaDoKanban] = useState<string | null>(null);
 
   if (!usuario) return null;
 
@@ -50,12 +52,20 @@ function Painel() {
 
         <nav className="menu">
           {atende && (
-            <button
-              className={aba === 'conversas' ? 'aba ativa' : 'aba'}
-              onClick={() => setAba('conversas')}
-            >
-              Conversas
-            </button>
+            <>
+              <button
+                className={aba === 'conversas' ? 'aba ativa' : 'aba'}
+                onClick={() => setAba('conversas')}
+              >
+                Conversas
+              </button>
+              <button
+                className={aba === 'kanban' ? 'aba ativa' : 'aba'}
+                onClick={() => setAba('kanban')}
+              >
+                Kanban
+              </button>
+            </>
           )}
           <button
             className={aba === 'diagnostico' ? 'aba ativa' : 'aba'}
@@ -70,11 +80,24 @@ function Painel() {
         </nav>
       </header>
 
-      {aba === 'conversas' && atende ? (
-        <PainelConversas usuarioId={usuario.id} />
-      ) : (
-        <Diagnostico />
+      {atende && aba === 'conversas' && (
+        <PainelConversas
+          usuarioId={usuario.id}
+          conversaInicial={conversaDoKanban}
+        />
       )}
+
+      {atende && aba === 'kanban' && (
+        <Kanban
+          aoAbrirConversa={(conversaId) => {
+            // Abrir pelo quadro leva para o atendimento com a conversa aberta.
+            setConversaDoKanban(conversaId);
+            setAba('conversas');
+          }}
+        />
+      )}
+
+      {(aba === 'diagnostico' || !atende) && <Diagnostico />}
     </div>
   );
 }

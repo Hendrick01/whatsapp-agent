@@ -53,7 +53,8 @@ Comandos úteis:
 docker compose logs -f api web    # logs
 docker compose down               # parar
 docker compose down -v            # parar e apagar os volumes (banco zerado)
-docker compose exec api npm test -w @whatsapp-agent/api   # testes
+docker compose exec api npm test                          # testes (API + painel)
+docker compose exec api npm run test:web                  # só o painel (vitest)
 docker compose exec api node scripts/smoke.mjs            # smoke ponta a ponta
 docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api  # isolamento por clínica
 docker compose exec api npm run simula:webhook -w @whatsapp-agent/api  # webhook + identificação ponta a ponta
@@ -102,11 +103,14 @@ apps/api                   backend NestJS
   src/atendimento          identificação do lead, atribuição de origem e triagem do bot
   src/fila                 fila multiatendente: claim, timeout, distribuição
   src/conversas            dados do painel: lista, histórico, resposta ao paciente
+  src/kanban               quadro do funil e movimentação de cartão (ETP7)
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
 apps/web                   painel React + Vite
   src/components/painel    painel de 3 colunas (ETP6) + presença do atendente
+  src/components/kanban    quadro do funil (ETP7)
+  src/teste/setup.ts       preparo do vitest (jsdom + testing-library)
   src/lib/api.ts           fetch autenticado com refresh automático
   src/contexts             sessão do usuário e conexão Socket.io compartilhada
 docker-compose.yml         postgres, redis, api, web
@@ -141,6 +145,8 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | POST   | `/api/conversas/:id/mensagens` | atendimento | Responde o paciente (só quem assumiu)            |
 | POST   | `/api/conversas/:id/lida` | atendimento      | Zera o contador de não lidas                     |
 | PATCH  | `/api/conversas/:id/cliente` | atendimento   | Nome e observações do paciente                   |
+| GET    | `/api/kanban`            | atendimento       | Quadro do funil, 7 colunas com totais            |
+| PATCH  | `/api/kanban/:clienteId` | atendimento       | Move o cartão de coluna                          |
 | GET    | `/api/webhooks/whatsapp` | público (Meta)    | Handshake: devolve `hub.challenge`               |
 | POST   | `/api/webhooks/whatsapp` | público (Meta)    | Recebe eventos; exige assinatura HMAC válida     |
 
@@ -157,8 +163,9 @@ Eventos de socket: `system:hello` (na conexão autenticada), `system:pong`
 `whatsapp:mensagem-recebida` e `whatsapp:status-mensagem` (ingestão crua) e
 `atendimento:mensagem` (já com cliente, conversa e origem resolvidos) e
 `atendimento:mensagem-enviada` (o que sai daqui), `fila:conversa-assumida`,
-`fila:conversa-liberada`, `fila:conversa-transferida`, `fila:presenca` e
-`conversa:lida` — todos emitidos apenas na sala da clínica dona do número.
+`fila:conversa-liberada`, `fila:conversa-transferida`, `fila:presenca`,
+`conversa:lida` e `kanban:cartao-movido` — todos emitidos apenas na sala da
+clínica dona do número.
 
 "atendimento" na tabela acima = ADMIN, SUPERVISOR ou ATENDENTE. Dentista fica de
 fora da fila: aparece nos agendamentos e nas métricas, mas não atende no
@@ -384,13 +391,42 @@ rajada de requisições.
 existe dentro da janela da Meta (ETP2), e template ainda não tem interface — vem
 com as automações da ETP14.
 
+## Kanban do funil (ETP7)
+
+Sete colunas, na ordem do plano: Novos Leads → Em Atendimento → Orçamento →
+Agendado → Concluído, mais **Faltou** e **Perdido**, que a ETP7 acrescentou
+porque a ETP1 pergunta "paciente compareceu?" e essa resposta precisa de lugar.
+As duas aparecem destacadas: são saídas do fluxo, não etapas dele.
+
+- As colunas **são** os valores de `clientes.status_funil` — sem estado próprio,
+  não há duas fontes de verdade para o mesmo fato.
+- Parte das transições já era automática: a Fase 5 tira do estado terminal quem
+  volta a falar. Esta fase acrescenta a mudança manual.
+- **Qualquer transição é permitida**, inclusive voltar no funil: o quadro
+  registra o que a clínica já sabe, e travar caminhos só faria o atendente
+  registrar errado para conseguir salvar.
+- Cada mudança vira **nota no histórico** da conversa aberta ("Funil: Novos
+  Leads → Orçamento (por ana@…)"), que é onde alguém vai procurar depois por que
+  um lead virou perdido.
+- Arrastar funciona, e cada cartão também tem um **seletor de coluna**: teclado e
+  leitor de tela não arrastam, e num quadro de sete colunas o seletor costuma ser
+  mais rápido que atravessar a tela.
+- O cartão mostra o total real da coluna, mesmo quando os cartões vêm paginados,
+  e "Abrir" leva direto para a conversa no painel de atendimento.
+
+## Testes do painel
+
+O frontend usa **vitest + testing-library** (`apps/web`), com jsdom. `npm test`
+na raiz roda as duas suítes; `npm run test:web` roda só o painel, `npm run
+test:api` só a API.
+
 ## Próximas fases
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-9. Kanban — colunas do funil (ETP7)
 10. Agendamento e acompanhamento de comparecimento (ETP1)
 11. Motor de automações — lembrete, follow-up de falta (ETP14)
+12. Notificações — som, push, contador (ETP13)
 
 ## Decisões técnicas tomadas até aqui
 

@@ -40,7 +40,14 @@ const EVENTOS = [
  * de eventos fora de ordem. O debounce impede rajada de requisicoes quando
  * chegam varios eventos juntos.
  */
-export function PainelConversas({ usuarioId }: { usuarioId: string }) {
+export function PainelConversas({
+  usuarioId,
+  conversaInicial,
+}: {
+  usuarioId: string;
+  /** Conversa aberta a partir de outra tela (por exemplo, um cartão do Kanban). */
+  conversaInicial?: string | null;
+}) {
   const [aba, setAba] = useState<Aba>('fila');
   const [busca, setBusca] = useState('');
   const [fila, setFila] = useState<ItemDaFila[]>([]);
@@ -88,6 +95,14 @@ export function PainelConversas({ usuarioId }: { usuarioId: string }) {
     setCarregando(true);
     void carregarLista();
   }, [carregarLista]);
+
+  useEffect(() => {
+    if (!conversaInicial) return;
+
+    setSelecionada(conversaInicial);
+    setAba('todas');
+    void carregarConversa(conversaInicial);
+  }, [conversaInicial, carregarConversa]);
 
   useEventoRealtime(EVENTOS, recarregar);
 

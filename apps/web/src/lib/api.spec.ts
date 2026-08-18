@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ApiError,
+  apiFetch,
+  aoEncerrarSessao,
+  definirSessao,
+  lerRefreshToken,
+} from './api';
+import type { Sessao } from '../types';
+
+const sessao: Sessao = {
+  accessToken: 'token-a',
+  refreshToken: 'refresh-1',
+  usuario: {
+    id: 'u1',
+    nome: 'Ana',
+    email: 'ana@clinica.local',
+    papel: 'ATENDENTE',
+    ativo: true,
+    clinicaId: 'c1',
+  },
+};
+
+function resposta(corpo: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => corpo,
+  } as Response;
+}
+
+describe('apiFetch', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    definirSessao(sessao);
+  });
+
+  it('manda o access token no header', async () => {
+    const buscar = vi.fn().mockResolvedValue(resposta({ ok: true }));
+    vi.stubGlobal('fetch', buscar);
+
+    await apiFetch('/api/conversas');
+
+    const headers = buscar.mock.calls[0][1].headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer token-a');
+  });
+
+  it('renova a sessao e repete a requisicao apos um 401', async () => {
+    // E o que impede o access token de 15 min de derrubar o atendente no meio
+    // do expediente.
+    const buscar = vi
+      .fn()
+      .mockResolvedValueOnce(resposta({ message: 'expirado' }, 401))
+      .mockResolvedValueOnce(
+        resposta({ ...sessao, accessToken: 'token-b', refreshToken: 'refresh-2' }),
+      )
+      .mockResolvedValueOnce(resposta([{ conversaId: 'x' }]));
+    vi.stubGlobal('fetch', buscar);
+
+    const resultado = await apiFetch<{ conversaId: string }[]>('/api/conversas');
+
+    expect(resultado).toEqual([{ conversaId: 'x' }]);
+    expect(buscar).toHaveBeenCalledTimes(3);
+    expect(buscar.mock.calls[1][0]).toBe('/api/auth/refresh');
+    // A segunda tentativa ja usa o token novo.
+    const headers = buscar.mock.calls[2][1].headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer token-b');
+    expect(lerRefreshToken()).toBe('refresh-2');
+  });
+
+  it('encerra a sessao quando a renovacao falha', async () => {
+    const encerrou = vi.fn();
+    aoEncerrarSessao(encerrou);
+
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(resposta({ message: 'expirado' }, 401))
+        .mockResolvedValueOnce(resposta({ message: 'invalido' }, 401)),
+    );
+
+    await expect(apiFetch('/api/conversas')).rejects.toBeInstanceOf(ApiError);
+    expect(encerrou).toHaveBeenCalled();
+    expect(lerRefreshToken()).toBeNull();
+  });
+
+  it('traduz a mensagem de erro do servidor', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        resposta({ message: 'Conversa ja esta em atendimento' }, 409),
+      ),
+    );
+
+    const erro = await apiFetch('/api/fila/x/assumir').catch((e: unknown) => e);
+
+    expect(erro).toBeInstanceOf(ApiError);
+    expect((erro as ApiError).status).toBe(409);
+    expect((erro as ApiError).message).toBe('Conversa ja esta em atendimento');
+  });
+
+  it('junta a lista de mensagens de validacao do class-validator', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(resposta({ message: ['texto vazio', 'texto curto'] }, 400)),
+    );
+
+    const erro = await apiFetch('/api/conversas/x/mensagens', {
+      method: 'POST',
+    }).catch((e: unknown) => e);
+
+    expect((erro as ApiError).message).toBe('texto vazio, texto curto');
+  });
+});

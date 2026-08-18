@@ -1,8 +1,9 @@
 /**
- * Verificacao ponta a ponta do painel de conversas (ETP6).
+ * Verificacao ponta a ponta do painel (ETP6) e do kanban do funil (ETP7).
  *
- * Exercita pelas rotas HTTP o que as tres colunas consomem: lista, historico,
- * dados do cliente, resposta ao paciente e marcacao de lida. Apaga tudo no fim.
+ * Exercita pelas rotas HTTP o que as telas consomem: lista, historico, dados do
+ * cliente, resposta ao paciente, marcacao de lida e movimentacao de cartao.
+ * Apaga tudo no fim.
  *
  *   docker compose exec api npm run verifica:painel -w @whatsapp-agent/api
  */
@@ -278,6 +279,56 @@ async function main(): Promise<void> {
   conferir(
     deBia.status === 403,
     `atendente que nao assumiu nao edita o cadastro (${deBia.status})`,
+  );
+
+  console.log('\nkanban do funil (ETP7):');
+  const quadro = await chamar<
+    { status: string; total: number; cartoes: { clienteId: string }[] }[]
+  >(ana, 'GET', '/kanban');
+  conferir(
+    quadro.corpo.map((coluna) => coluna.status).join(',') ===
+      'NOVO_LEAD,EM_ATENDIMENTO,ORCAMENTO,AGENDADO,CONCLUIDO,FALTOU,PERDIDO',
+    'quadro devolve as sete colunas da ETP7 na ordem',
+  );
+  conferir(
+    quadro.corpo
+      .find((coluna) => coluna.status === 'NOVO_LEAD')
+      ?.cartoes.some((cartao) => cartao.clienteId === cliente.id) === true,
+    'lead novo aparece na primeira coluna',
+  );
+
+  const movido = await chamar<{ clienteId: string }>(
+    ana,
+    'PATCH',
+    `/kanban/${cliente.id}`,
+    { statusFunil: 'ORCAMENTO' },
+  );
+  conferir(movido.status === 200, `cartao movido de coluna (${movido.status})`);
+
+  const quadroDepois = await chamar<
+    { status: string; cartoes: { clienteId: string }[] }[]
+  >(ana, 'GET', '/kanban');
+  conferir(
+    quadroDepois.corpo
+      .find((coluna) => coluna.status === 'ORCAMENTO')
+      ?.cartoes.some((cartao) => cartao.clienteId === cliente.id) === true,
+    'cartao aparece na coluna de destino',
+  );
+
+  const notaDoFunil = await prisma.mensagem.findFirst({
+    where: { conversaId: conversa.id, remetente: 'SISTEMA', texto: { contains: 'Funil:' } },
+  });
+  conferir(
+    notaDoFunil?.texto?.includes('Novos Leads → Orçamento') === true,
+    'mudanca de coluna fica registrada no historico da conversa',
+  );
+
+  const statusInvalido = await chamar(ana, 'PATCH', `/kanban/${cliente.id}`, {
+    statusFunil: 'INVENTADO',
+  });
+  conferir(
+    statusInvalido.status === 400,
+    `coluna inexistente e recusada (${statusInvalido.status})`,
   );
 
   console.log('\nlimpeza:');
