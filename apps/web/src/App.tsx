@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Agenda } from './components/agenda/Agenda';
+import { AutomacoesCard } from './components/AutomacoesCard';
 import { HealthCard } from './components/HealthCard';
 import { Kanban } from './components/kanban/Kanban';
 import { LoginForm } from './components/LoginForm';
@@ -135,6 +136,7 @@ function Diagnostico() {
   return (
     <div className="container">
       <HealthCard health={health} erro={erro} />
+      <AutomacoesCard />
       {podeVerEquipe && <UsuariosCard />}
       <QueueCard
         socketId={socketId}

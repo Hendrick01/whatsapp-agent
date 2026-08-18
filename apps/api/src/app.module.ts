@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AgendaModule } from './agenda/agenda.module';
 import { AtendimentoModule } from './atendimento/atendimento.module';
+import { AutomacoesModule } from './automacoes/automacoes.module';
 import { AuthModule } from './auth/auth.module';
 import { configuration } from './config/configuration';
 import { validateEnv } from './config/env.validation';
@@ -36,6 +37,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     ConversasModule,
     KanbanModule,
     AgendaModule,
+    AutomacoesModule,
     RealtimeModule,
     QueueModule,
     WhatsappModule,

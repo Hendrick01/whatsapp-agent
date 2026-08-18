@@ -48,3 +48,10 @@ export const FILA_QUEUE = 'fila';
 export const FilaJob = {
   MANUTENCAO: 'manutencao',
 } as const;
+
+/** Fila da varredura de automacoes (ETP14). */
+export const AUTOMACOES_QUEUE = 'automacoes';
+
+export const AutomacaoJob = {
+  VARREDURA: 'varredura',
+} as const;

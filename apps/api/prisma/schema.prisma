@@ -435,6 +435,9 @@ model Conversa {
   ultimaMensagemClienteEm DateTime? @map("ultima_mensagem_cliente_em")
   /// Contador de nao lidas para o badge da ETP13.
   naoLidas   Int       @default(0) @map("nao_lidas")
+  /// Quando o aviso de "esperando ha muito tempo" foi disparado (ETP14). Evita
+  /// repetir o alerta a cada varredura enquanto ninguem assume.
+  alertaSemRespostaEm DateTime? @map("alerta_sem_resposta_em")
   encerradaEm DateTime? @map("encerrada_em")
 
   criadoEm     DateTime @default(now()) @map("criado_em")
@@ -513,9 +516,11 @@ model Agendamento {
   procedimento    String?
   observacao      String?
 
-  /// Marcos usados pelas automacoes da ETP14 (lembrete e follow-up de falta).
+  /// Marcos das automacoes da ETP14. Cada coluna e a marca de "ja fiz isso":
+  /// e o que impede a varredura de reenviar a mesma mensagem a cada rodada.
   lembreteEnviadoEm  DateTime? @map("lembrete_enviado_em")
   followupFaltaEm    DateTime? @map("followup_falta_em")
+  pesquisaEnviadaEm  DateTime? @map("pesquisa_enviada_em")
 
   criadoPorId  String?  @map("criado_por_id") @db.Uuid
   criadoEm     DateTime @default(now()) @map("criado_em")

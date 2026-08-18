@@ -185,3 +185,15 @@ export interface DentistaPublico {
   ativo: boolean;
   usuarioId: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Automações (ETP14)
+// ---------------------------------------------------------------------------
+
+export interface RegraDeAutomacao {
+  nome: string;
+  descricao: string;
+  /** Template aprovado usado pela regra; null = aviso interno. */
+  template: string | null;
+  minutos: number;
+}

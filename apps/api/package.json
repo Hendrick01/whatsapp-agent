@@ -17,6 +17,7 @@
     "reprocessa:pendentes": "ts-node scripts/reprocessa-pendentes.ts",
     "verifica:fila": "ts-node scripts/verifica-fila.ts",
     "verifica:painel": "ts-node scripts/verifica-painel.ts",
+    "verifica:automacoes": "ts-node scripts/verifica-automacoes.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },

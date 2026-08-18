@@ -38,6 +38,11 @@ export const envSchema = z.object({
   META_ACCESS_TOKEN: z.string().default(''),
   META_PHONE_NUMBER_ID: z.string().default(''),
   META_WABA_ID: z.string().default(''),
+
+  // Interruptor de operacao das automacoes da ETP14. Existe para a clinica
+  // pausar os disparos (e o custo por mensagem da Meta) sem precisar de deploy —
+  // e nao para configurar regras, que seguem fixas no codigo.
+  AUTOMACOES_ATIVAS: z.enum(['true', 'false']).default('true'),
 });
 
 /** Variaveis da Meta sem as quais a integracao nao funciona em producao. */

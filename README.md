@@ -60,7 +60,8 @@ docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api  # isolam
 docker compose exec api npm run simula:webhook -w @whatsapp-agent/api  # webhook + identificação ponta a ponta
 docker compose exec api npm run reprocessa:pendentes -w @whatsapp-agent/api  # retoma eventos pendentes
 docker compose exec api npm run verifica:fila -w @whatsapp-agent/api   # fila multiatendente ponta a ponta
-docker compose exec api npm run verifica:painel -w @whatsapp-agent/api # painel de conversas ponta a ponta
+docker compose exec api npm run verifica:painel -w @whatsapp-agent/api # painel, kanban e agenda ponta a ponta
+docker compose exec api npm run verifica:automacoes -w @whatsapp-agent/api  # as 4 regras da ETP14
 docker compose exec api sh -c "cd apps/api && npx prisma migrate dev"  # nova migration
 ```
 
@@ -92,7 +93,8 @@ apps/api                   backend NestJS
   scripts/simula-webhook.ts   simula o webhook da Meta (assinado) ponta a ponta
   scripts/reprocessa-pendentes.ts  retoma eventos cuja identificação falhou
   scripts/verifica-fila.ts    exercita a fila (claim, transferência, timeout)
-  scripts/verifica-painel.ts  exercita o painel (lista, histórico, resposta)
+  scripts/verifica-painel.ts  exercita painel, kanban e agenda
+  scripts/verifica-automacoes.ts  monta os 4 gatilhos da ETP14 e roda a varredura
   src/config               validação de env (zod) e configuração tipada
   src/auth                 login, refresh, guards de JWT e papéis
   src/usuarios             CRUD de usuários da clínica (restrito por papel)
@@ -105,6 +107,7 @@ apps/api                   backend NestJS
   src/conversas            dados do painel: lista, histórico, resposta ao paciente
   src/kanban               quadro do funil e movimentação de cartão (ETP7)
   src/agenda               agendamentos, comparecimento e cadastro de dentistas
+  src/automacoes           as 4 regras da ETP14 e a varredura periódica
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
@@ -156,6 +159,8 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | GET    | `/api/dentistas`         | atendimento + dentista | Dentistas da clínica                        |
 | POST   | `/api/dentistas`         | ADMIN, SUPERVISOR | Cadastra dentista                                |
 | PATCH  | `/api/dentistas/:id`     | ADMIN, SUPERVISOR | Edita ou desativa dentista                       |
+| GET    | `/api/automacoes`        | atendimento       | Regras ativas e o que cada uma dispara           |
+| POST   | `/api/automacoes/executar` | ADMIN           | Roda a varredura das automações na hora          |
 | GET    | `/api/webhooks/whatsapp` | público (Meta)    | Handshake: devolve `hub.challenge`               |
 | POST   | `/api/webhooks/whatsapp` | público (Meta)    | Recebe eventos; exige assinatura HMAC válida     |
 
@@ -173,8 +178,8 @@ Eventos de socket: `system:hello` (na conexão autenticada), `system:pong`
 `atendimento:mensagem` (já com cliente, conversa e origem resolvidos) e
 `atendimento:mensagem-enviada` (o que sai daqui), `fila:conversa-assumida`,
 `fila:conversa-liberada`, `fila:conversa-transferida`, `fila:presenca`,
-`conversa:lida`, `kanban:cartao-movido` e `agenda:atualizada` — todos emitidos
-apenas na sala da clínica dona do número.
+`conversa:lida`, `kanban:cartao-movido`, `agenda:atualizada` e
+`automacao:alerta` — todos emitidos apenas na sala da clínica dona do número.
 
 "atendimento" na tabela acima = ADMIN, SUPERVISOR ou ATENDENTE. Dentista fica de
 fora da fila: aparece nos agendamentos e nas métricas, mas não atende no
@@ -447,6 +452,36 @@ ETP14 vai partir).
   mas não marca consulta nem registra comparecimento: isso é trabalho da
   recepção.
 
+## Motor de automações (ETP14)
+
+As quatro regras do plano, **fixas no código** (decisão de 2026-08-12: mudar uma
+regra exige deploy; motor configurável fica para a versão SaaS). Uma varredura
+roda a cada 2 minutos como job repetível do BullMQ.
+
+| Gatilho | O que acontece | Custo |
+| ------- | -------------- | ----- |
+| Conversa esperando +10 min na fila | Avisa a equipe (evento + nota interna) | nenhum |
+| Consulta nas próximas 24 h | Template `lembrete_consulta` | mensagem |
+| Paciente faltou (1 h após o horário) | Template `retorno_falta` | mensagem |
+| Atendimento concluído (24 h depois) | Template `pesquisa_satisfacao` | mensagem |
+
+- **Fora da janela de 24 h só template aprovado passa** (ETP2). Se o template
+  ainda estiver `PENDENTE` na Meta, a regra é **adiada e registrada** — sem marca
+  no banco, então ela dispara sozinha quando a aprovação sair.
+- **Cada disparo deixa marca** (`lembrete_enviado_em`, `followup_falta_em`,
+  `pesquisa_enviada_em`, `alerta_sem_resposta_em`): é o que impede a varredura
+  seguinte de repetir a mensagem. Falha de envio **não** marca — a próxima
+  rodada tenta de novo.
+- **Remarcar limpa as marcas de lembrete e follow-up** (Fase 10): quem já
+  remarcou não continua sendo perseguido.
+- **`AUTOMACOES_ATIVAS=false`** pausa todos os disparos sem deploy. É um
+  interruptor de operação — útil, por exemplo, a partir de **1º/10/2026**, quando
+  a Meta passa a cobrar também as respostas de serviço dentro da janela de 24 h
+  (ETP2). As regras seguem fixas no código; o que a variável faz é parar a
+  máquina, não reconfigurá-la.
+- O painel mostra as regras ativas na aba Diagnóstico, para a clínica saber o que
+  é enviado em seu nome sem precisar ler o código.
+
 ## Testes do painel
 
 O frontend usa **vitest + testing-library** (`apps/web`), com jsdom. `npm test`
@@ -457,9 +492,9 @@ test:api` só a API.
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-11. Motor de automações — lembrete, follow-up de falta (ETP14)
-12. Notificações — som, push, contador (ETP13)
-13. Dashboard de métricas (ETP12)
+12. Notificações — som, push, indicador de não lidas (ETP13)
+13. Dashboard de métricas — leads por campanha, ROI (ETP12)
+14. Reforço de LGPD — audit logs, retenção, 2FA (ETP15)
 
 ## Decisões técnicas tomadas até aqui
 

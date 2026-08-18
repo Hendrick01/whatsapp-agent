@@ -7,6 +7,7 @@ import type {
   MensagemDoPainel,
   ResumoDeConversa,
   DentistaPublico,
+  RegraDeAutomacao,
   Sessao,
   StatusAgendamento,
   StatusFunil,
@@ -307,3 +308,12 @@ export const criarDentista = (dados: {
   especialidade?: string;
 }): Promise<DentistaPublico> =>
   apiFetch('/api/dentistas', { method: 'POST', body: JSON.stringify(dados) });
+
+// ---------------------------------------------------------------------------
+// Automações (ETP14)
+// ---------------------------------------------------------------------------
+
+export const listarAutomacoes = (): Promise<{
+  ativas: boolean;
+  regras: RegraDeAutomacao[];
+}> => apiFetch('/api/automacoes');
