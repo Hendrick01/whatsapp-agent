@@ -1,5 +1,6 @@
 import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
+import { FilaService } from '../fila/fila.service';
 import { EntradaService } from './entrada.service';
 import { IdentificacaoService } from './identificacao.service';
 import { TriagemService } from './triagem.service';
@@ -40,10 +41,12 @@ function identificacaoCom(
 describe('EntradaService', () => {
   const identificacao = { processarMensagem: jest.fn() };
   const triagem = { processar: jest.fn() };
+  const fila = { sugerirAtendente: jest.fn() };
 
   const service = new EntradaService(
     identificacao as unknown as IdentificacaoService,
     triagem as unknown as TriagemService,
+    fila as unknown as FilaService,
   );
 
   beforeEach(() => {
@@ -94,6 +97,43 @@ describe('EntradaService', () => {
     await service.processarMensagem(CLINICA, evento);
 
     expect(triagem.processar).not.toHaveBeenCalled();
+  });
+
+  it('sugere atendente quando o recorrente entra direto na fila (ETP9)', async () => {
+    identificacao.processarMensagem.mockResolvedValue(
+      identificacaoCom({ statusConversa: StatusConversa.AGUARDANDO }),
+    );
+
+    await service.processarMensagem(CLINICA, evento);
+
+    expect(fila.sugerirAtendente).toHaveBeenCalledWith(CLINICA, 'conversa-1');
+  });
+
+  it('sugere atendente quando a triagem escala para a fila', async () => {
+    triagem.processar.mockResolvedValue({
+      acao: 'ESCALOU',
+      etapa: EtapaBot.CONCLUIDA,
+    });
+
+    await service.processarMensagem(CLINICA, evento);
+
+    expect(fila.sugerirAtendente).toHaveBeenCalledWith(CLINICA, 'conversa-1');
+  });
+
+  it('nao sugere atendente enquanto a triagem esta em andamento', async () => {
+    await service.processarMensagem(CLINICA, evento);
+
+    expect(fila.sugerirAtendente).not.toHaveBeenCalled();
+  });
+
+  it('nao sugere atendente em conversa ja assumida por alguem', async () => {
+    identificacao.processarMensagem.mockResolvedValue(
+      identificacaoCom({ statusConversa: StatusConversa.EM_ATENDIMENTO }),
+    );
+
+    await service.processarMensagem(CLINICA, evento);
+
+    expect(fila.sugerirAtendente).not.toHaveBeenCalled();
   });
 
   it('nao chama o bot em conversa que um atendente assumiu', async () => {

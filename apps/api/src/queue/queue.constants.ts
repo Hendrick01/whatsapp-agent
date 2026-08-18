@@ -41,3 +41,10 @@ export interface WhatsappEventoPayload {
   evento: EventoWebhookSerializado;
   recebidoEm: string;
 }
+
+/** Fila de manutencao do atendimento (ETP8): varredura de auto-liberacao. */
+export const FILA_QUEUE = 'fila';
+
+export const FilaJob = {
+  MANUTENCAO: 'manutencao',
+} as const;

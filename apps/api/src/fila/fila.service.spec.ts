@@ -1,0 +1,456 @@
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  PapelUsuario,
+  RemetenteMensagem,
+  StatusConversa,
+  StatusEntrega,
+} from '@prisma/client';
+import { UsuarioAutenticado } from '../auth/auth.types';
+import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { FilaService, MINUTOS_ATE_LIBERAR } from './fila.service';
+
+const CLINICA = 'clinica-1';
+const CONVERSA = 'conversa-1';
+
+const atendente: UsuarioAutenticado = {
+  id: 'usuario-1',
+  clinicaId: CLINICA,
+  papel: PapelUsuario.ATENDENTE,
+  email: 'ana@clinica.local',
+};
+
+const supervisor: UsuarioAutenticado = {
+  id: 'usuario-9',
+  clinicaId: CLINICA,
+  papel: PapelUsuario.SUPERVISOR,
+  email: 'chefe@clinica.local',
+};
+
+function conversaBase(parcial: Record<string, unknown> = {}) {
+  return {
+    id: CONVERSA,
+    clienteId: 'cliente-1',
+    status: StatusConversa.AGUARDANDO,
+    atendenteId: null,
+    atendenteSugeridoId: null,
+    assumidaEm: null,
+    ultimaRespostaAtendenteEm: null,
+    ultimaMensagemEm: new Date('2026-08-17T12:00:00.000Z'),
+    ultimaMensagemClienteEm: new Date('2026-08-17T12:00:00.000Z'),
+    criadoEm: new Date('2026-08-17T11:00:00.000Z'),
+    naoLidas: 2,
+    cliente: {
+      nome: 'Maria',
+      telefone: '5511987654321',
+      origem: 'Orgânico',
+      tratamento: 'Implante',
+    },
+    ...parcial,
+  };
+}
+
+describe('FilaService', () => {
+  const conversa = {
+    findUnique: jest.fn(),
+    findMany: jest.fn(),
+    update: jest.fn(),
+    count: jest.fn(),
+  };
+  const usuario = { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() };
+  const mensagem = { create: jest.fn() };
+  const escopado = { conversa, usuario, mensagem };
+  const prisma = {
+    paraClinica: jest.fn(() => escopado),
+    conversa: { findMany: jest.fn() },
+  };
+  const realtime = { broadcastParaClinica: jest.fn() };
+
+  let service: FilaService;
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    prisma.paraClinica.mockReturnValue(escopado);
+    conversa.findUnique.mockResolvedValue(conversaBase());
+    conversa.findMany.mockResolvedValue([]);
+    conversa.update.mockResolvedValue({});
+    conversa.count.mockResolvedValue(0);
+    usuario.findMany.mockResolvedValue([]);
+    usuario.update.mockResolvedValue({});
+    mensagem.create.mockResolvedValue({ id: 'nota-1' });
+    prisma.conversa.findMany.mockResolvedValue([]);
+
+    service = new FilaService(
+      prisma as unknown as PrismaService,
+      realtime as unknown as RealtimeGateway,
+    );
+  });
+
+  describe('assumir (ETP8)', () => {
+    it('tira a conversa da fila e registra quem assumiu', async () => {
+      const resultado = await service.assumir(atendente, CONVERSA);
+
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: StatusConversa.EM_ATENDIMENTO,
+            atendenteId: atendente.id,
+            assumidaEm: expect.any(Date),
+            atendenteSugeridoId: null,
+          }),
+        }),
+      );
+      expect(resultado.conversaId).toBe(CONVERSA);
+    });
+
+    it('marca o atendente como online: clicar em assumir e prova de presenca', async () => {
+      await service.assumir(atendente, CONVERSA);
+
+      expect(usuario.update).toHaveBeenCalledWith({
+        where: { id: atendente.id },
+        data: { online: true },
+      });
+    });
+
+    it('deixa a nota no historico da conversa, sem enviar nada ao paciente', async () => {
+      await service.assumir(atendente, CONVERSA);
+
+      expect(mensagem.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            remetente: RemetenteMensagem.SISTEMA,
+            statusEntrega: StatusEntrega.INTERNA,
+            texto: expect.stringContaining(atendente.email),
+          }),
+        }),
+      );
+    });
+
+    it('recusa quando outro atendente ja assumiu', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({
+          status: StatusConversa.EM_ATENDIMENTO,
+          atendenteId: 'outro-atendente',
+        }),
+      );
+
+      await expect(service.assumir(atendente, CONVERSA)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(conversa.update).not.toHaveBeenCalled();
+    });
+
+    it('assumir de novo a propria conversa nao reinicia o prazo', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({
+          status: StatusConversa.EM_ATENDIMENTO,
+          atendenteId: atendente.id,
+          assumidaEm: new Date('2026-08-17T12:00:00.000Z'),
+        }),
+      );
+
+      await service.assumir(atendente, CONVERSA);
+
+      expect(conversa.update).not.toHaveBeenCalled();
+      expect(mensagem.create).not.toHaveBeenCalled();
+    });
+
+    it('permite assumir conversa ainda em triagem com o bot', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({ status: StatusConversa.BOT }),
+      );
+
+      await service.assumir(atendente, CONVERSA);
+
+      expect(conversa.update).toHaveBeenCalled();
+    });
+
+    it('recusa conversa encerrada', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({ status: StatusConversa.ENCERRADA }),
+      );
+
+      await expect(service.assumir(atendente, CONVERSA)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('conversa inexistente devolve 404', async () => {
+      conversa.findUnique.mockResolvedValue(null);
+
+      await expect(service.assumir(atendente, CONVERSA)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('liberar', () => {
+    beforeEach(() => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({
+          status: StatusConversa.EM_ATENDIMENTO,
+          atendenteId: atendente.id,
+          assumidaEm: new Date(),
+        }),
+      );
+    });
+
+    it('devolve a conversa para a fila e limpa o atendente', async () => {
+      await service.liberar(atendente, CONVERSA);
+
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: StatusConversa.AGUARDANDO,
+            atendenteId: null,
+            assumidaEm: null,
+          }),
+        }),
+      );
+    });
+
+    it('recusa quem nao assumiu e nao e supervisao', async () => {
+      const outro: UsuarioAutenticado = { ...atendente, id: 'usuario-2' };
+
+      await expect(service.liberar(outro, CONVERSA)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('supervisor pode liberar conversa de outro atendente', async () => {
+      await service.liberar(supervisor, CONVERSA);
+
+      expect(conversa.update).toHaveBeenCalled();
+    });
+
+    it('recusa conversa que nao esta em atendimento', async () => {
+      conversa.findUnique.mockResolvedValue(conversaBase());
+
+      await expect(service.liberar(atendente, CONVERSA)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+  });
+
+  describe('transferir (ETP8)', () => {
+    beforeEach(() => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({
+          status: StatusConversa.EM_ATENDIMENTO,
+          atendenteId: atendente.id,
+        }),
+      );
+      usuario.findFirst.mockResolvedValue({
+        id: 'usuario-3',
+        email: 'bia@clinica.local',
+      });
+    });
+
+    it('troca o atendente e reinicia o prazo de 15 minutos', async () => {
+      await service.transferir(supervisor, CONVERSA, 'usuario-3');
+
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            atendenteId: 'usuario-3',
+            assumidaEm: expect.any(Date),
+            ultimaRespostaAtendenteEm: null,
+          }),
+        }),
+      );
+    });
+
+    it('registra quem transferiu e para quem', async () => {
+      await service.transferir(supervisor, CONVERSA, 'usuario-3');
+
+      expect(mensagem.create.mock.calls[0][0].data.texto).toContain(
+        'bia@clinica.local',
+      );
+    });
+
+    it('recusa destino que nao atende no WhatsApp', async () => {
+      usuario.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.transferir(supervisor, CONVERSA, 'dentista-1'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('distribuicao automatica (ETP9)', () => {
+    it('sugere o atendente online com menos carga', async () => {
+      usuario.findMany.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
+      conversa.count
+        .mockResolvedValueOnce(5) // carga de a
+        .mockResolvedValueOnce(0) // sugestoes de a
+        .mockResolvedValueOnce(2) // carga de b
+        .mockResolvedValueOnce(0); // sugestoes de b
+
+      const escolhido = await service.sugerirAtendente(CLINICA, CONVERSA);
+
+      expect(escolhido).toBe('b');
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            atendenteSugeridoId: 'b',
+            sugeridoEm: expect.any(Date),
+          }),
+        }),
+      );
+    });
+
+    it('so considera atendente online e ativo', async () => {
+      usuario.findMany.mockResolvedValue([]);
+
+      await service.sugerirAtendente(CLINICA, CONVERSA);
+
+      expect(usuario.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ ativo: true, online: true }),
+        }),
+      );
+    });
+
+    it('sem ninguem online a conversa fica na fila sem sugestao', async () => {
+      usuario.findMany.mockResolvedValue([]);
+
+      const escolhido = await service.sugerirAtendente(CLINICA, CONVERSA);
+
+      expect(escolhido).toBeUndefined();
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { atendenteSugeridoId: null, sugeridoEm: null },
+        }),
+      );
+    });
+
+    it('ficar offline redistribui as sugestoes pendentes', async () => {
+      conversa.findMany.mockResolvedValue([{ id: 'conversa-a' }, { id: 'conversa-b' }]);
+      usuario.findMany.mockResolvedValue([]);
+
+      const resultado = await service.definirPresenca(atendente, false);
+
+      expect(usuario.update).toHaveBeenCalledWith({
+        where: { id: atendente.id },
+        data: { online: false },
+      });
+      expect(resultado.sugestoesRedistribuidas).toBe(2);
+    });
+
+    it('ficar online nao mexe em conversa nenhuma', async () => {
+      const resultado = await service.definirPresenca(atendente, true);
+
+      expect(resultado).toEqual({ online: true, sugestoesRedistribuidas: 0 });
+      expect(conversa.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('auto-liberacao por inatividade (ETP8)', () => {
+    const agora = new Date('2026-08-17T13:00:00.000Z');
+    const haMuito = new Date('2026-08-17T12:30:00.000Z');
+    const agoraMesmo = new Date('2026-08-17T12:58:00.000Z');
+
+    it(`devolve para a fila apos ${MINUTOS_ATE_LIBERAR} minutos sem resposta`, async () => {
+      prisma.conversa.findMany.mockResolvedValue([
+        {
+          id: CONVERSA,
+          clinicaId: CLINICA,
+          assumidaEm: haMuito,
+          ultimaRespostaAtendenteEm: null,
+        },
+      ]);
+
+      const liberadas = await service.liberarInativas(agora);
+
+      expect(liberadas).toBe(1);
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: StatusConversa.AGUARDANDO,
+            atendenteId: null,
+          }),
+        }),
+      );
+      expect(mensagem.create.mock.calls[0][0].data.texto).toContain(
+        `${MINUTOS_ATE_LIBERAR} minutos`,
+      );
+    });
+
+    it('a resposta do atendente reinicia o prazo', async () => {
+      prisma.conversa.findMany.mockResolvedValue([
+        {
+          id: CONVERSA,
+          clinicaId: CLINICA,
+          assumidaEm: haMuito,
+          ultimaRespostaAtendenteEm: agoraMesmo,
+        },
+      ]);
+
+      const liberadas = await service.liberarInativas(agora);
+
+      expect(liberadas).toBe(0);
+      expect(conversa.update).not.toHaveBeenCalled();
+    });
+
+    it('avisa o painel de cada liberacao', async () => {
+      prisma.conversa.findMany.mockResolvedValue([
+        {
+          id: CONVERSA,
+          clinicaId: CLINICA,
+          assumidaEm: haMuito,
+          ultimaRespostaAtendenteEm: null,
+        },
+      ]);
+
+      await service.liberarInativas(agora);
+
+      expect(realtime.broadcastParaClinica).toHaveBeenCalledWith(
+        CLINICA,
+        'fila:conversa-liberada',
+        expect.objectContaining({ motivo: 'inatividade' }),
+      );
+    });
+
+    it('varre todas as clinicas, nao so uma', async () => {
+      await service.liberarInativas(agora);
+
+      // A busca usa o cliente base; o escopo por clinica entra na hora de gravar.
+      expect(prisma.conversa.findMany).toHaveBeenCalled();
+    });
+  });
+
+  describe('listagem', () => {
+    it('mostra a fila da mais antiga para a mais nova', async () => {
+      conversa.findMany.mockResolvedValue([conversaBase()]);
+
+      const fila = await service.listar(atendente);
+
+      expect(conversa.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { status: StatusConversa.AGUARDANDO },
+          orderBy: { ultimaMensagemEm: 'asc' },
+        }),
+      );
+      expect(fila[0]).toMatchObject({
+        conversaId: CONVERSA,
+        nome: 'Maria',
+        origem: 'Orgânico',
+        naoLidas: 2,
+      });
+    });
+
+    it('minhas conversas trazem o tempo restante do prazo', async () => {
+      conversa.findMany.mockResolvedValue([
+        conversaBase({
+          status: StatusConversa.EM_ATENDIMENTO,
+          atendenteId: atendente.id,
+          assumidaEm: new Date(Date.now() - 5 * 60 * 1000),
+        }),
+      ]);
+
+      const minhas = await service.minhas(atendente);
+
+      expect(minhas[0].minutosAteLiberar).toBe(MINUTOS_ATE_LIBERAR - 5);
+    });
+  });
+});

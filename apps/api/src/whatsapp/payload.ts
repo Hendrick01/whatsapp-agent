@@ -201,15 +201,21 @@ const ORDEM: Record<StatusEntrega, number> = {
   [StatusEntrega.LIDA]: 3,
   // FALHOU nao entra na escala: e terminal e sempre prevalece.
   [StatusEntrega.FALHOU]: 99,
+  // INTERNA nao e envio: nenhum callback da Meta a alcanca.
+  [StatusEntrega.INTERNA]: -1,
 };
 
 /** Status que podem ser sobrescritos por `novo`. */
 export function statusSubstituiveis(novo: StatusEntrega): StatusEntrega[] {
+  const substituiveis = Object.values(StatusEntrega).filter(
+    (atual) => atual !== StatusEntrega.INTERNA,
+  );
+
   if (novo === StatusEntrega.FALHOU) {
-    return Object.values(StatusEntrega);
+    return substituiveis;
   }
 
-  return Object.values(StatusEntrega).filter(
+  return substituiveis.filter(
     (atual) => atual !== StatusEntrega.FALHOU && ORDEM[atual] < ORDEM[novo],
   );
 }

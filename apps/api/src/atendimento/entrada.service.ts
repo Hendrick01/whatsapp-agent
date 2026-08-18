@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { StatusConversa } from '@prisma/client';
+import { FilaService } from '../fila/fila.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import {
   IdentificacaoService,
@@ -19,6 +20,10 @@ export interface ResultadoEntrada {
  * Existe para que o worker do webhook e o script de reprocessamento sigam
  * exatamente o mesmo caminho — duas chamadas soltas em dois lugares seriam duas
  * versoes do fluxo esperando para divergir.
+ *
+ * Tambem e o unico ponto que sabe quando uma conversa entrou na fila, e por isso
+ * o que dispara a distribuicao automatica da ETP9 — deixando triagem e
+ * identificacao sem dependencia da fila.
  */
 @Injectable()
 export class EntradaService {
@@ -27,6 +32,7 @@ export class EntradaService {
   constructor(
     private readonly identificacao: IdentificacaoService,
     private readonly triagem: TriagemService,
+    private readonly fila: FilaService,
   ) {}
 
   async processarMensagem(
@@ -47,6 +53,15 @@ export class EntradaService {
 
     // Conversa que ja esta com um atendente (ou encerrada) nao passa pelo bot.
     if (identificacao.statusConversa !== StatusConversa.BOT) {
+      // Recorrente com cadastro completo entra direto na fila (ETP1): ja recebe
+      // uma sugestao de atendente.
+      if (
+        identificacao.novaConversa &&
+        identificacao.statusConversa === StatusConversa.AGUARDANDO
+      ) {
+        await this.fila.sugerirAtendente(clinicaId, identificacao.conversaId);
+      }
+
       return { identificacao };
     }
 
@@ -55,6 +70,11 @@ export class EntradaService {
       identificacao.conversaId,
       evento,
     );
+
+    // Triagem concluida = conversa na fila: e o momento de sugerir quem atende.
+    if (triagem.acao === 'ESCALOU') {
+      await this.fila.sugerirAtendente(clinicaId, identificacao.conversaId);
+    }
 
     this.logger.log(
       `Triagem da conversa ${identificacao.conversaId}: ${triagem.acao}`,

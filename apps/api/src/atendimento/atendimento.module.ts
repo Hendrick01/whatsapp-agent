@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { FilaModule } from '../fila/fila.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { EnvioModule } from '../whatsapp/envio.module';
 import { EntradaService } from './entrada.service';
@@ -11,7 +12,7 @@ import { TriagemService } from './triagem.service';
  * vem nas Fases 7 a 9.
  */
 @Module({
-  imports: [RealtimeModule, EnvioModule],
+  imports: [RealtimeModule, EnvioModule, FilaModule],
   providers: [IdentificacaoService, TriagemService, EntradaService],
   exports: [EntradaService, IdentificacaoService, TriagemService],
 })

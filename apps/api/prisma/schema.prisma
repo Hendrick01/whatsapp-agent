@@ -94,6 +94,9 @@ enum StatusEntrega {
   ENTREGUE
   LIDA
   FALHOU
+  /// Registro que nunca vai para a Meta: nota de sistema no historico da conversa
+  /// ("assumida por", "devolvida a fila"). Fica fora das metricas de envio.
+  INTERNA
 }
 
 enum StatusAgendamento {
@@ -221,7 +224,8 @@ model Usuario {
   refreshTokens RefreshToken[]
 
   dentista            Dentista?
-  conversas           Conversa[]
+  conversas           Conversa[] @relation("ConversasAtendidas")
+  conversasSugeridas  Conversa[] @relation("ConversasSugeridas")
   mensagensEnviadas   Mensagem[]
   agendamentosCriados Agendamento[]
 
@@ -409,8 +413,18 @@ model Conversa {
   /// escala para humano em vez de repetir a pergunta para sempre.
   tentativasBot Int @default(0) @map("tentativas_bot")
 
-  /// Momento em que o atendente assumiu. Base do auto-release de 15 min (ETP8).
+  /// Atendente que a distribuicao automatica indicou (ETP9). E sugestao: quem
+  /// atende ainda precisa clicar em assumir, e qualquer atendente pode assumir
+  /// uma conversa sugerida para outro — senao um atendente que sai no meio do
+  /// expediente deixaria leads presos.
+  atendenteSugeridoId String?   @map("atendente_sugerido_id") @db.Uuid
+  sugeridoEm          DateTime? @map("sugerido_em")
+
+  /// Momento em que o atendente assumiu (ETP8).
   assumidaEm DateTime? @map("assumida_em")
+  /// Ultima vez que o atendente respondeu. Junto com `assumida_em`, e o relogio
+  /// do auto-release de 15 min: o prazo reinicia a cada resposta.
+  ultimaRespostaAtendenteEm DateTime? @map("ultima_resposta_atendente_em")
   /// Ultima mensagem de qualquer lado — ordena a lista do painel (ETP6).
   ultimaMensagemEm DateTime? @map("ultima_mensagem_em")
   /// Ultima mensagem *do cliente*: e o unico marco que abre a janela de 24h da
@@ -425,7 +439,8 @@ model Conversa {
 
   clinica      Clinica       @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
   cliente      Cliente       @relation(fields: [clienteId], references: [id], onDelete: Cascade)
-  atendente    Usuario?      @relation(fields: [atendenteId], references: [id], onDelete: SetNull)
+  atendente    Usuario?      @relation("ConversasAtendidas", fields: [atendenteId], references: [id], onDelete: SetNull)
+  atendenteSugerido Usuario? @relation("ConversasSugeridas", fields: [atendenteSugeridoId], references: [id], onDelete: SetNull)
   campanha     Campanha?     @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
   mensagens    Mensagem[]
   agendamentos Agendamento[]
@@ -433,6 +448,9 @@ model Conversa {
   @@index([clinicaId, status, ultimaMensagemEm])
   @@index([clinicaId, atendenteId])
   @@index([clienteId])
+  // A varredura de auto-liberacao roda para todas as clinicas de uma vez, entao
+  // o indice nao comeca por `clinica_id`.
+  @@index([status, assumidaEm])
   @@map("conversas")
 }
 

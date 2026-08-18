@@ -211,10 +211,19 @@ export class EnvioService {
         },
       });
 
-      // Nao mexe em `ultimaMensagemClienteEm`: so o paciente reabre a janela.
+      const agora = new Date();
+
       await prisma.conversa.update({
         where: { id: destino.conversaId },
-        data: { ultimaMensagemEm: new Date() },
+        data: {
+          // Nao mexe em `ultimaMensagemClienteEm`: so o paciente reabre a janela.
+          ultimaMensagemEm: agora,
+          // Resposta do atendente reinicia o prazo de 15 min da ETP8. Mensagem do
+          // bot nao conta: o bot nao esta "atendendo" ninguem.
+          ...(remetente === RemetenteMensagem.ATENDENTE
+            ? { ultimaRespostaAtendenteEm: agora }
+            : {}),
+        },
       });
 
       this.realtime.broadcastParaClinica(clinicaId, 'atendimento:mensagem-enviada', {

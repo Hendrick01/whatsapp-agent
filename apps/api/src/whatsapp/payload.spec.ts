@@ -408,6 +408,15 @@ describe('statusSubstituiveis', () => {
     ]);
   });
 
+  it('nunca toca em nota interna do sistema', () => {
+    expect(statusSubstituiveis(StatusEntrega.FALHOU)).not.toContain(
+      StatusEntrega.INTERNA,
+    );
+    expect(statusSubstituiveis(StatusEntrega.LIDA)).not.toContain(
+      StatusEntrega.INTERNA,
+    );
+  });
+
   it('nunca sobrescreve uma falha, exceto por outra falha', () => {
     expect(statusSubstituiveis(StatusEntrega.LIDA)).not.toContain(
       StatusEntrega.FALHOU,

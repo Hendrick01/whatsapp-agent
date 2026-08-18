@@ -5,8 +5,8 @@ plano de etapas ETP1–ETP16 documentado no Notion.
 
 > **Status:** Fases 1 (Infra & scaffolding), 2 (Auth & papéis), 3 (Schema do
 > banco — ETP4), 4 (Ingestão do webhook — ETP2/ETP5), 5 (Identificação do lead e
-> atribuição de origem — ETP5/ETP10) e 6 (Triagem do chatbot e envio de
-> mensagens — ETP11) concluídas.
+> atribuição de origem — ETP5/ETP10), 6 (Triagem do chatbot e envio de mensagens
+> — ETP11) e 7 (Fila multiatendente — ETP8/ETP9) concluídas.
 
 ## Stack (ETP3)
 
@@ -55,6 +55,7 @@ docker compose exec api node scripts/smoke.mjs            # smoke ponta a ponta
 docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api  # isolamento por clínica
 docker compose exec api npm run simula:webhook -w @whatsapp-agent/api  # webhook + identificação ponta a ponta
 docker compose exec api npm run reprocessa:pendentes -w @whatsapp-agent/api  # retoma eventos pendentes
+docker compose exec api npm run verifica:fila -w @whatsapp-agent/api   # fila multiatendente ponta a ponta
 docker compose exec api sh -c "cd apps/api && npx prisma migrate dev"  # nova migration
 ```
 
@@ -85,6 +86,7 @@ apps/api                   backend NestJS
   scripts/verifica-tenant.ts  prova o isolamento por clínica contra o Postgres
   scripts/simula-webhook.ts   simula o webhook da Meta (assinado) ponta a ponta
   scripts/reprocessa-pendentes.ts  retoma eventos cuja identificação falhou
+  scripts/verifica-fila.ts    exercita a fila (claim, transferência, timeout)
   src/config               validação de env (zod) e configuração tipada
   src/auth                 login, refresh, guards de JWT e papéis
   src/usuarios             CRUD de usuários da clínica (restrito por papel)
@@ -93,6 +95,7 @@ apps/api                   backend NestJS
   src/queue                BullMQ: filas `system` e `whatsapp`, worker de sistema
   src/whatsapp             Meta Cloud API: webhook (assinatura, parser, fila) e envio
   src/atendimento          identificação do lead, atribuição de origem e triagem do bot
+  src/fila                 fila multiatendente: claim, timeout, distribuição
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
@@ -118,6 +121,13 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | POST   | `/api/usuarios`          | ADMIN             | Cria usuário                                     |
 | PATCH  | `/api/usuarios/:id`      | ADMIN             | Altera nome, papel ou situação                   |
 | POST   | `/api/system/queue-ping` | ADMIN             | Enfileira um job de teste                        |
+| GET    | `/api/fila`              | atendimento       | Conversas aguardando, mais antiga primeiro       |
+| GET    | `/api/fila/minhas`       | atendimento       | Minhas conversas + minutos até a auto-liberação  |
+| PUT    | `/api/fila/presenca`     | atendimento       | Marca o atendente online/offline (ETP9)          |
+| POST   | `/api/fila/:id/assumir`  | atendimento       | Assume a conversa (409 se já é de outro)         |
+| POST   | `/api/fila/:id/liberar`  | atendimento       | Devolve para a fila                              |
+| POST   | `/api/fila/:id/transferir` | ADMIN, SUPERVISOR | Reatribuição manual                           |
+| POST   | `/api/fila/manutencao`   | ADMIN             | Roda a varredura de auto-liberação na hora       |
 | GET    | `/api/webhooks/whatsapp` | público (Meta)    | Handshake: devolve `hub.challenge`               |
 | POST   | `/api/webhooks/whatsapp` | público (Meta)    | Recebe eventos; exige assinatura HMAC válida     |
 
@@ -133,8 +143,13 @@ Eventos de socket: `system:hello` (na conexão autenticada), `system:pong`
 `system:unauthorized` (handshake sem token válido, seguido de desconexão),
 `whatsapp:mensagem-recebida` e `whatsapp:status-mensagem` (ingestão crua) e
 `atendimento:mensagem` (já com cliente, conversa e origem resolvidos) e
-`atendimento:mensagem-enviada` (o que sai daqui) — todos emitidos apenas na sala
-da clínica dona do número.
+`atendimento:mensagem-enviada` (o que sai daqui), `fila:conversa-assumida`,
+`fila:conversa-liberada`, `fila:conversa-transferida` e `fila:presenca` — todos
+emitidos apenas na sala da clínica dona do número.
+
+"atendimento" na tabela acima = ADMIN, SUPERVISOR ou ATENDENTE. Dentista fica de
+fora da fila: aparece nos agendamentos e nas métricas, mas não atende no
+WhatsApp.
 
 ## Variáveis de ambiente
 
@@ -301,13 +316,39 @@ resposta traz um id local, o que permite exercitar a triagem inteira sem número
 real. Isso nunca acontece em produção, porque o boot exige as variáveis `META_*`
 quando `NODE_ENV=production`.
 
+## Fila multiatendente (ETP8/ETP9)
+
+A conversa entra na fila quando a triagem termina (ou quando um recorrente é
+reconhecido) e só sai dela por **claim manual**.
+
+- **Distribuição é sugestão, não reserva** (ETP9): o sistema aponta o atendente
+  online com menos conversas ativas, mas qualquer atendente pode assumir — senão
+  um atendente que sai no meio do expediente deixaria leads presos. Sugestões
+  pendentes contam como carga, para várias conversas chegando juntas não caírem
+  todas na mesma pessoa.
+- **Exclusividade** depois do claim: o segundo a clicar recebe `409`.
+- **Auto-liberação em 15 minutos** sem resposta do atendente (ETP8), para o lead
+  não ficar preso com quem saiu para o almoço. O prazo reinicia a cada resposta
+  do atendente — mensagem do bot não conta. Uma varredura roda a cada minuto
+  como job repetível do BullMQ (id fixo, então subir várias instâncias da API não
+  multiplica a varredura).
+- **Só atendente `online` recebe sugestão**; ficar offline redistribui as
+  sugestões pendentes, mas não mexe no que já foi assumido. Clicar em assumir
+  marca o atendente como online — é prova de presença melhor que qualquer
+  heurística.
+- **Reatribuição manual** é decisão de supervisão (ADMIN/SUPERVISOR).
+- Toda troca de mão vira **nota interna** no histórico da conversa
+  (`remetente = SISTEMA`, `status = INTERNA`): nunca vai para a Meta e fica fora
+  das métricas de envio da ETP12, mas o painel da ETP6 consegue contar a
+  história.
+
 ## Próximas fases
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-7. Fila multi-atendente — claim, auto-liberação de 15 min (ETP8/ETP9)
 8. Painel de conversas — 3 colunas, tempo real (ETP6)
 9. Kanban — colunas do funil (ETP7)
+10. Agendamento e acompanhamento de comparecimento (ETP1)
 
 ## Decisões técnicas tomadas até aqui
 

@@ -4,6 +4,7 @@ import { AtendimentoModule } from './atendimento/atendimento.module';
 import { AuthModule } from './auth/auth.module';
 import { configuration } from './config/configuration';
 import { validateEnv } from './config/env.validation';
+import { FilaModule } from './fila/fila.module';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QueueModule } from './queue/queue.module';
@@ -28,6 +29,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     AuthModule,
     UsuariosModule,
     AtendimentoModule,
+    FilaModule,
     RealtimeModule,
     QueueModule,
     WhatsappModule,
