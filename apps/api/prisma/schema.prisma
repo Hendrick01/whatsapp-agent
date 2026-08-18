@@ -334,6 +334,9 @@ model Cliente {
   tratamento  String?
   statusFunil StatusFunil @default(NOVO_LEAD) @map("status_funil")
 
+  /// Anotacoes livres do atendente, exibidas na coluna direita do painel (ETP6).
+  observacoes String?
+
   /// Consentimento LGPD (ETP15). A data fica registrada para auditoria.
   consentimentoEm DateTime? @map("consentimento_em")
 

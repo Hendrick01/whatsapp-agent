@@ -228,3 +228,347 @@ button.secundario {
 .log li strong {
   color: var(--text);
 }
+
+/* ---------------------------------------------------------------------------
+   Painel de conversas em 3 colunas (ETP6)
+   --------------------------------------------------------------------------- */
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app .topo {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+}
+
+.menu {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.aba {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.aba.ativa {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--card);
+}
+
+.presenca {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.presenca .ponto {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.presenca.online {
+  color: var(--text);
+}
+
+.presenca.online .ponto {
+  background: var(--up);
+}
+
+.painel {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr) 300px;
+  min-height: 0;
+}
+
+.painel-coluna {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.painel-dados {
+  border-right: none;
+  padding: 1rem;
+  gap: 0.4rem;
+  overflow-y: auto;
+}
+
+.painel-abas {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.75rem 0.75rem 0;
+}
+
+.painel-busca {
+  margin: 0.75rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+}
+
+.painel-itens {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.item {
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.item:hover {
+  background: var(--card);
+}
+
+.item.selecionado {
+  background: var(--card);
+  border-left: 3px solid var(--accent);
+}
+
+.item-topo {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.item-previa {
+  margin: 0.2rem 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item-acoes {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tempo {
+  color: var(--muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.etiqueta {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.etiqueta.aguardando {
+  color: #fbbf24;
+  border-color: #78350f;
+}
+
+.etiqueta.em_atendimento {
+  color: var(--up);
+  border-color: #14532d;
+}
+
+.etiqueta.sugerida {
+  color: var(--accent);
+  border-color: #14532d;
+}
+
+.badge {
+  background: var(--accent);
+  color: #052e16;
+  border-radius: 999px;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.pequeno {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+}
+
+.conversa-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.conversa-topo .subtitulo {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.mensagens {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mensagem {
+  max-width: 65%;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mensagem.recebida {
+  align-self: flex-start;
+  background: var(--card);
+}
+
+.mensagem.enviada {
+  align-self: flex-end;
+  background: #14532d;
+}
+
+.mensagem.enviada.bot {
+  background: #1e3a5f;
+}
+
+.mensagem.sistema {
+  align-self: center;
+  max-width: 80%;
+  background: transparent;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+.mensagem .meta {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-align: right;
+}
+
+.mensagem .falha {
+  color: var(--down);
+}
+
+.composer {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 0.5rem 0.7rem;
+  font-family: inherit;
+}
+
+.aviso {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: #78350f33;
+  border-top: 1px solid #78350f;
+  color: #fbbf24;
+  font-size: 0.8rem;
+}
+
+.painel-dados h2 {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 0 0 0.5rem;
+}
+
+.painel-dados input,
+.painel-dados textarea {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 0.45rem 0.6rem;
+  font-family: inherit;
+  width: 100%;
+}
+
+.painel-dados label {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dados {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 0.75rem;
+  margin: 0.75rem 0;
+  font-size: 0.82rem;
+}
+
+.dados dt {
+  color: var(--muted);
+}
+
+.dados dd {
+  margin: 0;
+}
+
+.vazio {
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 1rem;
+  margin: auto;
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .painel {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .painel-dados {
+    display: none;
+  }
+}

@@ -1,0 +1,378 @@
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  EtapaBot,
+  PapelUsuario,
+  RemetenteMensagem,
+  StatusConversa,
+  StatusEntrega,
+  StatusFunil,
+  TipoMensagem,
+} from '@prisma/client';
+import { UsuarioAutenticado } from '../auth/auth.types';
+import { PrismaService } from '../prisma/prisma.service';
+import { PrismaEscopado } from '../prisma/tenant';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { EnvioService } from '../whatsapp/envio.service';
+
+/** Quantas mensagens o painel carrega por vez (ETP6). */
+export const PAGINA_DE_MENSAGENS = 50;
+
+export interface ResumoDeConversa {
+  conversaId: string;
+  clienteId: string;
+  nome: string | null;
+  telefone: string;
+  status: StatusConversa;
+  etapaBot: EtapaBot;
+  atendenteId: string | null;
+  atendenteSugeridoId: string | null;
+  naoLidas: number;
+  ultimaMensagemEm: Date | null;
+  ultimaMensagem: string | null;
+  origem: string;
+}
+
+export interface MensagemDoPainel {
+  id: string;
+  remetente: RemetenteMensagem;
+  tipo: TipoMensagem;
+  texto: string | null;
+  arquivoNome: string | null;
+  arquivoMime: string | null;
+  statusEntrega: StatusEntrega;
+  erro: string | null;
+  usuarioId: string | null;
+  enviadaEm: Date;
+}
+
+export interface DetalheDaConversa {
+  conversaId: string;
+  status: StatusConversa;
+  etapaBot: EtapaBot;
+  atendenteId: string | null;
+  assumidaEm: Date | null;
+  /** Janela de 24h da ETP2: sem ela, so template aprovado. */
+  dentroDaJanela: boolean;
+  cliente: {
+    id: string;
+    nome: string | null;
+    telefone: string;
+    email: string | null;
+    idade: number | null;
+    origem: string;
+    campanha: string | null;
+    tratamento: string | null;
+    statusFunil: StatusFunil;
+    observacoes: string | null;
+    criadoEm: Date;
+  };
+  /** Dentista do agendamento mais recente, quando ja existe um (ETP6). */
+  dentista: { id: string; nome: string; especialidade: string | null } | null;
+}
+
+const JANELA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Dados do painel de conversas (ETP6).
+ *
+ * As tres colunas do layout se traduzem em tres leituras: `listar` (esquerda),
+ * `mensagens` (centro) e `detalhar` (direita). Escrita, so duas: responder o
+ * paciente e anotar sobre ele.
+ */
+@Injectable()
+export class ConversasService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly envio: EnvioService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
+
+  /**
+   * Coluna da esquerda. Por padrao esconde conversas encerradas: o atendente
+   * quer ver o que esta vivo, e o historico antigo se busca pelo paciente.
+   */
+  async listar(
+    autor: UsuarioAutenticado,
+    filtros: { apenasMinhas?: boolean; incluirEncerradas?: boolean; busca?: string } = {},
+  ): Promise<ResumoDeConversa[]> {
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    const busca = filtros.busca?.trim();
+
+    const conversas = await prisma.conversa.findMany({
+      where: {
+        ...(filtros.incluirEncerradas
+          ? {}
+          : { status: { not: StatusConversa.ENCERRADA } }),
+        ...(filtros.apenasMinhas ? { atendenteId: autor.id } : {}),
+        ...(busca
+          ? {
+              cliente: {
+                OR: [
+                  { nome: { contains: busca, mode: 'insensitive' } },
+                  { telefone: { contains: busca } },
+                ],
+              },
+            }
+          : {}),
+      },
+      orderBy: { ultimaMensagemEm: 'desc' },
+      take: 100,
+      include: {
+        cliente: true,
+        mensagens: {
+          orderBy: { enviadaEm: 'desc' },
+          take: 1,
+          select: { texto: true, tipo: true },
+        },
+      },
+    });
+
+    return conversas.map((conversa) => ({
+      conversaId: conversa.id,
+      clienteId: conversa.clienteId,
+      nome: conversa.cliente.nome,
+      telefone: conversa.cliente.telefone,
+      status: conversa.status,
+      etapaBot: conversa.etapaBot,
+      atendenteId: conversa.atendenteId,
+      atendenteSugeridoId: conversa.atendenteSugeridoId,
+      naoLidas: conversa.naoLidas,
+      ultimaMensagemEm: conversa.ultimaMensagemEm,
+      ultimaMensagem: resumoDaUltima(conversa.mensagens[0]),
+      origem: conversa.cliente.origem,
+    }));
+  }
+
+  /** Coluna da direita. */
+  async detalhar(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+  ): Promise<DetalheDaConversa> {
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    const conversa = await prisma.conversa.findUnique({
+      where: { id: conversaId },
+      include: {
+        cliente: { include: { campanha: { select: { nome: true } } } },
+        campanha: { select: { nome: true } },
+      },
+    });
+
+    if (!conversa) {
+      throw new NotFoundException('Conversa nao encontrada');
+    }
+
+    const agendamento = await prisma.agendamento.findFirst({
+      where: { clienteId: conversa.clienteId, dentistaId: { not: null } },
+      orderBy: { inicioEm: 'desc' },
+      include: { dentista: true },
+    });
+
+    return {
+      conversaId: conversa.id,
+      status: conversa.status,
+      etapaBot: conversa.etapaBot,
+      atendenteId: conversa.atendenteId,
+      assumidaEm: conversa.assumidaEm,
+      dentroDaJanela: dentroDaJanela(conversa.ultimaMensagemClienteEm),
+      cliente: {
+        id: conversa.cliente.id,
+        nome: conversa.cliente.nome,
+        telefone: conversa.cliente.telefone,
+        email: conversa.cliente.email,
+        idade: conversa.cliente.idade,
+        origem: conversa.cliente.origem,
+        // A campanha da entrada especifica manda; a do cadastro e o first touch.
+        campanha: conversa.campanha?.nome ?? conversa.cliente.campanha?.nome ?? null,
+        tratamento: conversa.cliente.tratamento,
+        statusFunil: conversa.cliente.statusFunil,
+        observacoes: conversa.cliente.observacoes,
+        criadoEm: conversa.cliente.criadoEm,
+      },
+      dentista: agendamento?.dentista
+        ? {
+            id: agendamento.dentista.id,
+            nome: agendamento.dentista.nome,
+            especialidade: agendamento.dentista.especialidade,
+          }
+        : null,
+    };
+  }
+
+  /**
+   * Coluna do centro, da mais antiga para a mais nova. A paginacao anda para
+   * tras a partir de `antesDe`, que e como o scroll infinito do painel carrega
+   * conversa antiga sem puxar tudo.
+   */
+  async mensagens(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+    opcoes: { antesDe?: Date; limite?: number } = {},
+  ): Promise<MensagemDoPainel[]> {
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    await this.buscar(prisma, conversaId);
+
+    const mensagens = await prisma.mensagem.findMany({
+      where: {
+        conversaId,
+        ...(opcoes.antesDe ? { enviadaEm: { lt: opcoes.antesDe } } : {}),
+      },
+      orderBy: { enviadaEm: 'desc' },
+      take: Math.min(opcoes.limite ?? PAGINA_DE_MENSAGENS, 200),
+    });
+
+    return mensagens.reverse().map((mensagem) => ({
+      id: mensagem.id,
+      remetente: mensagem.remetente,
+      tipo: mensagem.tipo,
+      texto: mensagem.texto,
+      arquivoNome: mensagem.arquivoNome,
+      arquivoMime: mensagem.arquivoMime,
+      statusEntrega: mensagem.statusEntrega,
+      erro: mensagem.erro,
+      usuarioId: mensagem.usuarioId,
+      enviadaEm: mensagem.enviadaEm,
+    }));
+  }
+
+  /**
+   * Responder o paciente. So quem assumiu escreve: e a exclusividade da ETP8
+   * valendo tambem no envio, e nao apenas na fila.
+   */
+  async responder(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+    texto: string,
+  ): Promise<{ mensagemId: string; waMessageId: string }> {
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    const conversa = await this.buscar(prisma, conversaId);
+
+    if (conversa.atendenteId !== autor.id) {
+      throw new ForbiddenException(
+        'Assuma a conversa antes de responder o paciente',
+      );
+    }
+
+    const resultado = await this.envio.enviarTexto(
+      autor.clinicaId,
+      conversaId,
+      texto,
+      { remetente: RemetenteMensagem.ATENDENTE, usuarioId: autor.id },
+    );
+
+    const mensagem = await prisma.mensagem.findUnique({
+      where: { waMessageId: resultado.waMessageId },
+      select: { id: true },
+    });
+
+    return {
+      mensagemId: mensagem?.id ?? '',
+      waMessageId: resultado.waMessageId,
+    };
+  }
+
+  /** Zera o contador de nao lidas (ETP13 usa o mesmo numero no badge). */
+  async marcarComoLida(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+  ): Promise<{ naoLidas: number }> {
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    await this.buscar(prisma, conversaId);
+
+    await prisma.conversa.update({
+      where: { id: conversaId },
+      data: { naoLidas: 0 },
+    });
+
+    this.realtime.broadcastParaClinica(autor.clinicaId, 'conversa:lida', {
+      conversaId,
+      usuarioId: autor.id,
+    });
+
+    return { naoLidas: 0 };
+  }
+
+  /**
+   * Anotacoes e nome do paciente (coluna direita da ETP6). Telefone e origem nao
+   * sao editaveis: um vem da Meta, o outro e a atribuicao que sustenta o ROI da
+   * ETP12.
+   */
+  async atualizarCliente(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+    dados: { nome?: string; observacoes?: string },
+  ): Promise<DetalheDaConversa> {
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    const conversa = await this.buscar(prisma, conversaId);
+
+    const podeEditar =
+      autor.papel !== PapelUsuario.ATENDENTE ||
+      conversa.atendenteId === autor.id;
+
+    if (!podeEditar) {
+      throw new ForbiddenException(
+        'Somente quem esta atendendo (ou a supervisao) pode editar o cadastro',
+      );
+    }
+
+    await prisma.cliente.update({
+      where: { id: conversa.clienteId },
+      data: {
+        ...(dados.nome !== undefined ? { nome: dados.nome.trim() || null } : {}),
+        ...(dados.observacoes !== undefined
+          ? { observacoes: dados.observacoes.trim() || null }
+          : {}),
+      },
+    });
+
+    return this.detalhar(autor, conversaId);
+  }
+
+  private async buscar(prisma: PrismaEscopado, conversaId: string) {
+    const conversa = await prisma.conversa.findUnique({
+      where: { id: conversaId },
+      select: { id: true, clienteId: true, atendenteId: true, status: true },
+    });
+
+    if (!conversa) {
+      throw new NotFoundException('Conversa nao encontrada');
+    }
+
+    return conversa;
+  }
+}
+
+function dentroDaJanela(ultimaMensagemClienteEm: Date | null): boolean {
+  return (
+    ultimaMensagemClienteEm !== null &&
+    Date.now() - ultimaMensagemClienteEm.getTime() < JANELA_MS
+  );
+}
+
+/** Previa na lista: midia sem legenda mostra o tipo em vez de linha vazia. */
+function resumoDaUltima(
+  mensagem: { texto: string | null; tipo: TipoMensagem } | undefined,
+): string | null {
+  if (!mensagem) {
+    return null;
+  }
+
+  if (mensagem.texto) {
+    return mensagem.texto;
+  }
+
+  const rotulos: Partial<Record<TipoMensagem, string>> = {
+    [TipoMensagem.IMAGEM]: '📷 Imagem',
+    [TipoMensagem.AUDIO]: '🎤 Áudio',
+    [TipoMensagem.VIDEO]: '🎬 Vídeo',
+    [TipoMensagem.DOCUMENTO]: '📎 Documento',
+    [TipoMensagem.STICKER]: 'Figurinha',
+    [TipoMensagem.LOCALIZACAO]: '📍 Localização',
+    [TipoMensagem.CONTATO]: 'Contato',
+  };
+
+  return rotulos[mensagem.tipo] ?? null;
+}

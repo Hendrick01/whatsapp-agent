@@ -1,0 +1,311 @@
+/**
+ * Verificacao ponta a ponta do painel de conversas (ETP6).
+ *
+ * Exercita pelas rotas HTTP o que as tres colunas consomem: lista, historico,
+ * dados do cliente, resposta ao paciente e marcacao de lida. Apaga tudo no fim.
+ *
+ *   docker compose exec api npm run verifica:painel -w @whatsapp-agent/api
+ */
+import {
+  PapelUsuario,
+  PrismaClient,
+  RemetenteMensagem,
+  StatusConversa,
+} from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
+
+const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
+const EXECUCAO = Date.now().toString(36);
+const SENHA = 'painel-de-teste-12345';
+
+const prisma = new PrismaClient();
+
+let falhas = 0;
+const ok = (mensagem: string): void => console.log(`  ok   ${mensagem}`);
+const falha = (mensagem: string): void => {
+  falhas += 1;
+  console.error(`  FALHA ${mensagem}`);
+};
+const conferir = (condicao: boolean, mensagem: string): void =>
+  condicao ? ok(mensagem) : falha(mensagem);
+
+interface Sessao {
+  token: string;
+  id: string;
+}
+
+async function chamar<T>(
+  sessao: Sessao,
+  metodo: string,
+  caminho: string,
+  corpo?: unknown,
+): Promise<{ status: number; corpo: T }> {
+  const resposta = await fetch(`${BASE_URL}/api${caminho}`, {
+    method: metodo,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${sessao.token}`,
+    },
+    ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+  });
+
+  const texto = await resposta.text();
+
+  return { status: resposta.status, corpo: (texto ? JSON.parse(texto) : {}) as T };
+}
+
+async function logar(email: string, senha: string): Promise<Sessao> {
+  const resposta = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, senha }),
+  });
+
+  if (resposta.status !== 200) {
+    throw new Error(`login de ${email} falhou com ${resposta.status}`);
+  }
+
+  const sessao = (await resposta.json()) as {
+    accessToken: string;
+    usuario: { id: string };
+  };
+
+  return { token: sessao.accessToken, id: sessao.usuario.id };
+}
+
+async function main(): Promise<void> {
+  const clinica = await prisma.clinica.findFirstOrThrow();
+
+  const emailAna = `painel-a-${EXECUCAO}@teste.local`;
+  const emailBia = `painel-b-${EXECUCAO}@teste.local`;
+
+  for (const [email, nome] of [
+    [emailAna, 'Ana Painel'],
+    [emailBia, 'Bia Painel'],
+  ]) {
+    await prisma.usuario.create({
+      data: {
+        clinicaId: clinica.id,
+        nome,
+        email,
+        senhaHash: await bcrypt.hash(SENHA, 10),
+        papel: PapelUsuario.ATENDENTE,
+      },
+    });
+  }
+
+  const ana = await logar(emailAna, SENHA);
+  const bia = await logar(emailBia, SENHA);
+
+  // Conversa como a triagem deixaria: na fila, com historico do bot.
+  const cliente = await prisma.cliente.create({
+    data: {
+      clinicaId: clinica.id,
+      telefone: `5511930${EXECUCAO}`.slice(0, 13),
+      nome: 'Paciente do Painel',
+      idade: 38,
+      origem: 'Facebook',
+      tratamento: 'Implante',
+    },
+  });
+  const conversa = await prisma.conversa.create({
+    data: {
+      clinicaId: clinica.id,
+      clienteId: cliente.id,
+      status: StatusConversa.AGUARDANDO,
+      naoLidas: 2,
+      ultimaMensagemEm: new Date(),
+      ultimaMensagemClienteEm: new Date(),
+    },
+  });
+  await prisma.mensagem.createMany({
+    data: [
+      {
+        clinicaId: clinica.id,
+        conversaId: conversa.id,
+        remetente: RemetenteMensagem.CLIENTE,
+        texto: 'Oi, queria saber sobre implante',
+        enviadaEm: new Date(Date.now() - 3 * 60000),
+      },
+      {
+        clinicaId: clinica.id,
+        conversaId: conversa.id,
+        remetente: RemetenteMensagem.BOT,
+        texto: 'Olá! Vou te encaminhar para um atendente.',
+        enviadaEm: new Date(Date.now() - 2 * 60000),
+      },
+    ],
+  });
+
+  console.log(`Verificando o painel da clinica "${clinica.nome}"\n`);
+
+  console.log('lista (coluna da esquerda):');
+  const lista = await chamar<{ conversaId: string; naoLidas: number; ultimaMensagem: string }[]>(
+    ana,
+    'GET',
+    '/conversas',
+  );
+  const item = lista.corpo.find((c) => c.conversaId === conversa.id);
+  conferir(item !== undefined, 'conversa aparece na lista');
+  conferir(item?.naoLidas === 2, 'contador de nao lidas chega ao painel');
+  conferir(
+    item?.ultimaMensagem === 'Olá! Vou te encaminhar para um atendente.',
+    'previa mostra a ultima mensagem',
+  );
+
+  const busca = await chamar<{ conversaId: string }[]>(
+    ana,
+    'GET',
+    '/conversas?busca=Paciente do Painel',
+  );
+  conferir(
+    busca.corpo.some((c) => c.conversaId === conversa.id),
+    'busca por nome encontra a conversa',
+  );
+
+  const soMinhas = await chamar<{ conversaId: string }[]>(
+    ana,
+    'GET',
+    '/conversas?apenasMinhas=true',
+  );
+  conferir(
+    !soMinhas.corpo.some((c) => c.conversaId === conversa.id),
+    'conversa sem dono nao aparece em "minhas"',
+  );
+
+  console.log('\nhistorico (coluna do centro):');
+  const historico = await chamar<{ id: string; remetente: string; enviadaEm: string }[]>(
+    ana,
+    'GET',
+    `/conversas/${conversa.id}/mensagens`,
+  );
+  conferir(historico.corpo.length === 2, 'historico traz as duas mensagens');
+  conferir(
+    historico.corpo[0].remetente === 'CLIENTE' &&
+      historico.corpo[1].remetente === 'BOT',
+    'mensagens vem em ordem cronologica',
+  );
+
+  console.log('\ndados do cliente (coluna da direita):');
+  const detalhe = await chamar<{
+    cliente: { telefone: string; origem: string; tratamento: string; idade: number };
+    dentroDaJanela: boolean;
+    dentista: unknown;
+  }>(ana, 'GET', `/conversas/${conversa.id}`);
+  conferir(
+    detalhe.corpo.cliente.telefone === cliente.telefone &&
+      detalhe.corpo.cliente.origem === 'Facebook' &&
+      detalhe.corpo.cliente.tratamento === 'Implante' &&
+      detalhe.corpo.cliente.idade === 38,
+    'telefone, origem, tratamento e idade chegam ao painel',
+  );
+  conferir(
+    detalhe.corpo.dentroDaJanela === true,
+    'painel sabe que a janela de 24h esta aberta',
+  );
+  conferir(
+    detalhe.corpo.dentista === null,
+    'dentista fica vazio ate existir agendamento (Fase 10)',
+  );
+
+  console.log('\nresponder o paciente:');
+  const semAssumir = await chamar(ana, 'POST', `/conversas/${conversa.id}/mensagens`, {
+    texto: 'Bom dia!',
+  });
+  conferir(
+    semAssumir.status === 403,
+    `sem assumir a conversa nao da para responder (${semAssumir.status})`,
+  );
+
+  await chamar(ana, 'POST', `/fila/${conversa.id}/assumir`);
+
+  const deOutro = await chamar(bia, 'POST', `/conversas/${conversa.id}/mensagens`, {
+    texto: 'Posso responder?',
+  });
+  conferir(
+    deOutro.status === 403,
+    `outro atendente nao responde a conversa alheia (${deOutro.status})`,
+  );
+
+  const enviada = await chamar<{ waMessageId: string }>(
+    ana,
+    'POST',
+    `/conversas/${conversa.id}/mensagens`,
+    { texto: 'Bom dia! Sou a Ana, posso ajudar?' },
+  );
+  conferir(
+    enviada.status === 201 && Boolean(enviada.corpo.waMessageId),
+    'quem assumiu consegue responder',
+  );
+
+  const historicoDepois = await chamar<{ remetente: string; statusEntrega: string }[]>(
+    ana,
+    'GET',
+    `/conversas/${conversa.id}/mensagens`,
+  );
+  const ultima = historicoDepois.corpo[historicoDepois.corpo.length - 1];
+  conferir(
+    ultima.remetente === 'ATENDENTE' && ultima.statusEntrega === 'ENVIADA',
+    'resposta entra no historico como enviada pelo atendente',
+  );
+  conferir(
+    historicoDepois.corpo.some((m) => m.remetente === 'SISTEMA'),
+    'nota de sistema da fila aparece no historico (ETP8)',
+  );
+
+  console.log('\nnao lidas e anotacoes:');
+  const lida = await chamar<{ naoLidas: number }>(
+    ana,
+    'POST',
+    `/conversas/${conversa.id}/lida`,
+  );
+  conferir(lida.corpo.naoLidas === 0, 'abrir a conversa zera o contador');
+
+  const anotado = await chamar<{ cliente: { observacoes: string; nome: string } }>(
+    ana,
+    'PATCH',
+    `/conversas/${conversa.id}/cliente`,
+    { nome: 'Paciente do Painel', observacoes: 'Prefere atendimento pela manhã' },
+  );
+  conferir(
+    anotado.corpo.cliente.observacoes === 'Prefere atendimento pela manhã',
+    'observacoes do atendente sao salvas',
+  );
+
+  const deBia = await chamar(bia, 'PATCH', `/conversas/${conversa.id}/cliente`, {
+    observacoes: 'nao deveria salvar',
+  });
+  conferir(
+    deBia.status === 403,
+    `atendente que nao assumiu nao edita o cadastro (${deBia.status})`,
+  );
+
+  console.log('\nlimpeza:');
+  await prisma.cliente.delete({ where: { id: cliente.id } });
+  await prisma.usuario.deleteMany({
+    where: { email: { contains: `-${EXECUCAO}@teste.local` } },
+  });
+  conferir(
+    (await prisma.conversa.count({ where: { id: conversa.id } })) === 0,
+    'dados de teste removidos',
+  );
+}
+
+main()
+  .catch((erro) => {
+    console.error(erro);
+    falhas += 1;
+  })
+  .finally(async () => {
+    await prisma.usuario
+      .deleteMany({ where: { email: { contains: `-${EXECUCAO}@teste.local` } } })
+      .catch(() => undefined);
+    await prisma.$disconnect();
+
+    console.log(
+      falhas === 0
+        ? '\nPainel de conversas verificado.'
+        : `\n${falhas} verificacao(oes) falharam.`,
+    );
+    process.exit(falhas === 0 ? 0 : 1);
+  });

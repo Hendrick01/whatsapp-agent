@@ -6,7 +6,8 @@ plano de etapas ETP1–ETP16 documentado no Notion.
 > **Status:** Fases 1 (Infra & scaffolding), 2 (Auth & papéis), 3 (Schema do
 > banco — ETP4), 4 (Ingestão do webhook — ETP2/ETP5), 5 (Identificação do lead e
 > atribuição de origem — ETP5/ETP10), 6 (Triagem do chatbot e envio de mensagens
-> — ETP11) e 7 (Fila multiatendente — ETP8/ETP9) concluídas.
+> — ETP11), 7 (Fila multiatendente — ETP8/ETP9) e 8 (Painel de conversas —
+> ETP6) concluídas.
 
 ## Stack (ETP3)
 
@@ -40,9 +41,11 @@ feitos nos templates.
 - API: <http://localhost:3000/api>
 - Health: <http://localhost:3000/api/health>
 
-O painel pede login e, autenticado, mostra o estado de Postgres, Redis e da
-fila, a equipe da clínica (ADMIN/SUPERVISOR) e um botão que exercita o caminho
-completo `HTTP → BullMQ (Redis) → worker → Socket.io → navegador`.
+O painel pede login e abre no atendimento: lista de conversas e fila à esquerda,
+histórico no centro, dados do paciente à direita, tudo atualizando em tempo real.
+A aba "Diagnóstico" mantém o estado de Postgres, Redis e das filas, a equipe da
+clínica (ADMIN/SUPERVISOR) e o botão que exercita o caminho completo
+`HTTP → BullMQ (Redis) → worker → Socket.io → navegador`.
 
 Comandos úteis:
 
@@ -56,6 +59,7 @@ docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api  # isolam
 docker compose exec api npm run simula:webhook -w @whatsapp-agent/api  # webhook + identificação ponta a ponta
 docker compose exec api npm run reprocessa:pendentes -w @whatsapp-agent/api  # retoma eventos pendentes
 docker compose exec api npm run verifica:fila -w @whatsapp-agent/api   # fila multiatendente ponta a ponta
+docker compose exec api npm run verifica:painel -w @whatsapp-agent/api # painel de conversas ponta a ponta
 docker compose exec api sh -c "cd apps/api && npx prisma migrate dev"  # nova migration
 ```
 
@@ -87,6 +91,7 @@ apps/api                   backend NestJS
   scripts/simula-webhook.ts   simula o webhook da Meta (assinado) ponta a ponta
   scripts/reprocessa-pendentes.ts  retoma eventos cuja identificação falhou
   scripts/verifica-fila.ts    exercita a fila (claim, transferência, timeout)
+  scripts/verifica-painel.ts  exercita o painel (lista, histórico, resposta)
   src/config               validação de env (zod) e configuração tipada
   src/auth                 login, refresh, guards de JWT e papéis
   src/usuarios             CRUD de usuários da clínica (restrito por papel)
@@ -96,12 +101,14 @@ apps/api                   backend NestJS
   src/whatsapp             Meta Cloud API: webhook (assinatura, parser, fila) e envio
   src/atendimento          identificação do lead, atribuição de origem e triagem do bot
   src/fila                 fila multiatendente: claim, timeout, distribuição
+  src/conversas            dados do painel: lista, histórico, resposta ao paciente
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
 apps/web                   painel React + Vite
+  src/components/painel    painel de 3 colunas (ETP6) + presença do atendente
   src/lib/api.ts           fetch autenticado com refresh automático
-  src/contexts             sessão do usuário
+  src/contexts             sessão do usuário e conexão Socket.io compartilhada
 docker-compose.yml         postgres, redis, api, web
 Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 ```
@@ -128,6 +135,12 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | POST   | `/api/fila/:id/liberar`  | atendimento       | Devolve para a fila                              |
 | POST   | `/api/fila/:id/transferir` | ADMIN, SUPERVISOR | Reatribuição manual                           |
 | POST   | `/api/fila/manutencao`   | ADMIN             | Roda a varredura de auto-liberação na hora       |
+| GET    | `/api/conversas`         | atendimento       | Lista da coluna esquerda (filtros e busca)       |
+| GET    | `/api/conversas/:id`     | atendimento       | Dados do paciente (coluna direita)               |
+| GET    | `/api/conversas/:id/mensagens` | atendimento | Histórico paginado (coluna central)              |
+| POST   | `/api/conversas/:id/mensagens` | atendimento | Responde o paciente (só quem assumiu)            |
+| POST   | `/api/conversas/:id/lida` | atendimento      | Zera o contador de não lidas                     |
+| PATCH  | `/api/conversas/:id/cliente` | atendimento   | Nome e observações do paciente                   |
 | GET    | `/api/webhooks/whatsapp` | público (Meta)    | Handshake: devolve `hub.challenge`               |
 | POST   | `/api/webhooks/whatsapp` | público (Meta)    | Recebe eventos; exige assinatura HMAC válida     |
 
@@ -144,8 +157,8 @@ Eventos de socket: `system:hello` (na conexão autenticada), `system:pong`
 `whatsapp:mensagem-recebida` e `whatsapp:status-mensagem` (ingestão crua) e
 `atendimento:mensagem` (já com cliente, conversa e origem resolvidos) e
 `atendimento:mensagem-enviada` (o que sai daqui), `fila:conversa-assumida`,
-`fila:conversa-liberada`, `fila:conversa-transferida` e `fila:presenca` — todos
-emitidos apenas na sala da clínica dona do número.
+`fila:conversa-liberada`, `fila:conversa-transferida`, `fila:presenca` e
+`conversa:lida` — todos emitidos apenas na sala da clínica dona do número.
 
 "atendimento" na tabela acima = ADMIN, SUPERVISOR ou ATENDENTE. Dentista fica de
 fora da fila: aparece nos agendamentos e nas métricas, mas não atende no
@@ -342,13 +355,42 @@ reconhecido) e só sai dela por **claim manual**.
   das métricas de envio da ETP12, mas o painel da ETP6 consegue contar a
   história.
 
+## Painel de conversas (ETP6)
+
+Três colunas, como o plano pede:
+
+1. **Esquerda** — abas *Fila* (o que espera atendimento, com o botão assumir e a
+   marca de "sugerida para você"), *Minhas* e *Todas*, mais busca por nome ou
+   telefone e badge de não lidas.
+2. **Centro** — histórico da conversa, incluindo as notas de sistema que
+   explicam troca de mão e devolução por inatividade. Enter envia, Shift+Enter
+   quebra linha. O campo fica bloqueado para quem não assumiu — a exclusividade
+   da ETP8 vale também no envio, e não só na fila.
+3. **Direita** — telefone, origem e campanha, idade, tratamento, dentista,
+   status do funil e observações editáveis. Telefone e origem são leitura: um
+   vem da Meta, o outro é a atribuição que sustenta o ROI da ETP12.
+
+O cabeçalho traz o botão de presença (ETP9) — só quem está *Disponível* recebe
+sugestão de conversa.
+
+**Tempo real**: uma única conexão Socket.io para o painel inteiro
+(`RealtimeProvider`). Quando chega evento, a tela **recarrega o que está
+visível** em vez de aplicar cada evento incrementalmente: numa clínica o volume é
+pequeno, e recarregar elimina a classe de bug em que a tela diverge do banco
+depois de uma sequência de eventos fora de ordem. Um debounce de 300 ms evita
+rajada de requisições.
+
+**Fora da janela de 24 h** o composer é bloqueado com aviso: a resposta livre só
+existe dentro da janela da Meta (ETP2), e template ainda não tem interface — vem
+com as automações da ETP14.
+
 ## Próximas fases
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-8. Painel de conversas — 3 colunas, tempo real (ETP6)
 9. Kanban — colunas do funil (ETP7)
 10. Agendamento e acompanhamento de comparecimento (ETP1)
+11. Motor de automações — lembrete, follow-up de falta (ETP14)
 
 ## Decisões técnicas tomadas até aqui
 

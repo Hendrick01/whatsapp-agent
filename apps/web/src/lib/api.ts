@@ -1,4 +1,10 @@
-import type { Sessao } from '../types';
+import type {
+  DetalheDaConversa,
+  ItemDaFila,
+  MensagemDoPainel,
+  ResumoDeConversa,
+  Sessao,
+} from '../types';
 
 const CHAVE_REFRESH = 'whatsapp-agent:refresh-token';
 
@@ -140,3 +146,77 @@ export async function logout(): Promise<void> {
     }).catch(() => undefined);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Painel de conversas (ETP6) e fila (ETP8/ETP9)
+// ---------------------------------------------------------------------------
+
+export const listarConversas = (parametros: {
+  apenasMinhas?: boolean;
+  incluirEncerradas?: boolean;
+  busca?: string;
+}): Promise<ResumoDeConversa[]> => {
+  const query = new URLSearchParams();
+
+  if (parametros.apenasMinhas) query.set('apenasMinhas', 'true');
+  if (parametros.incluirEncerradas) query.set('incluirEncerradas', 'true');
+  if (parametros.busca) query.set('busca', parametros.busca);
+
+  const sufixo = query.toString();
+
+  return apiFetch<ResumoDeConversa[]>(
+    `/api/conversas${sufixo ? `?${sufixo}` : ''}`,
+  );
+};
+
+export const detalharConversa = (id: string): Promise<DetalheDaConversa> =>
+  apiFetch<DetalheDaConversa>(`/api/conversas/${id}`);
+
+export const listarMensagens = (
+  id: string,
+  antesDe?: string,
+): Promise<MensagemDoPainel[]> =>
+  apiFetch<MensagemDoPainel[]>(
+    `/api/conversas/${id}/mensagens${antesDe ? `?antesDe=${encodeURIComponent(antesDe)}` : ''}`,
+  );
+
+export const responderConversa = (
+  id: string,
+  texto: string,
+): Promise<{ mensagemId: string; waMessageId: string }> =>
+  apiFetch(`/api/conversas/${id}/mensagens`, {
+    method: 'POST',
+    body: JSON.stringify({ texto }),
+  });
+
+export const marcarConversaComoLida = (id: string): Promise<{ naoLidas: number }> =>
+  apiFetch(`/api/conversas/${id}/lida`, { method: 'POST' });
+
+export const salvarDadosDoCliente = (
+  id: string,
+  dados: { nome?: string; observacoes?: string },
+): Promise<DetalheDaConversa> =>
+  apiFetch(`/api/conversas/${id}/cliente`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const listarFila = (): Promise<ItemDaFila[]> =>
+  apiFetch<ItemDaFila[]>('/api/fila');
+
+export const assumirConversa = (id: string): Promise<unknown> =>
+  apiFetch(`/api/fila/${id}/assumir`, { method: 'POST' });
+
+export const liberarConversa = (id: string, motivo?: string): Promise<unknown> =>
+  apiFetch(`/api/fila/${id}/liberar`, {
+    method: 'POST',
+    body: JSON.stringify(motivo ? { motivo } : {}),
+  });
+
+export const definirPresenca = (
+  online: boolean,
+): Promise<{ online: boolean; sugestoesRedistribuidas: number }> =>
+  apiFetch('/api/fila/presenca', {
+    method: 'PUT',
+    body: JSON.stringify({ online }),
+  });

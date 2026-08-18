@@ -38,3 +38,96 @@ export interface LogEntry {
   detalhe: string;
   em: string;
 }
+
+// ---------------------------------------------------------------------------
+// Painel de conversas (ETP6) e fila (ETP8/ETP9)
+// ---------------------------------------------------------------------------
+
+export type StatusConversa =
+  | 'BOT'
+  | 'AGUARDANDO'
+  | 'EM_ATENDIMENTO'
+  | 'ENCERRADA';
+
+export type RemetenteMensagem = 'CLIENTE' | 'BOT' | 'ATENDENTE' | 'SISTEMA';
+
+export type StatusEntrega =
+  | 'PENDENTE'
+  | 'ENVIADA'
+  | 'ENTREGUE'
+  | 'LIDA'
+  | 'FALHOU'
+  | 'INTERNA';
+
+export type StatusFunil =
+  | 'NOVO_LEAD'
+  | 'EM_ATENDIMENTO'
+  | 'ORCAMENTO'
+  | 'AGENDADO'
+  | 'CONCLUIDO'
+  | 'FALTOU'
+  | 'PERDIDO';
+
+export interface ResumoDeConversa {
+  conversaId: string;
+  clienteId: string;
+  nome: string | null;
+  telefone: string;
+  status: StatusConversa;
+  etapaBot: string;
+  atendenteId: string | null;
+  atendenteSugeridoId: string | null;
+  naoLidas: number;
+  ultimaMensagemEm: string | null;
+  ultimaMensagem: string | null;
+  origem: string;
+}
+
+export interface MensagemDoPainel {
+  id: string;
+  remetente: RemetenteMensagem;
+  tipo: string;
+  texto: string | null;
+  arquivoNome: string | null;
+  arquivoMime: string | null;
+  statusEntrega: StatusEntrega;
+  erro: string | null;
+  usuarioId: string | null;
+  enviadaEm: string;
+}
+
+export interface DetalheDaConversa {
+  conversaId: string;
+  status: StatusConversa;
+  etapaBot: string;
+  atendenteId: string | null;
+  assumidaEm: string | null;
+  dentroDaJanela: boolean;
+  cliente: {
+    id: string;
+    nome: string | null;
+    telefone: string;
+    email: string | null;
+    idade: number | null;
+    origem: string;
+    campanha: string | null;
+    tratamento: string | null;
+    statusFunil: StatusFunil;
+    observacoes: string | null;
+    criadoEm: string;
+  };
+  dentista: { id: string; nome: string; especialidade: string | null } | null;
+}
+
+export interface ItemDaFila {
+  conversaId: string;
+  clienteId: string;
+  nome: string | null;
+  telefone: string;
+  origem: string;
+  tratamento: string | null;
+  ultimaMensagemEm: string | null;
+  naoLidas: number;
+  esperandoDesde: string;
+  atendenteSugeridoId: string | null;
+}
