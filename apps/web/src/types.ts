@@ -153,3 +153,35 @@ export interface ColunaDoFunil {
   total: number;
   cartoes: CartaoDoFunil[];
 }
+
+// ---------------------------------------------------------------------------
+// Agenda (ETP1)
+// ---------------------------------------------------------------------------
+
+export type StatusAgendamento =
+  | 'AGENDADO'
+  | 'CONFIRMADO'
+  | 'ATENDIDO'
+  | 'FALTOU'
+  | 'CANCELADO';
+
+export interface AgendamentoDoPainel {
+  id: string;
+  clienteId: string;
+  cliente: { nome: string | null; telefone: string };
+  dentista: { id: string; nome: string; especialidade: string | null } | null;
+  conversaId: string | null;
+  inicioEm: string;
+  duracaoMinutos: number;
+  status: StatusAgendamento;
+  procedimento: string | null;
+  observacao: string | null;
+}
+
+export interface DentistaPublico {
+  id: string;
+  nome: string;
+  especialidade: string | null;
+  ativo: boolean;
+  usuarioId: string | null;
+}

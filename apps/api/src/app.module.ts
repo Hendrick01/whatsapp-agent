@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { AgendaModule } from './agenda/agenda.module';
 import { AtendimentoModule } from './atendimento/atendimento.module';
 import { AuthModule } from './auth/auth.module';
 import { configuration } from './config/configuration';
@@ -34,6 +35,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     FilaModule,
     ConversasModule,
     KanbanModule,
+    AgendaModule,
     RealtimeModule,
     QueueModule,
     WhatsappModule,

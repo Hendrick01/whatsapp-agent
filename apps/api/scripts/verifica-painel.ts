@@ -1,9 +1,10 @@
 /**
- * Verificacao ponta a ponta do painel (ETP6) e do kanban do funil (ETP7).
+ * Verificacao ponta a ponta das telas do painel: conversas (ETP6), kanban do
+ * funil (ETP7) e agenda (ETP1).
  *
  * Exercita pelas rotas HTTP o que as telas consomem: lista, historico, dados do
- * cliente, resposta ao paciente, marcacao de lida e movimentacao de cartao.
- * Apaga tudo no fim.
+ * cliente, resposta ao paciente, marcacao de lida, movimentacao de cartao,
+ * marcacao de consulta e registro de comparecimento. Apaga tudo no fim.
  *
  *   docker compose exec api npm run verifica:painel -w @whatsapp-agent/api
  */
@@ -97,6 +98,11 @@ async function main(): Promise<void> {
 
   const ana = await logar(emailAna, SENHA);
   const bia = await logar(emailBia, SENHA);
+  // O cadastro de dentista e da supervisao (ETP1/ETP4).
+  const admin = await logar(
+    process.env.SEED_ADMIN_EMAIL ?? 'admin@clinica.local',
+    process.env.SEED_ADMIN_SENHA ?? 'admin12345',
+  );
 
   // Conversa como a triagem deixaria: na fila, com historico do bot.
   const cliente = await prisma.cliente.create({
@@ -331,8 +337,135 @@ async function main(): Promise<void> {
     `coluna inexistente e recusada (${statusInvalido.status})`,
   );
 
+  console.log('\nagenda (ETP1):');
+  const dentista = await chamar<{ id: string; nome: string }>(
+    admin,
+    'POST',
+    '/dentistas',
+    { nome: `Dra. Teste ${EXECUCAO}`, especialidade: 'Implantes' },
+  );
+  conferir(dentista.status === 201, 'supervisao cadastra dentista');
+
+  const daAna = await chamar(ana, 'POST', '/dentistas', { nome: 'Nao pode' });
+  conferir(
+    daAna.status === 403,
+    `atendente comum nao cadastra dentista (${daAna.status})`,
+  );
+
+  const amanha = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  amanha.setHours(10, 0, 0, 0);
+
+  const consulta = await chamar<{ id: string; status: string }>(
+    ana,
+    'POST',
+    '/agendamentos',
+    {
+      clienteId: cliente.id,
+      conversaId: conversa.id,
+      dentistaId: dentista.corpo.id,
+      inicioEm: amanha.toISOString(),
+      duracaoMinutos: 45,
+      procedimento: 'Implante',
+    },
+  );
+  conferir(consulta.status === 201, `consulta marcada (${consulta.status})`);
+
+  const clienteAgendado = await prisma.cliente.findUnique({
+    where: { id: cliente.id },
+    select: { statusFunil: true },
+  });
+  conferir(
+    clienteAgendado?.statusFunil === 'AGENDADO',
+    `marcar consulta move o cliente para Agendado (veio ${clienteAgendado?.statusFunil})`,
+  );
+
+  const conflito = await chamar(ana, 'POST', '/agendamentos', {
+    clienteId: cliente.id,
+    dentistaId: dentista.corpo.id,
+    inicioEm: new Date(amanha.getTime() + 15 * 60000).toISOString(),
+  });
+  conferir(
+    conflito.status === 409,
+    `horario sobreposto no mesmo dentista e recusado (${conflito.status})`,
+  );
+
+  const doDia = await chamar<{ id: string; dentista: { nome: string } }[]>(
+    ana,
+    'GET',
+    `/agendamentos?de=${encodeURIComponent(
+      new Date(amanha.getTime() - 3600000).toISOString(),
+    )}&ate=${encodeURIComponent(new Date(amanha.getTime() + 3600000).toISOString())}`,
+  );
+  conferir(
+    doDia.corpo.some((item) => item.id === consulta.corpo.id),
+    'consulta aparece na agenda do periodo',
+  );
+
+  const detalheComDentista = await chamar<{ dentista: { nome: string } | null }>(
+    ana,
+    'GET',
+    `/conversas/${conversa.id}`,
+  );
+  conferir(
+    detalheComDentista.corpo.dentista?.nome === dentista.corpo.nome,
+    'coluna direita do painel passa a mostrar o dentista (ETP6)',
+  );
+
+  const faltou = await chamar<{ status: string }>(
+    ana,
+    'POST',
+    `/agendamentos/${consulta.corpo.id}/status`,
+    { status: 'FALTOU' },
+  );
+  conferir(
+    faltou.corpo.status === 'FALTOU',
+    'falta registrada na consulta',
+  );
+
+  const clienteFaltou = await prisma.cliente.findUnique({
+    where: { id: cliente.id },
+    select: { statusFunil: true },
+  });
+  conferir(
+    clienteFaltou?.statusFunil === 'FALTOU',
+    'falta leva o cliente para a coluna Faltou (de onde a ETP14 parte)',
+  );
+
+  const remarcada = await chamar<{ status: string }>(
+    ana,
+    'PATCH',
+    `/agendamentos/${consulta.corpo.id}`,
+    { inicioEm: new Date(amanha.getTime() + 7 * 24 * 3600000).toISOString() },
+  );
+  conferir(
+    remarcada.corpo.status === 'AGENDADO',
+    'remarcar devolve a consulta para agendada (ETP1)',
+  );
+
+  const clienteRemarcado = await prisma.cliente.findUnique({
+    where: { id: cliente.id },
+    select: { statusFunil: true },
+  });
+  conferir(
+    clienteRemarcado?.statusFunil === 'AGENDADO',
+    'cliente volta para Agendado ao remarcar',
+  );
+
+  const notasDaAgenda = await prisma.mensagem.findMany({
+    where: { conversaId: conversa.id, remetente: 'SISTEMA' },
+  });
+  conferir(
+    notasDaAgenda.some((nota) => nota.texto?.includes('Consulta marcada para')) &&
+      notasDaAgenda.some((nota) => nota.texto?.includes('paciente faltou')) &&
+      notasDaAgenda.some((nota) => nota.texto?.includes('Consulta remarcada')),
+    'marcacao, falta e remarcacao ficam no historico da conversa',
+  );
+
   console.log('\nlimpeza:');
   await prisma.cliente.delete({ where: { id: cliente.id } });
+  await prisma.dentista.deleteMany({
+    where: { nome: { contains: EXECUCAO } },
+  });
   await prisma.usuario.deleteMany({
     where: { email: { contains: `-${EXECUCAO}@teste.local` } },
   });

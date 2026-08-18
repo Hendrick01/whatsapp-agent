@@ -104,12 +104,14 @@ apps/api                   backend NestJS
   src/fila                 fila multiatendente: claim, timeout, distribuição
   src/conversas            dados do painel: lista, histórico, resposta ao paciente
   src/kanban               quadro do funil e movimentação de cartão (ETP7)
+  src/agenda               agendamentos, comparecimento e cadastro de dentistas
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
 apps/web                   painel React + Vite
   src/components/painel    painel de 3 colunas (ETP6) + presença do atendente
   src/components/kanban    quadro do funil (ETP7)
+  src/components/agenda    agenda do dia e marcação a partir da conversa (ETP1)
   src/teste/setup.ts       preparo do vitest (jsdom + testing-library)
   src/lib/api.ts           fetch autenticado com refresh automático
   src/contexts             sessão do usuário e conexão Socket.io compartilhada
@@ -147,6 +149,13 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | PATCH  | `/api/conversas/:id/cliente` | atendimento   | Nome e observações do paciente                   |
 | GET    | `/api/kanban`            | atendimento       | Quadro do funil, 7 colunas com totais            |
 | PATCH  | `/api/kanban/:clienteId` | atendimento       | Move o cartão de coluna                          |
+| GET    | `/api/agendamentos`      | atendimento + dentista | Agenda por período, dentista ou paciente    |
+| POST   | `/api/agendamentos`      | atendimento       | Marca a consulta                                 |
+| PATCH  | `/api/agendamentos/:id`  | atendimento       | Remarca ou ajusta a consulta                     |
+| POST   | `/api/agendamentos/:id/status` | atendimento | Compareceu / faltou / confirmou / cancelou       |
+| GET    | `/api/dentistas`         | atendimento + dentista | Dentistas da clínica                        |
+| POST   | `/api/dentistas`         | ADMIN, SUPERVISOR | Cadastra dentista                                |
+| PATCH  | `/api/dentistas/:id`     | ADMIN, SUPERVISOR | Edita ou desativa dentista                       |
 | GET    | `/api/webhooks/whatsapp` | público (Meta)    | Handshake: devolve `hub.challenge`               |
 | POST   | `/api/webhooks/whatsapp` | público (Meta)    | Recebe eventos; exige assinatura HMAC válida     |
 
@@ -164,8 +173,8 @@ Eventos de socket: `system:hello` (na conexão autenticada), `system:pong`
 `atendimento:mensagem` (já com cliente, conversa e origem resolvidos) e
 `atendimento:mensagem-enviada` (o que sai daqui), `fila:conversa-assumida`,
 `fila:conversa-liberada`, `fila:conversa-transferida`, `fila:presenca`,
-`conversa:lida` e `kanban:cartao-movido` — todos emitidos apenas na sala da
-clínica dona do número.
+`conversa:lida`, `kanban:cartao-movido` e `agenda:atualizada` — todos emitidos
+apenas na sala da clínica dona do número.
 
 "atendimento" na tabela acima = ADMIN, SUPERVISOR ou ATENDENTE. Dentista fica de
 fora da fila: aparece nos agendamentos e nas métricas, mas não atende no
@@ -414,6 +423,30 @@ As duas aparecem destacadas: são saídas do fluxo, não etapas dele.
 - O cartão mostra o total real da coluna, mesmo quando os cartões vêm paginados,
   e "Abrir" leva direto para a conversa no painel de atendimento.
 
+## Agenda e comparecimento (ETP1)
+
+Fecha o fluxo central do plano: consulta marcada → paciente compareceu? → sim
+vira Concluído, não vira Faltou (que é de onde a automação de reengajamento da
+ETP14 vai partir).
+
+- **Marcar a consulta acontece dentro da conversa**, na coluna direita do painel:
+  é onde o atendente está quando combina o horário com o paciente. O
+  procedimento já vem sugerido com o tratamento que a triagem registrou.
+- **A aba Agenda** mostra o dia, filtra por dentista e traz os botões de desfecho
+  (Compareceu, Faltou, +1 semana) e o atalho para abrir a conversa.
+- **Cada desfecho reposiciona o paciente no kanban** — Compareceu → Concluído,
+  Faltou → Faltou, Cancelado → Em Atendimento (e não Perdido: quem decide que o
+  lead se perdeu é a clínica, no quadro). Confirmar presença não mexe no funil,
+  porque não muda a etapa.
+- **Remarcar devolve a consulta para Agendado** e limpa as marcas de lembrete e
+  follow-up: quem já remarcou não deve continuar sendo perseguido pela ETP14.
+- **Conflito de horário no mesmo dentista é recusado** com 409. Consulta sem
+  dentista definido não conflita com nada — "a definir" é um estado legítimo.
+- Marcação, falta e remarcação viram **nota no histórico** da conversa.
+- **Dentista lê a agenda** (é a tela que interessa a ele, e abre nela ao entrar),
+  mas não marca consulta nem registra comparecimento: isso é trabalho da
+  recepção.
+
 ## Testes do painel
 
 O frontend usa **vitest + testing-library** (`apps/web`), com jsdom. `npm test`
@@ -424,9 +457,9 @@ test:api` só a API.
 
 Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
 
-10. Agendamento e acompanhamento de comparecimento (ETP1)
 11. Motor de automações — lembrete, follow-up de falta (ETP14)
 12. Notificações — som, push, contador (ETP13)
+13. Dashboard de métricas (ETP12)
 
 ## Decisões técnicas tomadas até aqui
 

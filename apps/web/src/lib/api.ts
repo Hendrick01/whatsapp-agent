@@ -1,11 +1,14 @@
 import type {
+  AgendamentoDoPainel,
   CartaoDoFunil,
   ColunaDoFunil,
   DetalheDaConversa,
   ItemDaFila,
   MensagemDoPainel,
   ResumoDeConversa,
+  DentistaPublico,
   Sessao,
+  StatusAgendamento,
   StatusFunil,
 } from '../types';
 
@@ -241,3 +244,66 @@ export const moverCartao = (
     method: 'PATCH',
     body: JSON.stringify({ statusFunil }),
   });
+
+// ---------------------------------------------------------------------------
+// Agenda (ETP1)
+// ---------------------------------------------------------------------------
+
+export const listarAgenda = (filtros: {
+  de?: string;
+  ate?: string;
+  dentistaId?: string;
+  clienteId?: string;
+}): Promise<AgendamentoDoPainel[]> => {
+  const query = new URLSearchParams();
+
+  for (const [chave, valor] of Object.entries(filtros)) {
+    if (valor) query.set(chave, valor);
+  }
+
+  const sufixo = query.toString();
+
+  return apiFetch<AgendamentoDoPainel[]>(
+    `/api/agendamentos${sufixo ? `?${sufixo}` : ''}`,
+  );
+};
+
+export const criarAgendamento = (dados: {
+  clienteId: string;
+  inicioEm: string;
+  dentistaId?: string;
+  conversaId?: string;
+  duracaoMinutos?: number;
+  procedimento?: string;
+}): Promise<AgendamentoDoPainel> =>
+  apiFetch('/api/agendamentos', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const reagendar = (
+  id: string,
+  dados: { inicioEm?: string; dentistaId?: string; observacao?: string },
+): Promise<AgendamentoDoPainel> =>
+  apiFetch(`/api/agendamentos/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const registrarStatusDaConsulta = (
+  id: string,
+  status: StatusAgendamento,
+): Promise<AgendamentoDoPainel> =>
+  apiFetch(`/api/agendamentos/${id}/status`, {
+    method: 'POST',
+    body: JSON.stringify({ status }),
+  });
+
+export const listarDentistas = (): Promise<DentistaPublico[]> =>
+  apiFetch<DentistaPublico[]>('/api/dentistas');
+
+export const criarDentista = (dados: {
+  nome: string;
+  especialidade?: string;
+}): Promise<DentistaPublico> =>
+  apiFetch('/api/dentistas', { method: 'POST', body: JSON.stringify(dados) });

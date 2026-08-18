@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Agenda } from './components/agenda/Agenda';
 import { HealthCard } from './components/HealthCard';
 import { Kanban } from './components/kanban/Kanban';
 import { LoginForm } from './components/LoginForm';
@@ -10,7 +11,7 @@ import { useAuth } from './contexts/AuthContext';
 import { RealtimeProvider, useRealtime } from './contexts/RealtimeContext';
 import { useHealth } from './hooks/useHealth';
 
-type Aba = 'conversas' | 'kanban' | 'diagnostico';
+type Aba = 'conversas' | 'kanban' | 'agenda' | 'diagnostico';
 
 export function App() {
   const { usuario, carregando } = useAuth();
@@ -32,7 +33,10 @@ export function App() {
 
 function Painel() {
   const { usuario, sair } = useAuth();
-  const [aba, setAba] = useState<Aba>('conversas');
+  // Dentista nao atende no WhatsApp: para ele a agenda e a tela inicial (ETP1).
+  const [aba, setAba] = useState<Aba>(
+    usuario?.papel === 'DENTISTA' ? 'agenda' : 'conversas',
+  );
   const [conversaDoKanban, setConversaDoKanban] = useState<string | null>(null);
 
   if (!usuario) return null;
@@ -68,6 +72,12 @@ function Painel() {
             </>
           )}
           <button
+            className={aba === 'agenda' ? 'aba ativa' : 'aba'}
+            onClick={() => setAba('agenda')}
+          >
+            Agenda
+          </button>
+          <button
             className={aba === 'diagnostico' ? 'aba ativa' : 'aba'}
             onClick={() => setAba('diagnostico')}
           >
@@ -97,7 +107,19 @@ function Painel() {
         />
       )}
 
-      {(aba === 'diagnostico' || !atende) && <Diagnostico />}
+      {aba === 'agenda' && (
+        <Agenda
+          podeCadastrarDentista={
+            usuario.papel === 'ADMIN' || usuario.papel === 'SUPERVISOR'
+          }
+          aoAbrirConversa={(conversaId) => {
+            setConversaDoKanban(conversaId);
+            setAba('conversas');
+          }}
+        />
+      )}
+
+      {(aba === 'diagnostico' || (!atende && aba !== 'agenda')) && <Diagnostico />}
     </div>
   );
 }

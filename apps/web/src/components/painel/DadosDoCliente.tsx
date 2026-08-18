@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DetalheDaConversa } from '../../types';
+import { AgendarConsulta } from '../agenda/AgendarConsulta';
 
 interface Props {
   detalhe: DetalheDaConversa | null;
@@ -116,6 +117,12 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
       >
         {salvando ? 'Salvando…' : salvo ? 'Salvo' : 'Salvar'}
       </button>
+
+      <AgendarConsulta
+        clienteId={cliente.id}
+        conversaId={detalhe.conversaId}
+        tratamento={cliente.tratamento}
+      />
     </aside>
   );
 }
