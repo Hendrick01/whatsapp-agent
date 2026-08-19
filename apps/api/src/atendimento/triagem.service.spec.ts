@@ -57,6 +57,7 @@ describe('TriagemService', () => {
       nome: string | null;
       idade: number | null;
       tratamento: string | null;
+      consentimentoEm: Date | null;
     }> = {},
     tentativasBot = 0,
   ): void {
@@ -70,6 +71,9 @@ describe('TriagemService', () => {
         nome: 'Maria',
         idade: 34,
         tratamento: null,
+        // A maioria dos casos deste arquivo testa a coleta de dados, que so
+        // acontece depois do aceite (ETP15); o consentimento tem bloco proprio.
+        consentimentoEm: new Date('2026-08-01T12:00:00.000Z'),
         ...dadosCliente,
       },
     });
@@ -82,6 +86,7 @@ describe('TriagemService', () => {
     cliente.update.mockResolvedValue({});
     envio.enviarTexto.mockResolvedValue({ waMessageId: 'x', simulado: true });
     envio.enviarLista.mockResolvedValue({ waMessageId: 'y', simulado: true });
+    envio.enviarBotoes.mockResolvedValue({ waMessageId: 'z', simulado: true });
     clinica.findUniqueOrThrow.mockResolvedValue({
       nome: 'Clinica Modelo',
       fusoHorario: 'America/Sao_Paulo',
@@ -206,6 +211,131 @@ describe('TriagemService', () => {
       expect(
         itens.some((item) => /urg|emerg|dor/i.test(item.titulo)),
       ).toBe(false);
+    });
+  });
+
+  describe('consentimento LGPD (ETP15)', () => {
+    it('pede o aceite antes de qualquer pergunta', async () => {
+      conversaNoBot(EtapaBot.NAO_INICIADA, { consentimentoEm: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PEDIU_CONSENTIMENTO');
+      expect(envio.enviarBotoes).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        Textos.consentimento('Clinica Modelo'),
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'lgpd_aceito' }),
+          expect.objectContaining({ id: 'lgpd_recusado' }),
+        ]),
+      );
+      // Nada e perguntado antes do aceite.
+      expect(envio.enviarLista).not.toHaveBeenCalled();
+      expect(cliente.update).not.toHaveBeenCalled();
+    });
+
+    it('aceite grava a data e a triagem segue', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_CONSENTIMENTO, {
+        consentimentoEm: null,
+        nome: null,
+      });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ respostaId: 'lgpd_aceito' }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: CLIENTE },
+        data: {
+          consentimentoEm: expect.any(Date),
+          consentimentoRecusadoEm: null,
+        },
+      });
+      expect(resultado.acao).toBe('PERGUNTOU_NOME');
+    });
+
+    it('recusa encerra a conversa e marca o cadastro', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_CONSENTIMENTO, {
+        consentimentoEm: null,
+      });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ respostaId: 'lgpd_recusado' }),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('CONSENTIMENTO_RECUSADO');
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: CLIENTE },
+        data: {
+          consentimentoRecusadoEm: expect.any(Date),
+          consentimentoEm: null,
+        },
+      });
+      expect(conversa.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: StatusConversa.ENCERRADA }),
+        }),
+      );
+    });
+
+    it('resposta fora dos botoes reapresenta a pergunta', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_CONSENTIMENTO, {
+        consentimentoEm: null,
+      });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'como assim?' }),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PEDIU_CONSENTIMENTO');
+      expect(cliente.update).not.toHaveBeenCalled();
+    });
+
+    it('depois de insistir escala para humano, sem presumir o aceite', async () => {
+      conversaNoBot(
+        EtapaBot.AGUARDANDO_CONSENTIMENTO,
+        { consentimentoEm: null },
+        MAX_TENTATIVAS - 1,
+      );
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'nao entendi' }),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('ESCALOU');
+      expect(cliente.update).not.toHaveBeenCalled();
+    });
+
+    it('quem ja aceitou nao e perguntado de novo', async () => {
+      conversaNoBot(EtapaBot.NAO_INICIADA, { nome: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_NOME');
+      expect(envio.enviarBotoes).not.toHaveBeenCalled();
     });
   });
 
@@ -365,7 +495,13 @@ describe('TriagemService', () => {
         status: StatusConversa.EM_ATENDIMENTO,
         etapaBot: EtapaBot.CONCLUIDA,
         tentativasBot: 0,
-        cliente: { id: CLIENTE, nome: 'Maria', idade: 34, tratamento: 'X' },
+        cliente: {
+          id: CLIENTE,
+          nome: 'Maria',
+          idade: 34,
+          tratamento: 'X',
+          consentimentoEm: new Date('2026-08-01T12:00:00.000Z'),
+        },
       });
 
       const resultado = await service.processar(

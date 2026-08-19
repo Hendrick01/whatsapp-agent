@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsBooleanString,
   IsDateString,
   IsInt,
@@ -64,4 +65,14 @@ export class AtualizarClienteDto {
   @IsString()
   @MaxLength(2000)
   observacoes?: string;
+
+  /**
+   * Consentimento LGPD registrado a mao (ETP15). Existe para o caso em que o bot
+   * escalou sem obter o aceite (tres respostas fora dos botoes): o atendente
+   * explica por escrito e marca aqui. So `true` — retirar consentimento e um
+   * pedido de exclusao, e esse caminho e o `DELETE /api/lgpd/clientes/:id`.
+   */
+  @IsOptional()
+  @IsBoolean()
+  consentimento?: boolean;
 }

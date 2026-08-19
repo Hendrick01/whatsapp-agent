@@ -5,6 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { CriptoService } from '../cripto/cripto.service';
 import { escoparPorClinica, PrismaEscopado } from './tenant';
 
 @Injectable()
@@ -20,6 +21,18 @@ export class PrismaService
    * extension a cada chamada.
    */
   private readonly escopados = new Map<string, PrismaEscopado>();
+
+  /**
+   * Chave AES dos campos sensiveis (ETP15). Lida uma vez no boot: uma chave
+   * invalida derruba a API na subida, em vez de aparecer como erro de escrita
+   * na primeira mensagem recebida.
+   */
+  private readonly chaveDeCripto: Buffer;
+
+  constructor(cripto: CriptoService) {
+    super();
+    this.chaveDeCripto = cripto.chaveBruta;
+  }
 
   async onModuleInit(): Promise<void> {
     await this.$connect();
@@ -41,7 +54,7 @@ export class PrismaService
       return existente;
     }
 
-    const escopado = escoparPorClinica(this, clinicaId);
+    const escopado = escoparPorClinica(this, clinicaId, this.chaveDeCripto);
     this.escopados.set(clinicaId, escopado);
 
     return escopado;

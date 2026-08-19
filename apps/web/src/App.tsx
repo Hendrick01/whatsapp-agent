@@ -4,12 +4,14 @@ import { Dashboard } from './components/dashboard/Dashboard';
 import { AutomacoesCard } from './components/AutomacoesCard';
 import { HealthCard } from './components/HealthCard';
 import { Kanban } from './components/kanban/Kanban';
+import { Lgpd } from './components/lgpd/Lgpd';
 import { LoginForm } from './components/LoginForm';
 import { Avisos } from './components/painel/Avisos';
 import { FaixaDeAviso } from './components/painel/FaixaDeAviso';
 import { PainelConversas } from './components/painel/PainelConversas';
 import { Presenca } from './components/painel/Presenca';
 import { QueueCard } from './components/QueueCard';
+import { Seguranca } from './components/seguranca/Seguranca';
 import { UsuariosCard } from './components/UsuariosCard';
 import { useAuth } from './contexts/AuthContext';
 import {
@@ -19,7 +21,13 @@ import {
 import { RealtimeProvider, useRealtime } from './contexts/RealtimeContext';
 import { useHealth } from './hooks/useHealth';
 
-type Aba = 'conversas' | 'kanban' | 'agenda' | 'dashboard' | 'diagnostico';
+type Aba =
+  | 'conversas'
+  | 'kanban'
+  | 'agenda'
+  | 'dashboard'
+  | 'lgpd'
+  | 'diagnostico';
 
 export function App() {
   const { usuario, carregando } = useAuth();
@@ -30,6 +38,26 @@ export function App() {
 
   if (!usuario) {
     return <LoginForm />;
+  }
+
+  // Gestor com 2FA obrigatorio pendente (ETP15): o token dele so abre as rotas
+  // do proprio 2FA, entao mostrar o painel exibiria uma tela cheia de erro 403.
+  if (usuario.precisa2fa) {
+    return (
+      <div className="app">
+        <header className="topo">
+          <div>
+            <h1>Agente de WhatsApp</h1>
+            <p className="subtitle">
+              {usuario.nome} · {usuario.papel}
+            </p>
+          </div>
+        </header>
+        <div className="container">
+          <Seguranca bloqueante />
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -107,6 +135,14 @@ function Painel() {
               Dashboard
             </button>
           )}
+          {usuario.papel === 'ADMIN' && (
+            <button
+              className={aba === 'lgpd' ? 'aba ativa' : 'aba'}
+              onClick={() => setAba('lgpd')}
+            >
+              LGPD
+            </button>
+          )}
           <button
             className={aba === 'diagnostico' ? 'aba ativa' : 'aba'}
             onClick={() => setAba('diagnostico')}
@@ -161,8 +197,12 @@ function Painel() {
 
       {supervisiona && aba === 'dashboard' && <Dashboard />}
 
+      {usuario.papel === 'ADMIN' && aba === 'lgpd' && <Lgpd />}
+
       {(aba === 'diagnostico' ||
-        (!atende && aba !== 'agenda' && aba !== 'dashboard')) && <Diagnostico />}
+        (!atende && aba !== 'agenda' && aba !== 'dashboard' && aba !== 'lgpd')) && (
+        <Diagnostico />
+      )}
     </div>
   );
 }
@@ -178,6 +218,9 @@ function Diagnostico() {
   return (
     <div className="container">
       <HealthCard health={health} erro={erro} />
+      {/* Verificacao em duas etapas fica aqui porque e configuracao da propria
+          conta, disponivel a qualquer papel — nao so a quem e obrigado. */}
+      <Seguranca />
       <AutomacoesCard />
       {podeVerEquipe && <UsuariosCard />}
       <QueueCard

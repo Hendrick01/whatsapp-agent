@@ -7,6 +7,7 @@ import {
   TipoMensagem,
 } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
+import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 
@@ -77,28 +78,25 @@ export class KanbanService {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
     const busca = filtros.busca?.trim();
 
-    const where = busca
-      ? {
-          OR: [
-            { nome: { contains: busca, mode: 'insensitive' as const } },
-            { telefone: { contains: busca } },
-          ],
-        }
-      : {};
-
+    // Com `nome` cifrado (ETP15), buscar por nome deixou de caber no SQL. Sem
+    // busca nada muda; com busca, o quadro varre uma janela dos cadastros mais
+    // recentes, filtra em memoria e conta a partir do que sobrou — por isso os
+    // totais tambem saem da memoria nesse caminho. Ver `cripto/busca.ts`.
     const [totais, clientes] = await Promise.all([
-      prisma.cliente.groupBy({
-        by: ['statusFunil'],
-        where,
-        _count: { _all: true },
-      }),
+      busca
+        ? Promise.resolve(
+            [] as Array<{ statusFunil: StatusFunil; _count: { _all: number } }>,
+          )
+        : prisma.cliente.groupBy({
+            by: ['statusFunil'],
+            _count: { _all: true },
+          }),
       // Uma consulta por coluna manteria o `take` por coluna, mas sao 7 idas ao
       // banco; aqui uma leitura ordenada cobre o quadro inteiro e o corte por
       // coluna acontece na memoria.
       prisma.cliente.findMany({
-        where,
         orderBy: { atualizadoEm: 'desc' },
-        take: COLUNAS.length * CARTOES_POR_COLUNA,
+        take: busca ? JANELA_DE_BUSCA : COLUNAS.length * CARTOES_POR_COLUNA,
         include: {
           conversas: {
             where: { status: { not: StatusConversa.ENCERRADA } },
@@ -110,11 +108,26 @@ export class KanbanService {
       }),
     ]);
 
+    const encontrados = busca
+      ? clientes.filter((cliente) =>
+          combinaComBusca(busca, cliente.nome, cliente.telefone),
+        )
+      : clientes;
+
     const porStatus = new Map<StatusFunil, CartaoDoFunil[]>(
       COLUNAS.map((status) => [status, []]),
     );
 
-    for (const cliente of clientes) {
+    const totaisEmMemoria = new Map<StatusFunil, number>();
+
+    for (const cliente of encontrados) {
+      totaisEmMemoria.set(
+        cliente.statusFunil,
+        (totaisEmMemoria.get(cliente.statusFunil) ?? 0) + 1,
+      );
+    }
+
+    for (const cliente of encontrados) {
       const coluna = porStatus.get(cliente.statusFunil);
 
       if (!coluna || coluna.length >= CARTOES_POR_COLUNA) {
@@ -138,8 +151,10 @@ export class KanbanService {
 
     return COLUNAS.map((status) => ({
       status,
-      total:
-        totais.find((total) => total.statusFunil === status)?._count._all ?? 0,
+      total: busca
+        ? (totaisEmMemoria.get(status) ?? 0)
+        : (totais.find((total) => total.statusFunil === status)?._count._all ??
+          0),
       cartoes: porStatus.get(status) ?? [],
     }));
   }

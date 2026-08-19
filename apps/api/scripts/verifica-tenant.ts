@@ -11,9 +11,15 @@
  *   docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api
  */
 import { PrismaClient, StatusFunil } from '@prisma/client';
+import { lerChave } from '../src/cripto/cripto';
 import { ErroDeEscopoDeClinica, escoparPorClinica } from '../src/prisma/tenant';
 
 const prisma = new PrismaClient();
+// Desde a Fase 14 o cliente escopado tambem cifra os campos sensiveis (ETP15),
+// entao precisa da chave. Aqui usamos a mesma do ambiente.
+const CHAVE = lerChave(
+  process.env.CRIPTO_CHAVE ?? 'ZGVzZW52b2x2aW1lbnRvLWNoYXZlLWxvY2FsLTMyYnk=',
+);
 const SUFIXO = `verifica-tenant-${Date.now()}`;
 
 let falhas = 0;
@@ -52,8 +58,8 @@ async function main(): Promise<void> {
     data: { nome: `Clinica B ${SUFIXO}`, slug: `b-${SUFIXO}` },
   });
 
-  const a = escoparPorClinica(prisma, clinicaA.id);
-  const b = escoparPorClinica(prisma, clinicaB.id);
+  const a = escoparPorClinica(prisma, clinicaA.id, CHAVE);
+  const b = escoparPorClinica(prisma, clinicaB.id, CHAVE);
 
   console.log('\ncriacao:');
   const clienteA = await a.cliente.create({
@@ -123,10 +129,23 @@ async function main(): Promise<void> {
     () => b.cliente.delete({ where: { id: clienteA.id } }),
   );
 
-  const depois = await prisma.cliente.findUnique({ where: { id: clienteA.id } });
+  // Lido pelo cliente escopado, que decifra: desde a Fase 14 o `nome` esta
+  // cifrado em repouso (ETP15) e o cliente cru devolveria o texto cifrado.
+  const depois = await a.cliente.findUnique({ where: { id: clienteA.id } });
   conferir(
     depois?.nome === 'Paciente A',
     'o registro da clinica A segue intacto depois das tentativas',
+  );
+
+  console.log('\ncriptografia em repouso (ETP15):');
+  const cru = await prisma.cliente.findUnique({ where: { id: clienteA.id } });
+  conferir(
+    cru?.nome?.startsWith('enc:v1:') === true,
+    'o nome esta cifrado na coluna: um dump do banco nao devolve o paciente',
+  );
+  conferir(
+    cru?.telefone === clienteA.telefone,
+    'o telefone segue em claro, como decidido (chave de busca do webhook)',
   );
 
   console.log('\nerros de programacao:');

@@ -16,6 +16,7 @@ import {
   StatusConversa,
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { abrir } from './cripto';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const EXECUCAO = Date.now().toString(36);
@@ -322,11 +323,15 @@ async function main(): Promise<void> {
     'cartao aparece na coluna de destino',
   );
 
-  const notaDoFunil = await prisma.mensagem.findFirst({
-    where: { conversaId: conversa.id, remetente: 'SISTEMA', texto: { contains: 'Funil:' } },
-  });
+  // O texto esta cifrado em repouso (ETP15), entao nem o filtro `contains` do
+  // Postgres nem a leitura crua servem: buscamos as notas e abrimos aqui.
+  const notasDoFunil = (
+    await prisma.mensagem.findMany({
+      where: { conversaId: conversa.id, remetente: 'SISTEMA' },
+    })
+  ).map((nota) => abrir(nota.texto));
   conferir(
-    notaDoFunil?.texto?.includes('Novos Leads → Orçamento') === true,
+    notasDoFunil.some((texto) => texto?.includes('Novos Leads → Orçamento')),
     'mudanca de coluna fica registrada no historico da conversa',
   );
 
@@ -452,13 +457,15 @@ async function main(): Promise<void> {
     'cliente volta para Agendado ao remarcar',
   );
 
-  const notasDaAgenda = await prisma.mensagem.findMany({
-    where: { conversaId: conversa.id, remetente: 'SISTEMA' },
-  });
+  const notasDaAgenda = (
+    await prisma.mensagem.findMany({
+      where: { conversaId: conversa.id, remetente: 'SISTEMA' },
+    })
+  ).map((nota) => abrir(nota.texto));
   conferir(
-    notasDaAgenda.some((nota) => nota.texto?.includes('Consulta marcada para')) &&
-      notasDaAgenda.some((nota) => nota.texto?.includes('paciente faltou')) &&
-      notasDaAgenda.some((nota) => nota.texto?.includes('Consulta remarcada')),
+    notasDaAgenda.some((texto) => texto?.includes('Consulta marcada para')) &&
+      notasDaAgenda.some((texto) => texto?.includes('paciente faltou')) &&
+      notasDaAgenda.some((texto) => texto?.includes('Consulta remarcada')),
     'marcacao, falta e remarcacao ficam no historico da conversa',
   );
 

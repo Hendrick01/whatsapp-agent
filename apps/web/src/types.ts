@@ -24,12 +24,90 @@ export interface UsuarioPublico {
   papel: PapelUsuario;
   ativo: boolean;
   clinicaId: string;
+  /** Verificacao em duas etapas ligada (ETP15). */
+  doisFatoresAtivo: boolean;
+  /** Gestor que precisa ativar o 2FA antes de usar o resto do painel. */
+  precisa2fa: boolean;
 }
 
+/**
+ * Sessao como ela chega do servidor desde a Fase 14: sem o refresh token, que
+ * agora vive em cookie httpOnly e nao e mais visivel para o JavaScript (ETP15).
+ */
 export interface Sessao {
   accessToken: string;
-  refreshToken: string;
   usuario: UsuarioPublico;
+}
+
+/** Login de gestor com 2FA: falta o codigo do aplicativo. */
+export interface DesafioDeSegundoFator {
+  desafio: string;
+  expiraEmSegundos: number;
+}
+
+export type ResultadoDeLogin =
+  | { tipo: 'sessao'; sessao: Sessao }
+  | { tipo: 'desafio'; desafio: DesafioDeSegundoFator };
+
+// ---------------------------------------------------------------------------
+// LGPD e seguranca (ETP15)
+// ---------------------------------------------------------------------------
+
+export interface SituacaoDoSegundoFator {
+  ativo: boolean;
+  obrigatorio: boolean;
+  codigosRestantes: number;
+}
+
+export interface CadastroDeSegundoFator {
+  segredo: string;
+  uri: string;
+  qrCode: string;
+}
+
+export interface LogDeAuditoria {
+  id: string;
+  usuarioEmail: string | null;
+  usuarioPapel: PapelUsuario | null;
+  acao: string;
+  recurso: string;
+  recursoId: string | null;
+  statusHttp: number;
+  manutencao: boolean;
+  detalhes: { campos?: string[]; filtros?: string[] } | null;
+  ip: string | null;
+  criadoEm: string;
+}
+
+export interface SituacaoLgpd {
+  total: number;
+  anonimizados: number;
+  semConsentimento: number;
+  recusaram: number;
+  prazos: {
+    leadMeses: number;
+    pacienteMeses: number;
+    recusaDias: number;
+  };
+}
+
+export interface AcessoDeManutencao {
+  id: string;
+  motivo: string;
+  email: string;
+  concedidoPor: string;
+  criadoEm: string;
+  expiraEm: string;
+  encerradoEm: string | null;
+  ativo: boolean;
+  requisicoes: number;
+}
+
+export interface ConcessaoDeManutencao {
+  id: string;
+  email: string;
+  senha: string;
+  expiraEm: string;
 }
 
 export interface LogEntry {
@@ -116,6 +194,10 @@ export interface DetalheDaConversa {
     statusFunil: StatusFunil;
     observacoes: string | null;
     criadoEm: string;
+    /** Consentimento LGPD (ETP15), pedido pelo bot no inicio da triagem. */
+    consentimentoEm: string | null;
+    consentimentoRecusadoEm: string | null;
+    anonimizadoEm: string | null;
   };
   dentista: { id: string; nome: string; especialidade: string | null } | null;
 }

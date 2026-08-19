@@ -247,6 +247,9 @@ describe('IdentificacaoService', () => {
       nome: 'Joao Silva',
       tratamento: 'Implante',
       statusFunil: StatusFunil.CONCLUIDO,
+      // Desde a Fase 14 o consentimento (ETP15) faz parte do cadastro completo:
+      // sem ele, ate o paciente conhecido volta ao bot para aceitar.
+      consentimentoEm: new Date('2026-07-01T12:00:00.000Z'),
     };
 
     it('reconhece pelo telefone e vai direto para a fila, sem triagem', async () => {

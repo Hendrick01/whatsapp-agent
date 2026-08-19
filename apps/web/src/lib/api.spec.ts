@@ -4,13 +4,12 @@ import {
   apiFetch,
   aoEncerrarSessao,
   definirSessao,
-  lerRefreshToken,
+  obterAccessToken,
 } from './api';
 import type { Sessao } from '../types';
 
 const sessao: Sessao = {
   accessToken: 'token-a',
-  refreshToken: 'refresh-1',
   usuario: {
     id: 'u1',
     nome: 'Ana',
@@ -18,6 +17,8 @@ const sessao: Sessao = {
     papel: 'ATENDENTE',
     ativo: true,
     clinicaId: 'c1',
+    doisFatoresAtivo: false,
+    precisa2fa: false,
   },
 };
 
@@ -51,9 +52,7 @@ describe('apiFetch', () => {
     const buscar = vi
       .fn()
       .mockResolvedValueOnce(resposta({ message: 'expirado' }, 401))
-      .mockResolvedValueOnce(
-        resposta({ ...sessao, accessToken: 'token-b', refreshToken: 'refresh-2' }),
-      )
+      .mockResolvedValueOnce(resposta({ ...sessao, accessToken: 'token-b' }))
       .mockResolvedValueOnce(resposta([{ conversaId: 'x' }]));
     vi.stubGlobal('fetch', buscar);
 
@@ -65,7 +64,11 @@ describe('apiFetch', () => {
     // A segunda tentativa ja usa o token novo.
     const headers = buscar.mock.calls[2][1].headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer token-b');
-    expect(lerRefreshToken()).toBe('refresh-2');
+    // O refresh token nao aparece em lugar nenhum do corpo: ele vem e volta no
+    // cookie httpOnly (ETP15).
+    expect(buscar.mock.calls[1][1].body).toBeUndefined();
+    expect(buscar.mock.calls[1][1].credentials).toBe('same-origin');
+    expect(localStorage.length).toBe(0);
   });
 
   it('encerra a sessao quando a renovacao falha', async () => {
@@ -82,7 +85,7 @@ describe('apiFetch', () => {
 
     await expect(apiFetch('/api/conversas')).rejects.toBeInstanceOf(ApiError);
     expect(encerrou).toHaveBeenCalled();
-    expect(lerRefreshToken()).toBeNull();
+    expect(obterAccessToken()).toBeNull();
   });
 
   it('traduz a mensagem de erro do servidor', async () => {

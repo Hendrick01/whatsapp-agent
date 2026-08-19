@@ -134,17 +134,41 @@ describe('KanbanService', () => {
       });
     });
 
-    it('busca por nome ou telefone alcanca as duas consultas', async () => {
-      await service.quadro(ana, { busca: ' Marina ' });
+    // Com `nome` cifrado (ETP15) a busca deixou de ser filtro de SQL: o quadro
+    // varre uma janela maior e filtra em memoria, depois de decifrar.
+    it('busca por nome filtra em memoria e nao no banco', async () => {
+      cliente.findMany.mockResolvedValue([
+        clienteBase(),
+        clienteBase({ id: 'cliente-2', nome: 'Joana', telefone: '5511970000202' }),
+      ]);
 
-      const filtro = {
-        OR: [
-          { nome: { contains: 'Marina', mode: 'insensitive' } },
-          { telefone: { contains: 'Marina' } },
-        ],
-      };
-      expect(cliente.groupBy.mock.calls[0][0].where).toEqual(filtro);
-      expect(cliente.findMany.mock.calls[0][0].where).toEqual(filtro);
+      const quadro = await service.quadro(ana, { busca: ' Marina ' });
+
+      expect(cliente.findMany.mock.calls[0][0].where).toBeUndefined();
+      expect(cliente.groupBy).not.toHaveBeenCalled();
+
+      const novos = quadro.find((coluna) => coluna.status === StatusFunil.NOVO_LEAD);
+      expect(novos?.cartoes.map((cartao) => cartao.nome)).toEqual(['Marina']);
+      // Com busca, o total tambem sai do que sobrou do filtro em memoria.
+      expect(novos?.total).toBe(1);
+    });
+
+    it('busca tambem acha pelo telefone, que segue em claro', async () => {
+      const quadro = await service.quadro(ana, { busca: '70000101' });
+
+      expect(
+        quadro.find((coluna) => coluna.status === StatusFunil.NOVO_LEAD)?.cartoes,
+      ).toHaveLength(1);
+    });
+
+    it('busca ignora acento e caixa do nome', async () => {
+      cliente.findMany.mockResolvedValue([clienteBase({ nome: 'Mônica' })]);
+
+      const quadro = await service.quadro(ana, { busca: 'monica' });
+
+      expect(
+        quadro.find((coluna) => coluna.status === StatusFunil.NOVO_LEAD)?.cartoes,
+      ).toHaveLength(1);
     });
   });
 

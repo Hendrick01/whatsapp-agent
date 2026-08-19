@@ -1069,3 +1069,101 @@ button.secundario {
   padding: 0.25rem 0.45rem;
   font-size: 0.8rem;
 }
+
+/* --- Seguranca e LGPD (ETP15, Fase 14) ---------------------------------- */
+
+.sucesso {
+  color: var(--up);
+  font-size: 0.85rem;
+}
+
+.perigo {
+  background: var(--down);
+  color: #fff;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0.5rem 0;
+}
+
+.checkbox input {
+  width: auto;
+}
+
+.cadastro-2fa img {
+  /* Fundo branco fixo: o QR nasce preto sobre branco e some no tema escuro. */
+  background: #fff;
+  padding: 0.5rem;
+  border-radius: 8px;
+  width: 180px;
+  height: 180px;
+  display: block;
+  margin: 0.75rem 0;
+}
+
+.cadastro-2fa code,
+.codigos-recuperacao code,
+.concessao code {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.85rem;
+}
+
+.codigos-recuperacao ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: 0.4rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+
+.acoes-2fa {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.numeros-lgpd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.numeros-lgpd strong {
+  display: block;
+  font-size: 1.35rem;
+  color: var(--text);
+}
+
+.concessao {
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin: 0.75rem 0;
+  font-size: 0.85rem;
+}
+
+.tabela tr.manutencao td {
+  /* Linha de acesso de suporte fica marcada: e o que a auditoria quer achar. */
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.tabela tr.ativo td {
+  background: rgba(37, 211, 102, 0.08);
+}

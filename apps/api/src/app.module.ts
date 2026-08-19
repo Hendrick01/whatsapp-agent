@@ -3,13 +3,16 @@ import { ConfigModule } from '@nestjs/config';
 import { AgendaModule } from './agenda/agenda.module';
 import { AtendimentoModule } from './atendimento/atendimento.module';
 import { AutomacoesModule } from './automacoes/automacoes.module';
+import { AuditoriaModule } from './auditoria/auditoria.module';
 import { AuthModule } from './auth/auth.module';
 import { configuration } from './config/configuration';
 import { validateEnv } from './config/env.validation';
 import { ConversasModule } from './conversas/conversas.module';
+import { CriptoModule } from './cripto/cripto.module';
 import { FilaModule } from './fila/fila.module';
 import { HealthModule } from './health/health.module';
 import { KanbanModule } from './kanban/kanban.module';
+import { LgpdModule } from './lgpd/lgpd.module';
 import { MetricasModule } from './metricas/metricas.module';
 import { NotificacoesModule } from './notificacoes/notificacoes.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -30,9 +33,11 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
       validate: validateEnv,
       load: [configuration],
     }),
+    CriptoModule,
     PrismaModule,
     RedisModule,
     AuthModule,
+    AuditoriaModule,
     UsuariosModule,
     AtendimentoModule,
     FilaModule,
@@ -42,6 +47,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     AutomacoesModule,
     NotificacoesModule,
     MetricasModule,
+    LgpdModule,
     RealtimeModule,
     QueueModule,
     WhatsappModule,

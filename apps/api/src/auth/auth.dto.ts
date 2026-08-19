@@ -18,10 +18,26 @@ export class LoginDto {
   senha!: string;
 }
 
-export class RefreshDto {
+export class SegundoFatorDto {
   @IsString()
   @IsNotEmpty()
-  refreshToken!: string;
+  desafio!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Informe o codigo' })
+  codigo!: string;
+}
+
+export class CodigoDoAppDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Informe o codigo do aplicativo' })
+  codigo!: string;
+}
+
+export class SenhaAtualDto {
+  @IsString()
+  @IsNotEmpty()
+  senha!: string;
 }
 
 export class AlterarSenhaDto {

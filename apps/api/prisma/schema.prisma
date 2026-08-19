@@ -138,6 +138,8 @@ enum StatusAprovacaoMeta {
 enum EtapaBot {
   /// Ninguem falou nada ainda: a proxima mensagem do bot e a saudacao.
   NAO_INICIADA
+  /// Consentimento LGPD (ETP15): o bot pergunta antes de coletar qualquer dado.
+  AGUARDANDO_CONSENTIMENTO
   AGUARDANDO_NOME
   AGUARDANDO_IDADE
   AGUARDANDO_TRATAMENTO
@@ -199,6 +201,8 @@ model Clinica {
   campanhas     Campanha[]
   templates     TemplateMensagem[]
   webhookEventos WebhookEvento[]
+  logsAuditoria      LogAuditoria[]
+  acessosManutencao  AcessoManutencao[]
 
   @@map("clinicas")
 }
@@ -221,12 +225,23 @@ model Usuario {
   // uma queda de rede momentanea nao tire ninguem da fila.
   online    Boolean      @default(false) @map("online")
 
+  /// Segredo TOTP do 2FA (ETP15), guardado cifrado com a mesma chave dos campos
+  /// sensiveis. Diferente dos demais, e cifrado no servico e nao pela extension:
+  /// `usuarios` nao passa pelo cliente escopado por clinica.
+  totpSegredo   String?   @map("totp_segredo")
+  /// Quando o segundo fator foi confirmado. Nulo = 2FA nao ativo (um segredo
+  /// gerado mas nunca confirmado nao vale como 2FA).
+  totpAtivadoEm DateTime? @map("totp_ativado_em")
+
   ultimoLoginEm DateTime? @map("ultimo_login_em")
   criadoEm      DateTime  @default(now()) @map("criado_em")
   atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
 
   clinica       Clinica        @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
   refreshTokens RefreshToken[]
+  codigosRecuperacao CodigoRecuperacao[]
+  logsAuditoria      LogAuditoria[]
+  acessoManutencao   AcessoManutencao?
 
   dentista            Dentista?
   conversas           Conversa[] @relation("ConversasAtendidas")
@@ -352,8 +367,17 @@ model Cliente {
   /// Anotacoes livres do atendente, exibidas na coluna direita do painel (ETP6).
   observacoes String?
 
-  /// Consentimento LGPD (ETP15). A data fica registrada para auditoria.
+  /// Consentimento LGPD (ETP15), pedido pelo bot antes de coletar qualquer dado.
+  /// A data fica registrada porque a LGPD exige provar quando o aceite ocorreu.
   consentimentoEm DateTime? @map("consentimento_em")
+  /// Recusa explicita. Encerra a conversa e adianta a anonimizacao: sem aceite
+  /// nao ha base legal para guardar o cadastro.
+  consentimentoRecusadoEm DateTime? @map("consentimento_recusado_em")
+
+  /// Preenchido quando a politica de retencao (ou um pedido de exclusao) apagou
+  /// os dados pessoais. A linha sobrevive vazia para nao furar as metricas
+  /// historicas da ETP12, que contam leads e nao pessoas.
+  anonimizadoEm DateTime? @map("anonimizado_em")
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
@@ -621,4 +645,94 @@ model WebhookEvento {
   @@index([clinicaId, tipo, processadoEm])
   @@index([waMessageId])
   @@map("webhook_eventos")
+}
+
+// ---------------------------------------------------------------------------
+// LGPD e seguranca (ETP15)
+// ---------------------------------------------------------------------------
+
+/// Codigo de uso unico para entrar sem o app autenticador (celular perdido).
+/// Guardado como hash: quem le o banco nao consegue entrar com ele.
+model CodigoRecuperacao {
+  id        String @id @default(uuid()) @db.Uuid
+  usuarioId String @map("usuario_id") @db.Uuid
+
+  codigoHash String    @unique @map("codigo_hash")
+  usadoEm    DateTime? @map("usado_em")
+  criadoEm   DateTime  @default(now()) @map("criado_em")
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@map("codigos_recuperacao")
+}
+
+/// Trilha de auditoria da ETP15: quem acessou ou alterou o que, e quando.
+///
+/// `usuarioEmail` e denormalizado de proposito. A trilha precisa continuar
+/// legivel depois que o usuario for desativado ou removido, e uma auditoria que
+/// aponta so para um id que nao existe mais nao audita nada.
+model LogAuditoria {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  usuarioId    String? @map("usuario_id") @db.Uuid
+  usuarioEmail String? @map("usuario_email")
+  usuarioPapel PapelUsuario? @map("usuario_papel")
+
+  /// Verbo + rota, no formato `POST /api/conversas/:id/responder`.
+  acao    String
+  /// Recurso tocado ("conversa", "cliente", "usuario"...) e o id, quando existe.
+  recurso   String
+  recursoId String? @map("recurso_id")
+
+  /// Resultado da operacao. Tentativa negada tambem entra: negacao repetida e
+  /// justamente o sinal que uma auditoria existe para mostrar.
+  statusHttp Int  @map("status_http")
+  /// Marca requisicao feita sob um acesso de manutencao/suporte, que e o caso
+  /// em que a auditoria registra tambem as leituras.
+  manutencao Boolean @default(false)
+
+  /// Contexto adicional (campos alterados, motivo, filtros). Nunca guarda o
+  /// conteudo do dado sensivel em si — a trilha nao pode virar uma segunda
+  /// copia em claro do prontuario.
+  detalhes Json?
+
+  ip        String?
+  userAgent String? @map("user_agent")
+
+  criadoEm DateTime @default(now()) @map("criado_em")
+
+  clinica Clinica  @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([clinicaId, criadoEm])
+  @@index([clinicaId, recurso, recursoId])
+  @@map("logs_auditoria")
+}
+
+/// Acesso de manutencao/suporte da ETP15: temporario, com motivo e expiracao
+/// automatica, em vez de uma conta permanente de suporte com poder de admin.
+model AcessoManutencao {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  /// Usuario descartavel criado para a concessao. Vive so enquanto ela vale.
+  usuarioId String @unique @map("usuario_id") @db.Uuid
+
+  motivo    String
+  expiraEm  DateTime  @map("expira_em")
+  encerradoEm DateTime? @map("encerrado_em")
+
+  /// Quem concedeu, guardado por e-mail pelo mesmo motivo da trilha acima.
+  concedidoPorId    String? @map("concedido_por_id") @db.Uuid
+  concedidoPorEmail String  @map("concedido_por_email")
+
+  criadoEm DateTime @default(now()) @map("criado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([clinicaId, expiraEm])
+  @@map("acessos_manutencao")
 }

@@ -9,6 +9,9 @@ import {
   proximaAbertura,
 } from './horario';
 import {
+  BOTOES_CONSENTIMENTO,
+  ID_CONSENTIMENTO_ACEITO,
+  ID_CONSENTIMENTO_RECUSADO,
   IDADE_MAXIMA,
   IDADE_MINIMA,
   ROTULO_LISTA,
@@ -20,6 +23,8 @@ import {
 export type AcaoTriagem =
   | 'IGNORADO'
   | 'FORA_DE_HORARIO'
+  | 'PEDIU_CONSENTIMENTO'
+  | 'CONSENTIMENTO_RECUSADO'
   | 'PERGUNTOU_NOME'
   | 'PERGUNTOU_IDADE'
   | 'PERGUNTOU_SERVICO'
@@ -77,7 +82,13 @@ export class TriagemService {
         etapaBot: true,
         tentativasBot: true,
         cliente: {
-          select: { id: true, nome: true, idade: true, tratamento: true },
+          select: {
+            id: true,
+            nome: true,
+            idade: true,
+            tratamento: true,
+            consentimentoEm: true,
+          },
         },
       },
     });
@@ -117,10 +128,23 @@ export class TriagemService {
           Textos.saudacao(clinica.nome),
         );
 
-        return this.perguntarProximo(clinicaId, conversaId, cliente);
+        return this.perguntarProximo(
+          clinicaId,
+          conversaId,
+          cliente,
+          clinica.nome,
+        );
+
+      case EtapaBot.AGUARDANDO_CONSENTIMENTO:
+        return this.receberConsentimento(
+          clinicaId,
+          conversa,
+          evento,
+          clinica.nome,
+        );
 
       case EtapaBot.AGUARDANDO_NOME:
-        return this.receberNome(clinicaId, conversa, evento);
+        return this.receberNome(clinicaId, conversa, evento, clinica.nome);
 
       case EtapaBot.AGUARDANDO_IDADE:
         return this.receberIdade(clinicaId, conversa, evento);
@@ -139,9 +163,38 @@ export class TriagemService {
   private async perguntarProximo(
     clinicaId: string,
     conversaId: string,
-    cliente: { nome: string | null; idade: number | null },
+    cliente: {
+      nome: string | null;
+      idade: number | null;
+      consentimentoEm?: Date | null;
+    },
+    nomeClinica: string,
   ): Promise<ResultadoTriagem> {
     const prisma = this.prisma.paraClinica(clinicaId);
+
+    // O consentimento vem antes de qualquer pergunta: coletar primeiro e pedir
+    // autorizacao depois inverteria a ordem que a LGPD exige (ETP15).
+    if (!cliente.consentimentoEm) {
+      await this.envio.enviarBotoes(
+        clinicaId,
+        conversaId,
+        Textos.consentimento(nomeClinica),
+        BOTOES_CONSENTIMENTO,
+      );
+
+      await prisma.conversa.update({
+        where: { id: conversaId },
+        data: {
+          etapaBot: EtapaBot.AGUARDANDO_CONSENTIMENTO,
+          tentativasBot: 0,
+        },
+      });
+
+      return {
+        acao: 'PEDIU_CONSENTIMENTO',
+        etapa: EtapaBot.AGUARDANDO_CONSENTIMENTO,
+      };
+    }
 
     if (!cliente.nome) {
       await this.envio.enviarTexto(clinicaId, conversaId, Textos.perguntaNome());
@@ -191,10 +244,93 @@ export class TriagemService {
     return { acao: 'PERGUNTOU_SERVICO', etapa: EtapaBot.AGUARDANDO_TRATAMENTO };
   }
 
+  /**
+   * Aceite ou recusa do consentimento (ETP15).
+   *
+   * Recusa encerra a conversa e marca o cadastro para anonimizacao antecipada:
+   * sem aceite nao ha base legal para guardar o que ja chegou pelo webhook.
+   *
+   * Tres respostas fora dos botoes escalam para humano **sem** registrar aceite
+   * — o atendente explica e registra no painel. Insistir mais viraria um bot que
+   * nao deixa a pessoa falar com ninguem, e presumir o aceite seria pior ainda.
+   */
+  private async receberConsentimento(
+    clinicaId: string,
+    conversa: ConversaEmTriagem,
+    evento: EventoMensagemRecebida,
+    nomeClinica: string,
+  ): Promise<ResultadoTriagem> {
+    const prisma = this.prisma.paraClinica(clinicaId);
+
+    if (evento.respostaId === ID_CONSENTIMENTO_ACEITO) {
+      await prisma.cliente.update({
+        where: { id: conversa.cliente.id },
+        data: { consentimentoEm: new Date(), consentimentoRecusadoEm: null },
+      });
+
+      return this.perguntarProximo(
+        clinicaId,
+        conversa.id,
+        { ...conversa.cliente, consentimentoEm: new Date() },
+        nomeClinica,
+      );
+    }
+
+    if (evento.respostaId === ID_CONSENTIMENTO_RECUSADO) {
+      await this.envio.enviarTexto(
+        clinicaId,
+        conversa.id,
+        Textos.consentimentoRecusado(nomeClinica),
+      );
+
+      await prisma.cliente.update({
+        where: { id: conversa.cliente.id },
+        data: { consentimentoRecusadoEm: new Date(), consentimentoEm: null },
+      });
+
+      await prisma.conversa.update({
+        where: { id: conversa.id },
+        data: {
+          status: StatusConversa.ENCERRADA,
+          etapaBot: EtapaBot.CONCLUIDA,
+          encerradaEm: new Date(),
+        },
+      });
+
+      this.logger.log(
+        `Conversa ${conversa.id} encerrada: consentimento recusado`,
+      );
+
+      return { acao: 'CONSENTIMENTO_RECUSADO', etapa: EtapaBot.CONCLUIDA };
+    }
+
+    if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
+      return this.escalar(clinicaId, conversa.id, conversa.cliente.nome, true);
+    }
+
+    await this.envio.enviarBotoes(
+      clinicaId,
+      conversa.id,
+      Textos.consentimentoInvalido(),
+      BOTOES_CONSENTIMENTO,
+    );
+
+    await prisma.conversa.update({
+      where: { id: conversa.id },
+      data: { tentativasBot: { increment: 1 } },
+    });
+
+    return {
+      acao: 'PEDIU_CONSENTIMENTO',
+      etapa: EtapaBot.AGUARDANDO_CONSENTIMENTO,
+    };
+  }
+
   private async receberNome(
     clinicaId: string,
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
+    nomeClinica: string,
   ): Promise<ResultadoTriagem> {
     const nome = normalizarNome(evento.texto);
 
@@ -214,10 +350,12 @@ export class TriagemService {
       data: { nome },
     });
 
-    return this.perguntarProximo(clinicaId, conversa.id, {
-      ...conversa.cliente,
-      nome,
-    });
+    return this.perguntarProximo(
+      clinicaId,
+      conversa.id,
+      { ...conversa.cliente, nome },
+      nomeClinica,
+    );
   }
 
   private async receberIdade(
@@ -396,6 +534,7 @@ interface ConversaEmTriagem {
     nome: string | null;
     idade: number | null;
     tratamento: string | null;
+    consentimentoEm: Date | null;
   };
 }
 

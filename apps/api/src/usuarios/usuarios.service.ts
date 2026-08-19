@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { paraUsuarioPublico } from '../auth/auth.service';
 import { UsuarioAutenticado, UsuarioPublico } from '../auth/auth.types';
+import { DoisFatoresService } from '../auth/dois-fatores.service';
 import { gerarHashSenha } from '../auth/senha';
 import { PrismaService } from '../prisma/prisma.service';
 import { AtualizarUsuarioDto, CriarUsuarioDto } from './usuarios.dto';
@@ -18,7 +19,15 @@ import { AtualizarUsuarioDto, CriarUsuarioDto } from './usuarios.dto';
  */
 @Injectable()
 export class UsuariosService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly doisFatores: DoisFatoresService,
+  ) {}
+
+  /** Atalho para nao repetir a flag de 2FA em cada mapeamento. */
+  private publico(usuario: Parameters<typeof paraUsuarioPublico>[0]) {
+    return paraUsuarioPublico(usuario, this.doisFatores.exigidoParaGestao);
+  }
 
   async listar(autor: UsuarioAutenticado): Promise<UsuarioPublico[]> {
     const usuarios = await this.prisma.usuario.findMany({
@@ -26,7 +35,7 @@ export class UsuariosService {
       orderBy: [{ ativo: 'desc' }, { nome: 'asc' }],
     });
 
-    return usuarios.map(paraUsuarioPublico);
+    return usuarios.map((usuario) => this.publico(usuario));
   }
 
   async criar(
@@ -44,7 +53,7 @@ export class UsuariosService {
         },
       });
 
-      return paraUsuarioPublico(usuario);
+      return this.publico(usuario);
     } catch (erro) {
       if (
         erro instanceof Prisma.PrismaClientKnownRequestError &&
@@ -88,7 +97,7 @@ export class UsuariosService {
       });
     }
 
-    return paraUsuarioPublico(usuario);
+    return this.publico(usuario);
   }
 
   private async buscarNaClinica(autor: UsuarioAutenticado, id: string) {

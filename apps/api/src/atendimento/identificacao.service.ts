@@ -180,7 +180,16 @@ export class IdentificacaoService {
     // ETP1: quem ja tem cadastro completo pula a triagem. Um lead que abandonou
     // a triagem antes de informar o tratamento volta para o bot — ir direto para
     // a fila entregaria ao atendente uma conversa sem dado nenhum.
-    const precisaTriagem = !recorrente || !cliente.nome || !cliente.tratamento;
+    //
+    // Desde a Fase 14 o consentimento (ETP15) entra no criterio: paciente
+    // cadastrado antes desta fase passa uma vez pelo bot so para aceitar, e
+    // quem recusou volta a ser perguntado se escrever de novo — a recusa vale
+    // para o atendimento daquele momento, nao e uma marca permanente.
+    const precisaTriagem =
+      !recorrente ||
+      !cliente.nome ||
+      !cliente.tratamento ||
+      !cliente.consentimentoEm;
 
     const aberta = await tx.conversa.findFirst({
       where: { clienteId: cliente.id, status: { not: StatusConversa.ENCERRADA } },

@@ -128,11 +128,17 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | ------ | ------------------------ | ----------------- | ------------------------------------------------ |
 | GET    | `/api/health/live`       | público           | Liveness                                         |
 | GET    | `/api/health`            | público           | Readiness: Postgres, Redis e fila (200 / 503)    |
-| POST   | `/api/auth/login`        | público           | Devolve access + refresh token e o usuário       |
-| POST   | `/api/auth/refresh`      | público           | Rotaciona o refresh token                        |
-| POST   | `/api/auth/logout`       | público           | Revoga o refresh token                           |
+| POST   | `/api/auth/login`        | público           | Access token no corpo, refresh em cookie httpOnly |
+| POST   | `/api/auth/login/2fa`    | público           | Conclui o login de quem tem 2FA ativo            |
+| POST   | `/api/auth/refresh`      | público           | Rotaciona o refresh token (lido do cookie)       |
+| POST   | `/api/auth/logout`       | público           | Revoga o refresh token e apaga o cookie          |
 | GET    | `/api/auth/me`           | autenticado       | Perfil do usuário logado                         |
 | POST   | `/api/auth/senha`        | autenticado       | Troca a própria senha (derruba as outras sessões)|
+| GET    | `/api/auth/2fa`          | autenticado       | Situação do segundo fator                        |
+| POST   | `/api/auth/2fa/iniciar`  | autenticado       | Gera o segredo e o QR code                       |
+| POST   | `/api/auth/2fa/ativar`   | autenticado       | Confirma o código e devolve os códigos de recuperação |
+| POST   | `/api/auth/2fa/desativar`| autenticado       | Desliga o 2FA (exige a senha)                    |
+| POST   | `/api/auth/2fa/codigos`  | autenticado       | Gera novos códigos de recuperação                |
 | GET    | `/api/usuarios`          | ADMIN, SUPERVISOR | Usuários da clínica                              |
 | POST   | `/api/usuarios`          | ADMIN             | Cria usuário                                     |
 | PATCH  | `/api/usuarios/:id`      | ADMIN             | Altera nome, papel ou situação                   |
@@ -161,6 +167,13 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | PATCH  | `/api/dentistas/:id`     | ADMIN, SUPERVISOR | Edita ou desativa dentista                       |
 | GET    | `/api/automacoes`        | atendimento       | Regras ativas e o que cada uma dispara           |
 | POST   | `/api/automacoes/executar` | ADMIN           | Roda a varredura das automações na hora          |
+| GET    | `/api/auditoria`         | ADMIN             | Trilha de auditoria, com filtros (ETP15)         |
+| GET    | `/api/lgpd`              | ADMIN             | Prazos de retenção e números da base             |
+| POST   | `/api/lgpd/executar`     | ADMIN             | Roda a varredura de retenção na hora             |
+| DELETE | `/api/lgpd/clientes/:id` | ADMIN             | Direito ao esquecimento (exige motivo)           |
+| GET    | `/api/lgpd/manutencao`   | ADMIN             | Acessos de suporte concedidos                    |
+| POST   | `/api/lgpd/manutencao`   | ADMIN             | Concede acesso temporário e auditado             |
+| DELETE | `/api/lgpd/manutencao/:id` | ADMIN           | Encerra o acesso antes do prazo                  |
 | GET    | `/api/webhooks/whatsapp` | público (Meta)    | Handshake: devolve `hub.challenge`               |
 | POST   | `/api/webhooks/whatsapp` | público (Meta)    | Recebe eventos; exige assinatura HMAC válida     |
 
@@ -195,6 +208,13 @@ caracteres — em produção, gere com `openssl rand -hex 32`.
 se recusa a subir sem elas, em vez de descobrir a ausência no primeiro webhook.
 Em desenvolvimento, `.env.example` traz valores locais que fazem o simulador
 funcionar de imediato.
+
+`CRIPTO_CHAVE` é a chave AES-256 dos campos sensíveis em repouso (ETP15).
+Também é obrigatória em produção, e a chave de desenvolvimento do
+`.env.example` é **recusada explicitamente** quando `NODE_ENV=production` — uma
+chave publicada no repositório não protege nada. Gere a sua com `openssl rand
+-base64 32` e guarde-a fora do banco: **trocá-la depois de haver dado gravado
+torna esse dado ilegível**, porque não há como decifrar com outra chave.
 
 ## Modelo de dados (ETP4)
 
@@ -482,6 +502,107 @@ roda a cada 2 minutos como job repetível do BullMQ.
 - O painel mostra as regras ativas na aba Diagnóstico, para a clínica saber o que
   é enviado em seu nome sem precisar ler o código.
 
+## LGPD e segurança (ETP15)
+
+O que a Fase 14 acrescentou, item a item do que a etapa pede.
+
+### Criptografia em repouso
+
+`clientes.nome`, `email`, `tratamento` e `observacoes`, `mensagens.texto`,
+`agendamentos.procedimento` e `observacao` e o segredo TOTP do 2FA são gravados
+cifrados com **AES-256-GCM**, no formato auto-descritivo `enc:v1:<iv>.<tag>.<dados>`.
+
+- A cifragem entra por uma **client extension do Prisma**, encadeada na mesma
+  função que aplica o escopo por clínica (`escoparPorClinica`). Escrita é
+  dirigida por modelo (`nome` de `usuarios`, `dentistas`, `tags` e `campanhas`
+  **não** é cifrado — é usado em ordenação e chave única); leitura é dirigida
+  pelo formato, então relacionamentos aninhados voltam decifrados de graça.
+- **O telefone fica em claro**, de propósito: é a chave única por onde o webhook
+  da Fase 4 acha o paciente e a base da estimativa de cidade por DDD da Fase 13.
+- **Consequência assumida**: buscar paciente por nome deixou de caber no SQL. A
+  busca do painel e do Kanban varre uma janela das conversas/cadastros mais
+  recentes e filtra em memória depois de decifrar (`src/cripto/busca.ts`). Um
+  índice cego por token normalizado fica anotado para a versão SaaS.
+
+### Trilha de auditoria
+
+Tabela `logs_auditoria`, alimentada por um interceptor global (sucesso) e um
+exception filter global (falha) — o filtro existe porque **guards rodam antes de
+interceptors**, então um 403 do `RolesGuard` nunca chegaria ao interceptor, e é
+esse acesso negado que mais interessa numa trilha.
+
+**A trilha nunca guarda o valor de um dado, só o nome dos campos tocados.** Uma
+auditoria que copia o texto da mensagem viraria uma segunda base de dado de
+saúde, normalmente com menos proteção que a primeira.
+
+Entram: toda escrita autenticada, toda falha autenticada (leitura inclusive) e
+**tudo** o que uma sessão de manutenção faz. Ficam de fora rota pública (o
+webhook não tem usuário) e o que estiver marcado com `@SemAuditoria()`.
+
+### Consentimento (ETP15 + ETP11)
+
+O bot pede o aceite **antes da primeira pergunta**, com botões `Aceito` /
+`Não aceito`. Recusa encerra a conversa e adianta a anonimização. Três respostas
+fora dos botões escalam para humano **sem** presumir o aceite — o atendente
+explica e registra na coluna direita do painel. O consentimento entrou no
+critério de "cadastro completo" da Fase 5: paciente cadastrado antes desta fase
+passa uma vez pelo bot só para aceitar.
+
+### Política de retenção
+
+Varredura de hora em hora (`LGPD_QUEUE`), com três prazos:
+
+| Situação | Prazo padrão | Por quê |
+| -------- | ------------ | ------- |
+| Lead que nunca compareceu | 24 meses sem interação | virou registro de marketing, não de atendimento |
+| Paciente já atendido | 60 meses | existe histórico clínico |
+| Consentimento recusado | 30 dias | sem aceite não há base legal |
+
+O que a política faz é **anonimizar**, não apagar a linha: apagar reescreveria as
+métricas da ETP12 para trás — "quantos leads chegaram em março" mudaria de valor
+a cada varredura. A cidade estimada pelo DDD é congelada antes de o telefone
+virar pseudônimo, para o "leads por cidade" não mudar depois da anonimização.
+
+`DELETE /api/lgpd/clientes/:id` faz o mesmo na hora, a pedido do titular, e
+**exige motivo escrito** — que vai para a trilha.
+
+### 2FA (TOTP)
+
+RFC 6238 implementado no próprio repositório (`src/auth/totp.ts`, ~60 linhas de
+HMAC e base32, validado contra os vetores de teste do RFC). SHA-1, 6 dígitos,
+passo de 30 s: os únicos parâmetros que todo app autenticador lê sem
+configuração manual. Dez códigos de recuperação de uso único, guardados como
+hash.
+
+Exigido de ADMIN e SUPERVISOR quando `EXIGIR_2FA_GESTAO=true` (padrão em
+produção): enquanto não ativarem, o token deles só abre `/api/auth/me` e as
+rotas do próprio 2FA, e o painel mostra a tela de ativação no lugar do resto.
+
+### Sessão em cookie httpOnly
+
+O refresh token saiu do `localStorage` (migração adiada lá na Fase 2) e passou a
+viajar em cookie `httpOnly; SameSite=Lax; Path=/api/auth`. Um XSS no painel
+deixa de conseguir lê-lo; o access token continua só em memória, com 15 min.
+
+### Acesso de manutenção
+
+`POST /api/lgpd/manutencao` cria uma **conta descartável** com motivo escrito e
+prazo (teto em `MANUTENCAO_MAX_HORAS`), devolvendo a senha uma única vez. Toda
+requisição dessa sessão entra na trilha, leitura inclusive. Vencido, o login é
+recusado na hora e a varredura desativa o usuário e revoga as sessões.
+
+A conta de manutenção **não exige 2FA** mesmo tendo papel ADMIN: ela já é
+limitada no tempo, auditada por inteiro e entregue uma única vez — obrigar o
+cadastro de um app autenticador numa conta de quatro horas só empurraria o
+suporte de volta para o velho "me passa a senha do admin".
+
+### Verificação
+
+`npm run verifica:lgpd -w @whatsapp-agent/api` monta o cenário completo contra a
+API e o Postgres de verdade: cookie httpOnly, trilha sem valores, 2FA barrando e
+liberando, retenção anonimizando quem passou do prazo e poupando quem não,
+acesso de manutenção nascendo e vencendo, e 403 de atendente entrando na trilha.
+
 ## Testes do painel
 
 O frontend usa **vitest + testing-library** (`apps/web`), com jsdom. `npm test`
@@ -490,11 +611,10 @@ test:api` só a API.
 
 ## Próximas fases
 
-Ordem completa no Notion ("Ordem de Implementação"). Em seguida:
+Ordem completa no Notion ("Ordem de Implementação"). Falta apenas:
 
-12. Notificações — som, push, indicador de não lidas (ETP13)
-13. Dashboard de métricas — leads por campanha, ROI (ETP12)
-14. Reforço de LGPD — audit logs, retenção, 2FA (ETP15)
+15. Preparação de deploy — staging, CI/CD, teste de restauração de backup
+    (ETP16). Continua bloqueada pela escolha de hospedagem.
 
 ## Decisões técnicas tomadas até aqui
 

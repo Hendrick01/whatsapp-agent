@@ -8,7 +8,26 @@ interface Props {
     nome?: string;
     cidade?: string;
     observacoes?: string;
+    consentimento?: boolean;
   }) => Promise<void>;
+}
+
+function textoDoConsentimento(
+  cliente: DetalheDaConversa['cliente'],
+): string {
+  if (cliente.anonimizadoEm) {
+    return `cadastro anonimizado em ${new Date(cliente.anonimizadoEm).toLocaleDateString('pt-BR')}`;
+  }
+
+  if (cliente.consentimentoEm) {
+    return `aceito em ${new Date(cliente.consentimentoEm).toLocaleDateString('pt-BR')}`;
+  }
+
+  if (cliente.consentimentoRecusadoEm) {
+    return `recusado em ${new Date(cliente.consentimentoRecusadoEm).toLocaleDateString('pt-BR')}`;
+  }
+
+  return 'pendente';
 }
 
 const rotulosDoFunil: Record<string, string> = {
@@ -122,7 +141,22 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
 
         <dt>Cliente desde</dt>
         <dd>{new Date(cliente.criadoEm).toLocaleDateString('pt-BR')}</dd>
+
+        {/* Consentimento LGPD (ETP15): o bot pede no inicio da triagem, mas a
+            conversa pode ter escalado antes do aceite — dai o registro manual. */}
+        <dt>Consentimento</dt>
+        <dd>{textoDoConsentimento(cliente)}</dd>
       </dl>
+
+      {!cliente.consentimentoEm && !cliente.anonimizadoEm && (
+        <button
+          className="secundario"
+          disabled={salvando}
+          onClick={() => void aoSalvar({ consentimento: true })}
+        >
+          Registrar consentimento do paciente
+        </button>
+      )}
 
       <label htmlFor="cliente-observacoes">Observações</label>
       <textarea

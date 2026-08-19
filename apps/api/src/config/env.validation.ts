@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
 /**
+ * Chave AES usada quando ninguem configurou `CRIPTO_CHAVE`. Existe para o
+ * ambiente local subir sem cerimonia e e recusada explicitamente em producao —
+ * uma chave publica no repositorio nao protege nada.
+ */
+export const CRIPTO_CHAVE_DE_DESENVOLVIMENTO =
+  'ZGVzZW52b2x2aW1lbnRvLWNoYXZlLWxvY2FsLTMyYnk=';
+
+/**
  * Contrato das variaveis de ambiente e unica fonte de defaults da aplicacao.
  * Se algo obrigatorio faltar, a API falha no boot com uma mensagem clara em
  * vez de quebrar em runtime na primeira requisicao.
@@ -43,7 +51,37 @@ export const envSchema = z.object({
   // pausar os disparos (e o custo por mensagem da Meta) sem precisar de deploy —
   // e nao para configurar regras, que seguem fixas no codigo.
   AUTOMACOES_ATIVAS: z.enum(['true', 'false']).default('true'),
+
+  // --- ETP15 / LGPD -------------------------------------------------------
+  // Chave AES-256 dos campos sensiveis em repouso. 32 bytes em base64 ou hex
+  // (`openssl rand -base64 32`). Tem default so para o desenvolvimento local
+  // subir sem cerimonia; em producao e obrigatoria, e trocar a chave depois de
+  // haver dado gravado torna esse dado ilegivel.
+  CRIPTO_CHAVE: z.string().default(CRIPTO_CHAVE_DE_DESENVOLVIMENTO),
+
+  // 2FA (ETP15). Exigido de ADMIN e SUPERVISOR: enquanto nao ativarem, o token
+  // deles so abre as rotas de configuracao do proprio 2FA. Desligado por
+  // padrao em desenvolvimento (o seed nao teria como cadastrar um app
+  // autenticador) e ligado por padrao em producao.
+  EXIGIR_2FA_GESTAO: z.enum(['true', 'false']).optional(),
+
+  // Politica de retencao (ETP15), em meses. Lead que nunca compareceu e nao
+  // fala ha `RETENCAO_LEAD_MESES` e anonimizado; quem ja foi atendido tem
+  // prazo maior por ser historico de atendimento.
+  RETENCAO_LEAD_MESES: z.coerce.number().int().positive().default(24),
+  RETENCAO_PACIENTE_MESES: z.coerce.number().int().positive().default(60),
+  // Quem recusou o consentimento na triagem sai antes: nao ha base legal para
+  // manter o cadastro, so o prazo minimo para nao reabrir a conversa no dia
+  // seguinte pedindo tudo de novo.
+  RETENCAO_RECUSA_DIAS: z.coerce.number().int().positive().default(30),
+
+  // Teto do acesso de manutencao/suporte (ETP15): nenhuma concessao pode durar
+  // mais que isso, mesmo que quem criou peca mais.
+  MANUTENCAO_MAX_HORAS: z.coerce.number().int().positive().default(8),
 });
+
+/** Variaveis sem as quais o endurecimento da ETP15 seria so aparencia. */
+const LGPD_OBRIGATORIAS_EM_PRODUCAO = ['CRIPTO_CHAVE'] as const;
 
 /** Variaveis da Meta sem as quais a integracao nao funciona em producao. */
 const META_OBRIGATORIAS_EM_PRODUCAO = [
@@ -78,9 +116,18 @@ export function validateEnv(
   // sem segredo configurado seria porta aberta, e um token ausente so apareceria
   // na primeira tentativa de envio.
   if (parsed.data.NODE_ENV === 'production') {
-    const faltando = META_OBRIGATORIAS_EM_PRODUCAO.filter(
-      (chave) => !parsed.data[chave],
-    );
+    const faltando = [
+      ...META_OBRIGATORIAS_EM_PRODUCAO,
+      ...LGPD_OBRIGATORIAS_EM_PRODUCAO,
+    ].filter((chave) => !parsed.data[chave]);
+
+    if (parsed.data.CRIPTO_CHAVE === CRIPTO_CHAVE_DE_DESENVOLVIMENTO) {
+      throw new Error(
+        'Variaveis de ambiente invalidas:\n' +
+          '  - CRIPTO_CHAVE: a chave de desenvolvimento nao pode ser usada em producao. ' +
+          'Gere uma com: openssl rand -base64 32',
+      );
+    }
 
     if (faltando.length > 0) {
       throw new Error(

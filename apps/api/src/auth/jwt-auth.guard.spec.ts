@@ -1,7 +1,12 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado } from './auth.types';
+import { PERMITE_2FA_PENDENTE_KEY, PUBLIC_KEY } from './decorators';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { TokenService } from './token.service';
 
@@ -86,5 +91,48 @@ describe('JwtAuthGuard', () => {
     await expect(guard.canActivate(context)).rejects.toThrow(
       UnauthorizedException,
     );
+  });
+
+  describe('2FA obrigatorio pendente (ETP15)', () => {
+    /** Responde por chave, para separar @Public de @Permite2faPendente. */
+    const marcarMetadados = (valores: Record<string, unknown>) =>
+      jest
+        .spyOn(reflector, 'getAllAndOverride')
+        .mockImplementation((chave: string) => valores[chave]);
+
+    it('recusa rota comum enquanto o gestor nao ativa o segundo fator', async () => {
+      marcarMetadados({ [PUBLIC_KEY]: false });
+      (tokens.verificarAccessToken as jest.Mock).mockResolvedValue({
+        ...usuario,
+        precisa2fa: true,
+      });
+      const { context } = contextoCom('Bearer token');
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('libera a rota marcada com @Permite2faPendente, senao nao haveria saida', async () => {
+      marcarMetadados({
+        [PUBLIC_KEY]: false,
+        [PERMITE_2FA_PENDENTE_KEY]: true,
+      });
+      (tokens.verificarAccessToken as jest.Mock).mockResolvedValue({
+        ...usuario,
+        precisa2fa: true,
+      });
+      const { context } = contextoCom('Bearer token');
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('quem ja ativou passa normalmente', async () => {
+      marcarMetadados({ [PUBLIC_KEY]: false });
+      (tokens.verificarAccessToken as jest.Mock).mockResolvedValue(usuario);
+      const { context } = contextoCom('Bearer token');
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
   });
 });

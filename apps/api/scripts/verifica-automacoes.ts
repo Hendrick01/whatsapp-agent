@@ -14,6 +14,7 @@ import {
   StatusAprovacaoMeta,
   StatusConversa,
 } from '@prisma/client';
+import { abrir } from './cripto';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const EXECUCAO = Date.now().toString(36);
@@ -194,7 +195,8 @@ async function main(): Promise<void> {
   );
   conferir(
     mensagens.some(
-      (m) => m.remetente === 'SISTEMA' && m.texto?.includes('esperando ha'),
+      // Texto cifrado em repouso (ETP15): o cliente cru devolve o cifrado.
+      (m) => m.remetente === 'SISTEMA' && abrir(m.texto)?.includes('esperando ha'),
     ),
     'aviso de fila ficou como nota interna, sem ir para o paciente',
   );

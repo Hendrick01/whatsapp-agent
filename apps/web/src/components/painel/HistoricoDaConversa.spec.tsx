@@ -24,6 +24,9 @@ const detalhe: DetalheDaConversa = {
     statusFunil: 'EM_ATENDIMENTO',
     observacoes: null,
     criadoEm: new Date().toISOString(),
+    consentimentoEm: new Date().toISOString(),
+    consentimentoRecusadoEm: null,
+    anonimizadoEm: null,
   },
   dentista: null,
 };

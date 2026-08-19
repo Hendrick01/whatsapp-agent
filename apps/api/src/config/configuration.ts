@@ -21,6 +21,15 @@ export interface MetaConfig {
   wabaId: string;
 }
 
+/** Endurecimento da ETP15 (LGPD): retencao, 2FA e acesso de manutencao. */
+export interface LgpdConfig {
+  exigir2faGestao: boolean;
+  retencaoLeadMeses: number;
+  retencaoPacienteMeses: number;
+  retencaoRecusaDias: number;
+  manutencaoMaxHoras: number;
+}
+
 export interface AppConfig {
   env: string;
   port: number;
@@ -29,6 +38,8 @@ export interface AppConfig {
   redis: RedisConfig;
   jwt: JwtConfig;
   meta: MetaConfig;
+  criptoChave: string;
+  lgpd: LgpdConfig;
 }
 
 /**
@@ -60,6 +71,19 @@ export const configuration = (): AppConfig => {
       accessToken: env.META_ACCESS_TOKEN,
       phoneNumberId: env.META_PHONE_NUMBER_ID,
       wabaId: env.META_WABA_ID,
+    },
+    criptoChave: env.CRIPTO_CHAVE,
+    lgpd: {
+      // Sem valor explicito, producao exige e desenvolvimento nao: e o unico
+      // default que nao trava o ambiente local nem afrouxa o de verdade.
+      exigir2faGestao:
+        env.EXIGIR_2FA_GESTAO === undefined
+          ? env.NODE_ENV === 'production'
+          : env.EXIGIR_2FA_GESTAO === 'true',
+      retencaoLeadMeses: env.RETENCAO_LEAD_MESES,
+      retencaoPacienteMeses: env.RETENCAO_PACIENTE_MESES,
+      retencaoRecusaDias: env.RETENCAO_RECUSA_DIAS,
+      manutencaoMaxHoras: env.MANUTENCAO_MAX_HORAS,
     },
   };
 };

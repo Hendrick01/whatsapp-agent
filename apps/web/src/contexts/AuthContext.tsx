@@ -8,13 +8,23 @@ import {
   type ReactNode,
 } from 'react';
 import * as api from '../lib/api';
-import type { UsuarioPublico } from '../types';
+import type { DesafioDeSegundoFator, UsuarioPublico } from '../types';
 
 interface AuthContextValue {
   usuario: UsuarioPublico | null;
   carregando: boolean;
-  entrar: (email: string, senha: string) => Promise<void>;
+  /**
+   * Devolve o desafio quando o gestor tem 2FA ativo (ETP15) e `null` quando a
+   * sessao ja abriu — quem decide o que mostrar e a tela de login.
+   */
+  entrar: (
+    email: string,
+    senha: string,
+  ) => Promise<DesafioDeSegundoFator | null>;
+  concluirSegundoFator: (desafio: string, codigo: string) => Promise<void>;
   sair: () => Promise<void>;
+  /** Releitura do perfil, usada depois de ativar o 2FA. */
+  recarregarPerfil: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -23,16 +33,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<UsuarioPublico | null>(null);
   const [carregando, setCarregando] = useState(true);
 
-  // Restaura a sessao a partir do refresh token salvo ao abrir o painel.
+  // Restaura a sessao ao abrir o painel. Desde a Fase 14 o refresh token esta
+  // em cookie httpOnly (ETP15), invisivel para o JavaScript: nao ha como
+  // consultar antes se existe sessao, entao o painel tenta renovar e trata a
+  // recusa como "nao havia sessao".
   useEffect(() => {
     let ativo = true;
 
     const restaurar = async () => {
-      if (!api.temSessaoSalva()) {
-        if (ativo) setCarregando(false);
-        return;
-      }
-
       const renovou = await api.renovarSessao();
 
       try {
@@ -59,8 +67,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const entrar = useCallback(async (email: string, senha: string) => {
-    const sessao = await api.login(email, senha);
-    setUsuario(sessao.usuario);
+    const resultado = await api.login(email, senha);
+
+    if (resultado.tipo === 'desafio') {
+      return resultado.desafio;
+    }
+
+    setUsuario(resultado.sessao.usuario);
+    return null;
+  }, []);
+
+  const concluirSegundoFator = useCallback(
+    async (desafio: string, codigo: string) => {
+      const sessao = await api.concluirSegundoFator(desafio, codigo);
+      setUsuario(sessao.usuario);
+    },
+    [],
+  );
+
+  const recarregarPerfil = useCallback(async () => {
+    setUsuario(await api.apiFetch<UsuarioPublico>('/api/auth/me'));
   }, []);
 
   const sair = useCallback(async () => {
@@ -69,8 +95,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const valor = useMemo(
-    () => ({ usuario, carregando, entrar, sair }),
-    [usuario, carregando, entrar, sair],
+    () => ({
+      usuario,
+      carregando,
+      entrar,
+      concluirSegundoFator,
+      sair,
+      recarregarPerfil,
+    }),
+    [usuario, carregando, entrar, concluirSegundoFator, sair, recarregarPerfil],
   );
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;

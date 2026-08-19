@@ -14,6 +14,7 @@ import {
 } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { EnvioService } from '../whatsapp/envio.service';
@@ -70,6 +71,11 @@ export interface DetalheDaConversa {
     statusFunil: StatusFunil;
     observacoes: string | null;
     criadoEm: Date;
+    /** Consentimento LGPD (ETP15), pedido pelo bot no inicio da triagem. */
+    consentimentoEm: Date | null;
+    consentimentoRecusadoEm: Date | null;
+    /** Cadastro ja anonimizado pela politica de retencao ou a pedido. */
+    anonimizadoEm: Date | null;
   };
   /** Dentista do agendamento mais recente, quando ja existe um (ETP6). */
   dentista: { id: string; nome: string; especialidade: string | null } | null;
@@ -109,19 +115,12 @@ export class ConversasService {
           ? {}
           : { status: { not: StatusConversa.ENCERRADA } }),
         ...(filtros.apenasMinhas ? { atendenteId: autor.id } : {}),
-        ...(busca
-          ? {
-              cliente: {
-                OR: [
-                  { nome: { contains: busca, mode: 'insensitive' } },
-                  { telefone: { contains: busca } },
-                ],
-              },
-            }
-          : {}),
       },
       orderBy: { ultimaMensagemEm: 'desc' },
-      take: 100,
+      // Com `nome` cifrado (ETP15) o filtro por nome nao cabe mais no SQL: a
+      // busca varre uma janela das conversas mais recentes e filtra depois de
+      // decifrar. Ver `cripto/busca.ts`.
+      take: busca ? JANELA_DE_BUSCA : 100,
       include: {
         cliente: true,
         mensagens: {
@@ -132,7 +131,15 @@ export class ConversasService {
       },
     });
 
-    return conversas.map((conversa) => ({
+    const encontradas = busca
+      ? conversas
+          .filter((conversa) =>
+            combinaComBusca(busca, conversa.cliente.nome, conversa.cliente.telefone),
+          )
+          .slice(0, 100)
+      : conversas;
+
+    return encontradas.map((conversa) => ({
       conversaId: conversa.id,
       clienteId: conversa.clienteId,
       nome: conversa.cliente.nome,
@@ -193,6 +200,9 @@ export class ConversasService {
         cidade: conversa.cliente.cidade,
         observacoes: conversa.cliente.observacoes,
         criadoEm: conversa.cliente.criadoEm,
+        consentimentoEm: conversa.cliente.consentimentoEm,
+        consentimentoRecusadoEm: conversa.cliente.consentimentoRecusadoEm,
+        anonimizadoEm: conversa.cliente.anonimizadoEm,
       },
       dentista: agendamento?.dentista
         ? {
@@ -305,7 +315,12 @@ export class ConversasService {
   async atualizarCliente(
     autor: UsuarioAutenticado,
     conversaId: string,
-    dados: { nome?: string; cidade?: string; observacoes?: string },
+    dados: {
+      nome?: string;
+      cidade?: string;
+      observacoes?: string;
+      consentimento?: boolean;
+    },
   ): Promise<DetalheDaConversa> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
     const conversa = await this.buscar(prisma, conversaId);
@@ -329,6 +344,11 @@ export class ConversasService {
           : {}),
         ...(dados.observacoes !== undefined
           ? { observacoes: dados.observacoes.trim() || null }
+          : {}),
+        // Registro manual do consentimento (ETP15). Nunca desmarca: retirar
+        // consentimento e pedido de exclusao, e passa pelo modulo de LGPD.
+        ...(dados.consentimento === true
+          ? { consentimentoEm: new Date(), consentimentoRecusadoEm: null }
           : {}),
       },
     });

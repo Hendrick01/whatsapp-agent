@@ -3,6 +3,8 @@ import { UnauthorizedException } from '@nestjs/common';
 import { PapelUsuario } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
+import { Sessao } from './auth.types';
+import { DoisFatoresService } from './dois-fatores.service';
 import { gerarHashSenha } from './senha';
 import { TokenService } from './token.service';
 
@@ -20,6 +22,8 @@ function usuarioFake(
     senhaHash,
     papel: PapelUsuario.ADMIN,
     ativo: true,
+    totpSegredo: null,
+    totpAtivadoEm: null,
     ultimoLoginEm: null,
     criadoEm: new Date(),
     atualizadoEm: new Date(),
@@ -43,9 +47,26 @@ describe('AuthService', () => {
       update: jest.fn(),
       updateMany: jest.fn(),
     },
+    acessoManutencao: {
+      findUnique: jest.fn(),
+      count: jest.fn(),
+    },
   };
 
-  const tokens = { emitirAccessToken: jest.fn() };
+  // O 2FA tem testes proprios; aqui interessa so que o login sem segundo fator
+  // ativo siga entregando sessao direto.
+  const doisFatores = {
+    ativo: () => false,
+    precisaAtivar: () => false,
+    exigidoParaGestao: false,
+    conferir: jest.fn(),
+  };
+
+  const tokens = {
+    emitirAccessToken: jest.fn(),
+    emitirDesafioDeSegundoFator: jest.fn(),
+    verificarDesafioDeSegundoFator: jest.fn(),
+  };
 
   const config = {
     getOrThrow: () => ({
@@ -59,6 +80,7 @@ describe('AuthService', () => {
     new AuthService(
       prisma as unknown as PrismaService,
       tokens as unknown as TokenService,
+      doisFatores as unknown as DoisFatoresService,
       config as unknown as ConfigService,
     );
 
@@ -71,13 +93,19 @@ describe('AuthService', () => {
     tokens.emitirAccessToken.mockResolvedValue('access-token');
     prisma.refreshToken.create.mockResolvedValue({});
     prisma.usuario.update.mockResolvedValue({});
+    prisma.acessoManutencao.findUnique.mockResolvedValue(null);
+    prisma.acessoManutencao.count.mockResolvedValue(0);
+    tokens.emitirDesafioDeSegundoFator.mockResolvedValue('desafio-token');
   });
 
   describe('login', () => {
     it('devolve sessao e registra o ultimo acesso', async () => {
       prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
 
-      const sessao = await criarServico().login('admin@clinica.local', SENHA);
+      const sessao = (await criarServico().login(
+        'admin@clinica.local',
+        SENHA,
+      )) as Sessao;
 
       expect(sessao.accessToken).toBe('access-token');
       expect(sessao.refreshToken).toHaveLength(96); // 48 bytes em hex
@@ -232,6 +260,99 @@ describe('AuthService', () => {
         criarServico().alterarSenha('u1', 'errada', 'nova-senha-123'),
       ).rejects.toThrow('Senha atual incorreta');
       expect(prisma.usuario.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('segundo fator (ETP15)', () => {
+    /** Servico com o 2FA respondendo "ativo" para este usuario. */
+    function comDoisFatoresAtivo(confere = true) {
+      return new AuthService(
+        prisma as unknown as PrismaService,
+        tokens as unknown as TokenService,
+        {
+          ativo: () => true,
+          precisaAtivar: () => false,
+          exigidoParaGestao: true,
+          conferir: jest.fn().mockResolvedValue(confere),
+        } as unknown as DoisFatoresService,
+        config as unknown as ConfigService,
+      );
+    }
+
+    it('login com 2FA ativo devolve desafio, nao sessao', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+
+      const resultado = await comDoisFatoresAtivo().login(
+        'admin@clinica.local',
+        SENHA,
+      );
+
+      expect(resultado).toEqual({
+        desafio: 'desafio-token',
+        expiraEmSegundos: expect.any(Number),
+      });
+      // Nenhuma sessao e gravada antes do segundo fator.
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('senha errada nem chega a emitir desafio', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+
+      await expect(
+        comDoisFatoresAtivo().login('admin@clinica.local', 'errada'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(tokens.emitirDesafioDeSegundoFator).not.toHaveBeenCalled();
+    });
+
+    it('codigo correto abre a sessao', async () => {
+      tokens.verificarDesafioDeSegundoFator.mockResolvedValue('u1');
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+
+      const sessao = await comDoisFatoresAtivo().concluirSegundoFator(
+        'desafio-token',
+        '123456',
+      );
+
+      expect(sessao.accessToken).toBe('access-token');
+      expect(prisma.usuario.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { ultimoLoginEm: expect.any(Date) } }),
+      );
+    });
+
+    it('codigo errado nao abre sessao', async () => {
+      tokens.verificarDesafioDeSegundoFator.mockResolvedValue('u1');
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+
+      await expect(
+        comDoisFatoresAtivo(false).concluirSegundoFator('desafio-token', '000000'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('acesso de manutencao (ETP15)', () => {
+    it('concessao vencida nao loga, mesmo com a senha certa', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+      prisma.acessoManutencao.findUnique.mockResolvedValue({
+        encerradoEm: null,
+        expiraEm: new Date(Date.now() - 1000),
+      });
+
+      await expect(
+        criarServico().login('admin@clinica.local', SENHA),
+      ).rejects.toThrow(/manutencao expirado/);
+    });
+
+    it('concessao encerrada a mao tambem nao loga', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+      prisma.acessoManutencao.findUnique.mockResolvedValue({
+        encerradoEm: new Date(),
+        expiraEm: new Date(Date.now() + 3_600_000),
+      });
+
+      await expect(
+        criarServico().login('admin@clinica.local', SENHA),
+      ).rejects.toThrow(UnauthorizedException);
     });
   });
 });

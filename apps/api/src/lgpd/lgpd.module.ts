@@ -1,0 +1,16 @@
+import { BullModule } from '@nestjs/bullmq';
+import { Module } from '@nestjs/common';
+import { LGPD_QUEUE } from '../queue/queue.constants';
+import { LgpdController } from './lgpd.controller';
+import { LgpdProcessor } from './lgpd.processor';
+import { LgpdService } from './lgpd.service';
+import { ManutencaoService } from './manutencao.service';
+
+/** Retencao, direito ao esquecimento e acesso de manutencao (ETP15). */
+@Module({
+  imports: [BullModule.registerQueue({ name: LGPD_QUEUE })],
+  controllers: [LgpdController],
+  providers: [LgpdService, ManutencaoService, LgpdProcessor],
+  exports: [LgpdService, ManutencaoService],
+})
+export class LgpdModule {}

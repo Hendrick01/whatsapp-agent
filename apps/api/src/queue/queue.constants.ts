@@ -55,3 +55,14 @@ export const AUTOMACOES_QUEUE = 'automacoes';
 export const AutomacaoJob = {
   VARREDURA: 'varredura',
 } as const;
+
+/**
+ * Fila da varredura de retencao da LGPD (ETP15). Separada das automacoes porque
+ * a cadencia e outra: automacao mede minutos, retencao mede meses — varrer a
+ * base inteira de dois em dois minutos so gastaria banco.
+ */
+export const LGPD_QUEUE = 'lgpd';
+
+export const LgpdJob = {
+  RETENCAO: 'retencao',
+} as const;

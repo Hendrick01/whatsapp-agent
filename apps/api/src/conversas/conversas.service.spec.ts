@@ -117,13 +117,26 @@ describe('ConversasService', () => {
       expect(conversa.findMany.mock.calls[0][0].where.atendenteId).toBe(ana.id);
     });
 
-    it('busca por nome ou telefone do paciente', async () => {
-      await service.listar(ana, { busca: ' Maria ' });
-
-      expect(conversa.findMany.mock.calls[0][0].where.cliente.OR).toEqual([
-        { nome: { contains: 'Maria', mode: 'insensitive' } },
-        { telefone: { contains: 'Maria' } },
+    // Ver `cripto/busca.ts`: com o nome cifrado (ETP15), o filtro por nome saiu
+    // do SQL e virou filtro em memoria sobre uma janela das conversas recentes.
+    it('busca por nome filtra depois de decifrar, nao no banco', async () => {
+      conversa.findMany.mockResolvedValue([
+        conversaBase(),
+        conversaBase({
+          id: 'conversa-2',
+          cliente: {
+            id: 'cliente-2',
+            nome: 'Joana',
+            telefone: '5511970000202',
+            origem: 'Orgânico',
+          },
+        }),
       ]);
+
+      const lista = await service.listar(ana, { busca: ' Maria ' });
+
+      expect(conversa.findMany.mock.calls[0][0].where.cliente).toBeUndefined();
+      expect(lista.map((item) => item.nome)).toEqual(['Maria']);
     });
 
     it('resume a ultima mensagem para a previa da lista', async () => {

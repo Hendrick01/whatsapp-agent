@@ -73,26 +73,51 @@ async function autenticar() {
   }
 
   const sessao = await resposta.json();
+  // Desde a Fase 14 o refresh token vem em cookie httpOnly (ETP15), nao no
+  // corpo. O smoke guarda o cookie porque e ele que a rota de refresh le.
+  sessao.cookie = cookieDeRefresh(resposta);
   ok(`login ok como ${sessao.usuario.email} (${sessao.usuario.papel})`);
   return sessao;
 }
 
+/** Le so o par `refresh_token=...` do Set-Cookie, que e o que precisamos reenviar. */
+function cookieDeRefresh(resposta) {
+  const bruto = resposta.headers.get('set-cookie') ?? '';
+  const par = bruto.split(';')[0];
+
+  return par.startsWith('refresh_token=') ? par : null;
+}
+
 async function checarRotacaoDeSessao(sessao) {
-  const renovar = (refreshToken) =>
+  const renovar = (cookie) =>
     fetch(`${BASE_URL}/api/auth/refresh`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
     });
 
-  const renovada = await renovar(sessao.refreshToken);
+  if (!sessao.cookie) {
+    falha('login nao devolveu o cookie httpOnly do refresh token');
+    return sessao;
+  }
+  ok('refresh token entregue em cookie httpOnly (ETP15)');
+
+  if (sessao.refreshToken !== undefined) {
+    falha('o refresh token ainda esta vazando no corpo da resposta');
+  } else {
+    ok('o refresh token nao aparece no corpo da resposta');
+  }
+
+  const renovada = await renovar(sessao.cookie);
   if (renovada.status !== 200) {
     falha(`refresh devolveu ${renovada.status}`);
     return sessao;
   }
   ok('refresh token rotacionado');
 
-  const reuso = await renovar(sessao.refreshToken);
+  const reuso = await renovar(sessao.cookie);
   if (reuso.status === 401) {
     ok('reuso do refresh antigo bloqueado (401)');
   } else {

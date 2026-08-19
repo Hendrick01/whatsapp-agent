@@ -1,5 +1,14 @@
 import type {
+  AcessoDeManutencao,
   AgendamentoDoPainel,
+  CadastroDeSegundoFator,
+  CampanhaPublica,
+  ConcessaoDeManutencao,
+  DesafioDeSegundoFator,
+  LogDeAuditoria,
+  ResultadoDeLogin,
+  SituacaoDoSegundoFator,
+  SituacaoLgpd,
   CartaoDoFunil,
   ColunaDoFunil,
   DetalheDaConversa,
@@ -15,11 +24,13 @@ import type {
   StatusFunil,
 } from '../types';
 
-const CHAVE_REFRESH = 'whatsapp-agent:refresh-token';
-
 /**
- * O access token vive so em memoria; apenas o refresh token e persistido.
- * Trocar por cookies httpOnly e parte do endurecimento de LGPD (Fase 14).
+ * O access token vive so em memoria. O refresh token nao existe mais aqui:
+ * desde a Fase 14 ele viaja em cookie httpOnly (ETP15), fora do alcance de
+ * qualquer script da pagina — inclusive de um XSS.
+ *
+ * Consequencia pratica: o painel nao tem como saber se ha sessao gravada, entao
+ * ele simplesmente tenta renovar ao abrir; 401 significa "nao havia sessao".
  */
 let accessToken: string | null = null;
 let renovacaoEmAndamento: Promise<boolean> | null = null;
@@ -36,18 +47,7 @@ export class ApiError extends Error {
 
 export function definirSessao(sessao: Sessao | null): void {
   accessToken = sessao?.accessToken ?? null;
-
-  if (sessao) {
-    localStorage.setItem(CHAVE_REFRESH, sessao.refreshToken);
-  } else {
-    localStorage.removeItem(CHAVE_REFRESH);
-  }
 }
-
-export const lerRefreshToken = (): string | null =>
-  localStorage.getItem(CHAVE_REFRESH);
-
-export const temSessaoSalva = (): boolean => lerRefreshToken() !== null;
 
 /** Registra o callback chamado quando a sessao nao pode mais ser renovada. */
 export function aoEncerrarSessao(callback: () => void): void {
@@ -62,6 +62,8 @@ async function requisitar<T>(
 ): Promise<{ resposta: Response; corpo: T | null }> {
   const resposta = await fetch(caminho, {
     ...init,
+    // O cookie httpOnly do refresh so viaja com `credentials`.
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
@@ -77,14 +79,11 @@ async function requisitar<T>(
 /** Renova a sessao a partir do refresh token salvo. Chamadas simultaneas compartilham a mesma tentativa. */
 export function renovarSessao(): Promise<boolean> {
   renovacaoEmAndamento ??= (async () => {
-    const refreshToken = lerRefreshToken();
-    if (!refreshToken) return false;
-
     try {
       const resposta = await fetch('/api/auth/refresh', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
       });
 
       if (!resposta.ok) {
@@ -132,10 +131,34 @@ export async function apiFetch<T>(
   return corpo as T;
 }
 
-export async function login(email: string, senha: string): Promise<Sessao> {
-  const sessao = await apiFetch<Sessao>('/api/auth/login', {
+/**
+ * Primeira etapa do login. Gestor com 2FA ativo (ETP15) nao recebe sessao aqui:
+ * recebe o desafio, e quem conclui e `concluirSegundoFator`.
+ */
+export async function login(
+  email: string,
+  senha: string,
+): Promise<ResultadoDeLogin> {
+  const resposta = await apiFetch<Sessao | DesafioDeSegundoFator>(
+    '/api/auth/login',
+    { method: 'POST', body: JSON.stringify({ email, senha }) },
+  );
+
+  if ('desafio' in resposta) {
+    return { tipo: 'desafio', desafio: resposta };
+  }
+
+  definirSessao(resposta);
+  return { tipo: 'sessao', sessao: resposta };
+}
+
+export async function concluirSegundoFator(
+  desafio: string,
+  codigo: string,
+): Promise<Sessao> {
+  const sessao = await apiFetch<Sessao>('/api/auth/login/2fa', {
     method: 'POST',
-    body: JSON.stringify({ email, senha }),
+    body: JSON.stringify({ desafio, codigo }),
   });
 
   definirSessao(sessao);
@@ -143,18 +166,94 @@ export async function login(email: string, senha: string): Promise<Sessao> {
 }
 
 export async function logout(): Promise<void> {
-  const refreshToken = lerRefreshToken();
   definirSessao(null);
 
-  if (refreshToken) {
-    // Melhor esforco: mesmo que a revogacao falhe, a sessao local ja acabou.
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    }).catch(() => undefined);
-  }
+  // Melhor esforco: mesmo que a revogacao falhe, a sessao local ja acabou.
+  // O cookie e apagado pelo proprio servidor na resposta.
+  await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+  }).catch(() => undefined);
 }
+
+// ---------------------------------------------------------------------------
+// Verificacao em duas etapas, auditoria e LGPD (ETP15)
+// ---------------------------------------------------------------------------
+
+export const situacaoDoSegundoFator = (): Promise<SituacaoDoSegundoFator> =>
+  apiFetch<SituacaoDoSegundoFator>('/api/auth/2fa');
+
+export const iniciarSegundoFator = (): Promise<CadastroDeSegundoFator> =>
+  apiFetch<CadastroDeSegundoFator>('/api/auth/2fa/iniciar', { method: 'POST' });
+
+export const ativarSegundoFator = (
+  codigo: string,
+): Promise<{ codigosDeRecuperacao: string[] }> =>
+  apiFetch('/api/auth/2fa/ativar', {
+    method: 'POST',
+    body: JSON.stringify({ codigo }),
+  });
+
+export const desativarSegundoFator = (senha: string): Promise<void> =>
+  apiFetch('/api/auth/2fa/desativar', {
+    method: 'POST',
+    body: JSON.stringify({ senha }),
+  });
+
+export const renovarCodigosDeRecuperacao = (): Promise<{
+  codigosDeRecuperacao: string[];
+}> => apiFetch('/api/auth/2fa/codigos', { method: 'POST' });
+
+export const listarAuditoria = (parametros: {
+  recurso?: string;
+  apenasManutencao?: boolean;
+  limite?: number;
+} = {}): Promise<LogDeAuditoria[]> => {
+  const query = new URLSearchParams();
+
+  if (parametros.recurso) query.set('recurso', parametros.recurso);
+  if (parametros.apenasManutencao) query.set('apenasManutencao', 'true');
+  if (parametros.limite) query.set('limite', String(parametros.limite));
+
+  const sufixo = query.toString();
+
+  return apiFetch<LogDeAuditoria[]>(
+    `/api/auditoria${sufixo ? `?${sufixo}` : ''}`,
+  );
+};
+
+export const situacaoLgpd = (): Promise<SituacaoLgpd> =>
+  apiFetch<SituacaoLgpd>('/api/lgpd');
+
+export const executarRetencao = (): Promise<{
+  anonimizados: Record<string, number>;
+  acessosEncerrados: number;
+}> => apiFetch('/api/lgpd/executar', { method: 'POST' });
+
+export const esquecerCliente = (
+  clienteId: string,
+  motivo: string,
+): Promise<{ clienteId: string; anonimizadoEm: string }> =>
+  apiFetch(`/api/lgpd/clientes/${clienteId}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ motivo }),
+  });
+
+export const listarAcessosDeManutencao = (): Promise<AcessoDeManutencao[]> =>
+  apiFetch<AcessoDeManutencao[]>('/api/lgpd/manutencao');
+
+export const concederManutencao = (
+  motivo: string,
+  horas: number,
+): Promise<ConcessaoDeManutencao> =>
+  apiFetch('/api/lgpd/manutencao', {
+    method: 'POST',
+    body: JSON.stringify({ motivo, horas }),
+  });
+
+export const encerrarManutencao = (id: string): Promise<void> =>
+  apiFetch(`/api/lgpd/manutencao/${id}`, { method: 'DELETE' });
 
 // ---------------------------------------------------------------------------
 // Painel de conversas (ETP6) e fila (ETP8/ETP9)
@@ -203,7 +302,12 @@ export const marcarConversaComoLida = (id: string): Promise<{ naoLidas: number }
 
 export const salvarDadosDoCliente = (
   id: string,
-  dados: { nome?: string; observacoes?: string },
+  dados: {
+    nome?: string;
+    cidade?: string;
+    observacoes?: string;
+    consentimento?: boolean;
+  },
 ): Promise<DetalheDaConversa> =>
   apiFetch(`/api/conversas/${id}/cliente`, {
     method: 'PATCH',

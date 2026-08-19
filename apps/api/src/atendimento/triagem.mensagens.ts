@@ -1,4 +1,4 @@
-import { ItemLista } from '../whatsapp/meta-api.client';
+import { BotaoResposta, ItemLista } from '../whatsapp/meta-api.client';
 
 /**
  * Textos e opcoes da triagem (ETP11).
@@ -31,6 +31,19 @@ export const SERVICOS: ItemLista[] = [
 
 export const ROTULO_LISTA = 'Ver serviços';
 
+/**
+ * Consentimento LGPD (ETP15). Vem como botao e nao como texto livre pelo mesmo
+ * motivo da lista de servicos: "pode" e "ok" e "acho que sim" nao formam um
+ * aceite que a clinica consiga provar depois.
+ */
+export const BOTOES_CONSENTIMENTO: BotaoResposta[] = [
+  { id: 'lgpd_aceito', titulo: 'Aceito' },
+  { id: 'lgpd_recusado', titulo: 'Não aceito' },
+];
+
+export const ID_CONSENTIMENTO_ACEITO = 'lgpd_aceito';
+export const ID_CONSENTIMENTO_RECUSADO = 'lgpd_recusado';
+
 export function servicoPorId(id: string | undefined): ItemLista | undefined {
   return id ? SERVICOS.find((servico) => servico.id === id) : undefined;
 }
@@ -42,6 +55,24 @@ export const Textos = {
   saudacao: (clinica: string): string =>
     `Olá! Aqui é o atendimento da ${clinica}. ` +
     'Vou fazer duas perguntas rápidas para já encaminhar você ao atendente certo.',
+
+  /**
+   * Pedido de consentimento. Diz o que sera guardado, para que e por quanto
+   * tempo — sem isso o aceite nao e informado, e a LGPD trata consentimento
+   * generico como se nao existisse. Curto de proposito: e um WhatsApp, nao um
+   * termo de uso, e texto longo faz o paciente sair da conversa.
+   */
+  consentimento: (clinica: string): string =>
+    `Antes de continuar: para te atender, a ${clinica} vai guardar seu nome, telefone e o tratamento que você procura, ` +
+    'usados apenas no seu atendimento e nunca vendidos a terceiros. ' +
+    'Você pode pedir a exclusão dos seus dados a qualquer momento por aqui mesmo. Você concorda?',
+
+  consentimentoRecusado: (clinica: string): string =>
+    'Tudo bem, sem problema. Sem esses dados não conseguimos seguir com o atendimento por aqui, ' +
+    `então vou encerrar esta conversa e apagar seu cadastro. Se mudar de ideia, é só chamar a ${clinica} de novo.`,
+
+  consentimentoInvalido: (): string =>
+    'Toque em "Aceito" ou "Não aceito" para eu poder seguir.',
 
   perguntaNome: (): string => 'Como você prefere ser chamado(a)?',
 

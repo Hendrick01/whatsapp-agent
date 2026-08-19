@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { extensaoCripto } from './cripto';
 
 /**
  * Escopo multi-tenant por `clinica_id`.
@@ -46,6 +47,8 @@ export const MODELOS_POR_CLINICA = [
   'campanha',
   'templateMensagem',
   'webhookEvento',
+  'logAuditoria',
+  'acessoManutencao',
 ] as const;
 
 const MODELOS = new Set<string>(MODELOS_POR_CLINICA);
@@ -195,27 +198,40 @@ export function aplicarEscopoDeClinica(
 
 /**
  * Devolve um cliente Prisma em que toda operacao sobre os modelos de
- * `MODELOS_POR_CLINICA` fica restrita a clinica informada.
+ * `MODELOS_POR_CLINICA` fica restrita a clinica informada e os campos sensiveis
+ * da ETP15 vao e voltam cifrados.
+ *
+ * A ordem do encadeamento importa: o escopo entra primeiro e a cifragem por
+ * ultimo, entao a cifragem e a extension mais externa — ela cifra o `data`
+ * antes de o escopo acrescentar o `clinicaId` e decifra o resultado depois que
+ * o escopo ja filtrou. As duas mexem em partes diferentes dos argumentos, mas
+ * fixar a ordem evita depender disso.
  */
-export function escoparPorClinica(base: PrismaClient, clinicaId: string) {
+export function escoparPorClinica(
+  base: PrismaClient,
+  clinicaId: string,
+  chaveDeCripto: Buffer,
+) {
   if (!clinicaId) {
     throw new ErroDeEscopoDeClinica('clinicaId e obrigatorio para escopar o Prisma');
   }
 
-  return base.$extends({
-    name: 'escopo-clinica',
-    query: {
-      $allModels: {
-        $allOperations({ model, operation, args, query }) {
-          if (!ehModeloPorClinica(model)) {
-            return query(args);
-          }
+  return base
+    .$extends({
+      name: 'escopo-clinica',
+      query: {
+        $allModels: {
+          $allOperations({ model, operation, args, query }) {
+            if (!ehModeloPorClinica(model)) {
+              return query(args);
+            }
 
-          return query(aplicarEscopoDeClinica(operation, args, clinicaId));
+            return query(aplicarEscopoDeClinica(operation, args, clinicaId));
+          },
         },
       },
-    },
-  });
+    })
+    .$extends(extensaoCripto(chaveDeCripto));
 }
 
 export type PrismaEscopado = ReturnType<typeof escoparPorClinica>;

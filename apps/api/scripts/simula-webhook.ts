@@ -13,6 +13,7 @@
  *   docker compose exec api npm run simula:webhook -w @whatsapp-agent/api
  */
 import { PrismaClient, StatusConversa, StatusEntrega } from '@prisma/client';
+import { abrir, fechar } from './cripto';
 import { assinarPayload, HEADER_ASSINATURA } from '../src/whatsapp/assinatura';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
@@ -34,6 +35,7 @@ const WAMID_UTM = `wamid.SIM-UTM-${EXECUCAO}`;
 const WAMID_SEGUNDA = `wamid.SIM-SEGUNDA-${EXECUCAO}`;
 const ANUNCIO = `12021000000${EXECUCAO}`.slice(0, 15);
 const TELEFONE_FORA = '5511987650003';
+const WAMID_CONSENTIMENTO = `wamid.SIM-LGPD-${EXECUCAO}`;
 const WAMID_IDADE = `wamid.SIM-IDADE-${EXECUCAO}`;
 const WAMID_TEXTO_LIVRE = `wamid.SIM-LIVRE-${EXECUCAO}`;
 const WAMID_ESCOLHA = `wamid.SIM-ESCOLHA-${EXECUCAO}`;
@@ -47,6 +49,7 @@ const WAMIDS_DO_PACIENTE = [
   WAMID_ORGANICO,
   WAMID_UTM,
   WAMID_SEGUNDA,
+  WAMID_CONSENTIMENTO,
   WAMID_IDADE,
   WAMID_TEXTO_LIVRE,
   WAMID_ESCOLHA,
@@ -495,7 +498,7 @@ async function main(): Promise<void> {
     'cliente criado com o telefone do remetente',
   );
   conferir(
-    mensagemTexto?.conversa.cliente.nome === 'Paciente Simulado',
+    abrir(mensagemTexto?.conversa.cliente.nome) === 'Paciente Simulado',
     'nome do perfil do WhatsApp virou nome do cliente',
   );
   conferir(
@@ -583,6 +586,35 @@ async function main(): Promise<void> {
     'campanha criada a partir do utm_campaign',
   );
 
+  console.log('\nconsentimento LGPD (ETP15):');
+  // Desde a Fase 14 o bot pede o aceite antes de qualquer pergunta: sem ele nao
+  // ha coleta de dado nenhum.
+  const pedindoAceite = await esperarEtapa(
+    mensagemTexto!.conversaId,
+    'AGUARDANDO_CONSENTIMENTO',
+  );
+  conferir(
+    pedindoAceite?.etapaBot === 'AGUARDANDO_CONSENTIMENTO',
+    `bot pede o consentimento antes de coletar dados (etapa ${pedindoAceite?.etapaBot})`,
+  );
+  conferir(
+    pedindoAceite?.cliente.idade === null,
+    'nenhum dado foi coletado antes do aceite',
+  );
+
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_CONSENTIMENTO,
+      from: TELEFONE,
+      timestamp: agora(),
+      type: 'interactive',
+      interactive: {
+        type: 'button_reply',
+        button_reply: { id: 'lgpd_aceito', title: 'Aceito' },
+      },
+    }),
+  );
+
   console.log('\ntriagem do bot (ETP11):');
   const conversaBot = await esperarEtapa(
     mensagemTexto!.conversaId,
@@ -591,6 +623,10 @@ async function main(): Promise<void> {
   conferir(
     conversaBot?.etapaBot === 'AGUARDANDO_IDADE',
     `bot saudou e pediu a idade (etapa ${conversaBot?.etapaBot})`,
+  );
+  conferir(
+    conversaBot?.cliente.consentimentoEm !== null,
+    'aceite registrado com data, como a LGPD exige',
   );
 
   const respostasIniciais = await esperarRespostaDoBot(
@@ -602,7 +638,7 @@ async function main(): Promise<void> {
     `bot respondeu no historico da conversa (${respostasIniciais.length} mensagem(ns))`,
   );
   conferir(
-    respostasIniciais[0]?.texto?.includes(clinica.nome) === true,
+    abrir(respostasIniciais[0]?.texto)?.includes(clinica.nome) === true,
     'saudacao identifica a clinica',
   );
   conferir(
@@ -681,8 +717,8 @@ async function main(): Promise<void> {
   );
   const aposEscolha = await esperarEtapa(mensagemTexto!.conversaId, 'CONCLUIDA');
   conferir(
-    aposEscolha?.cliente.tratamento === 'Implante',
-    `escolha da lista virou tratamento (veio ${aposEscolha?.cliente.tratamento})`,
+    abrir(aposEscolha?.cliente.tratamento) === 'Implante',
+    `escolha da lista virou tratamento (veio ${abrir(aposEscolha?.cliente.tratamento)})`,
   );
   conferir(
     aposEscolha?.status === StatusConversa.AGUARDANDO,
@@ -726,7 +762,7 @@ async function main(): Promise<void> {
     where: { conversaId: foraDoHorario!.id, remetente: 'BOT' },
   });
   conferir(
-    avisoDeHorario?.texto?.includes('fechado') === true,
+    abrir(avisoDeHorario?.texto)?.includes('fechado') === true,
     'bot avisou que o atendimento esta fechado',
   );
 
@@ -738,7 +774,12 @@ async function main(): Promise<void> {
   console.log('\npaciente recorrente (ETP1):');
   await prisma.cliente.update({
     where: { id: organica!.conversa.cliente.id },
-    data: { tratamento: 'Limpeza' },
+    data: {
+      tratamento: fechar('Limpeza'),
+      // Desde a Fase 14 o consentimento (ETP15) faz parte do cadastro completo:
+      // sem ele, ate o paciente conhecido volta ao bot so para aceitar.
+      consentimentoEm: new Date(),
+    },
   });
   await prisma.conversa.update({
     where: { id: organica!.conversaId },

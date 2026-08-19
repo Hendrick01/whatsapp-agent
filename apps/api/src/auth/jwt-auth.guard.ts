@@ -1,13 +1,14 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { UsuarioAutenticado } from './auth.types';
-import { PUBLIC_KEY } from './decorators';
+import { PERMITE_2FA_PENDENTE_KEY, PUBLIC_KEY } from './decorators';
 import { TokenService } from './token.service';
 
 /**
@@ -39,7 +40,24 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Token de acesso ausente');
     }
 
-    request.usuario = await this.tokens.verificarAccessToken(token);
+    const usuario = await this.tokens.verificarAccessToken(token);
+    request.usuario = usuario;
+
+    // Gestor com 2FA obrigatorio pendente (ETP15) tem token valido, mas ele so
+    // serve para cadastrar o segundo fator.
+    if (usuario.precisa2fa) {
+      const liberada = this.reflector.getAllAndOverride<boolean>(
+        PERMITE_2FA_PENDENTE_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+
+      if (!liberada) {
+        throw new ForbiddenException(
+          'Ative a verificacao em duas etapas para continuar',
+        );
+      }
+    }
+
     return true;
   }
 }

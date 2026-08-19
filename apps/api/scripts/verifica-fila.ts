@@ -10,6 +10,7 @@
  */
 import { PapelUsuario, PrismaClient, StatusConversa } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { abrir } from './cripto';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const EXECUCAO = Date.now().toString(36);
@@ -259,7 +260,8 @@ async function main(): Promise<void> {
     'notas do sistema ficam fora das metricas de envio e nunca vao para a Meta',
   );
   conferir(
-    notas.some((nota) => nota.texto?.includes('15 minutos')),
+    // O texto vem cifrado do cliente cru (ETP15): abrir antes de conferir.
+    notas.some((nota) => abrir(nota.texto)?.includes('15 minutos')),
     'nota explica a devolucao automatica',
   );
 

@@ -5,39 +5,133 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Req,
+  Res,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Request, Response } from 'express';
+import { Auditar, SemAuditoria } from '../auditoria/auditoria.decorators';
+import { JwtConfig } from '../config/configuration';
 import { AuthService } from './auth.service';
-import { AlterarSenhaDto, LoginDto, RefreshDto } from './auth.dto';
-import { Sessao, UsuarioAutenticado, UsuarioPublico } from './auth.types';
-import { Public, UsuarioAtual } from './decorators';
+import {
+  AlterarSenhaDto,
+  CodigoDoAppDto,
+  LoginDto,
+  SegundoFatorDto,
+  SenhaAtualDto,
+} from './auth.dto';
+import {
+  DesafioDeSegundoFator,
+  ehDesafio,
+  Sessao,
+  UsuarioAutenticado,
+  UsuarioPublico,
+} from './auth.types';
+import {
+  gravarCookieDeRefresh,
+  lerCookieDeRefresh,
+  limparCookieDeRefresh,
+} from './cookies';
+import { Permite2faPendente, Public, UsuarioAtual } from './decorators';
+import {
+  CadastroDeSegundoFator,
+  DoisFatoresService,
+} from './dois-fatores.service';
+
+/** Sessao como ela sai na resposta: sem o refresh token, que vai no cookie. */
+export type RespostaDeSessao = Omit<Sessao, 'refreshToken'>;
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  private readonly producao: boolean;
+  private readonly jwt: JwtConfig;
+
+  constructor(
+    private readonly auth: AuthService,
+    private readonly doisFatores: DoisFatoresService,
+    config: ConfigService,
+  ) {
+    this.producao = config.getOrThrow<string>('env') === 'production';
+    this.jwt = config.getOrThrow<JwtConfig>('jwt');
+  }
 
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: LoginDto): Promise<Sessao> {
-    return this.auth.login(dto.email, dto.senha);
+  @Auditar({ recurso: 'sessao' })
+  async login(
+    @Body() dto: LoginDto,
+    @Res({ passthrough: true }) resposta: Response,
+  ): Promise<RespostaDeSessao | DesafioDeSegundoFator> {
+    const resultado = await this.auth.login(dto.email, dto.senha);
+
+    return ehDesafio(resultado)
+      ? resultado
+      : this.responderSessao(resultado, resposta);
   }
 
+  /** Segunda etapa do login de quem tem 2FA ativo (ETP15). */
+  @Public()
+  @Post('login/2fa')
+  @HttpCode(HttpStatus.OK)
+  @Auditar({ recurso: 'sessao' })
+  async concluirLogin(
+    @Body() dto: SegundoFatorDto,
+    @Res({ passthrough: true }) resposta: Response,
+  ): Promise<RespostaDeSessao> {
+    const sessao = await this.auth.concluirSegundoFator(dto.desafio, dto.codigo);
+
+    return this.responderSessao(sessao, resposta);
+  }
+
+  /**
+   * O refresh token vem do cookie httpOnly, nao do corpo: o painel nao tem mais
+   * como le-lo, e e justamente esse o ponto da migracao.
+   */
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  refresh(@Body() dto: RefreshDto): Promise<Sessao> {
-    return this.auth.renovar(dto.refreshToken);
+  @SemAuditoria()
+  async refresh(
+    @Req() requisicao: Request,
+    @Res({ passthrough: true }) resposta: Response,
+  ): Promise<RespostaDeSessao> {
+    const token = lerCookieDeRefresh(requisicao);
+
+    if (!token) {
+      throw new UnauthorizedException('Sessao nao encontrada');
+    }
+
+    try {
+      return this.responderSessao(await this.auth.renovar(token), resposta);
+    } catch (erro) {
+      // Refresh recusado (expirado, revogado, reutilizado) deixa de existir no
+      // navegador: manter o cookie so faria o painel repetir a tentativa.
+      limparCookieDeRefresh(resposta, this.producao);
+      throw erro;
+    }
   }
 
   /** Publico de proposito: deslogar deve funcionar com o access token expirado. */
   @Public()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
-  logout(@Body() dto: RefreshDto): Promise<void> {
-    return this.auth.logout(dto.refreshToken);
+  async logout(
+    @Req() requisicao: Request,
+    @Res({ passthrough: true }) resposta: Response,
+  ): Promise<void> {
+    const token = lerCookieDeRefresh(requisicao);
+
+    if (token) {
+      await this.auth.logout(token);
+    }
+
+    limparCookieDeRefresh(resposta, this.producao);
   }
 
   @Get('me')
+  @Permite2faPendente()
   perfil(@UsuarioAtual() usuario: UsuarioAutenticado): Promise<UsuarioPublico> {
     return this.auth.perfil(usuario.id);
   }
@@ -49,5 +143,88 @@ export class AuthController {
     @Body() dto: AlterarSenhaDto,
   ): Promise<void> {
     return this.auth.alterarSenha(usuario.id, dto.senhaAtual, dto.novaSenha);
+  }
+
+  // --- Verificacao em duas etapas (ETP15) ----------------------------------
+
+  @Get('2fa')
+  @Permite2faPendente()
+  async situacaoDoSegundoFator(
+    @UsuarioAtual() usuario: UsuarioAutenticado,
+  ): Promise<{
+    ativo: boolean;
+    obrigatorio: boolean;
+    codigosRestantes: number;
+  }> {
+    const perfil = await this.auth.perfil(usuario.id);
+
+    return {
+      ativo: perfil.doisFatoresAtivo,
+      obrigatorio: perfil.precisa2fa || perfil.doisFatoresAtivo,
+      codigosRestantes: await this.doisFatores.codigosDeRecuperacaoRestantes(
+        usuario.id,
+      ),
+    };
+  }
+
+  @Post('2fa/iniciar')
+  @HttpCode(HttpStatus.OK)
+  @Permite2faPendente()
+  iniciarSegundoFator(
+    @UsuarioAtual() usuario: UsuarioAutenticado,
+  ): Promise<CadastroDeSegundoFator> {
+    return this.doisFatores.iniciarCadastro(usuario.id);
+  }
+
+  @Post('2fa/ativar')
+  @HttpCode(HttpStatus.OK)
+  @Permite2faPendente()
+  async ativarSegundoFator(
+    @UsuarioAtual() usuario: UsuarioAutenticado,
+    @Body() dto: CodigoDoAppDto,
+  ): Promise<{ codigosDeRecuperacao: string[] }> {
+    return {
+      codigosDeRecuperacao: await this.doisFatores.ativar(
+        usuario.id,
+        dto.codigo,
+      ),
+    };
+  }
+
+  @Post('2fa/desativar')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  desativarSegundoFator(
+    @UsuarioAtual() usuario: UsuarioAutenticado,
+    @Body() dto: SenhaAtualDto,
+  ): Promise<void> {
+    return this.doisFatores.desativar(usuario.id, dto.senha);
+  }
+
+  @Post('2fa/codigos')
+  @HttpCode(HttpStatus.OK)
+  async renovarCodigosDeRecuperacao(
+    @UsuarioAtual() usuario: UsuarioAutenticado,
+  ): Promise<{ codigosDeRecuperacao: string[] }> {
+    return {
+      codigosDeRecuperacao:
+        await this.doisFatores.gerarNovosCodigosDeRecuperacao(usuario.id),
+    };
+  }
+
+  /** Grava o cookie e devolve a sessao sem o refresh token no corpo. */
+  private responderSessao(
+    sessao: Sessao,
+    resposta: Response,
+  ): RespostaDeSessao {
+    gravarCookieDeRefresh(
+      resposta,
+      sessao.refreshToken,
+      this.producao,
+      this.jwt.refreshExpiresInDays,
+    );
+
+    const { refreshToken: _descartado, ...publica } = sessao;
+
+    return publica;
   }
 }

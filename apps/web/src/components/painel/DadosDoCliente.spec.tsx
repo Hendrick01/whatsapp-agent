@@ -24,6 +24,9 @@ const detalhe: DetalheDaConversa = {
     statusFunil: 'ORCAMENTO',
     observacoes: 'Prefere manhã',
     criadoEm: '2026-08-10T12:00:00.000Z',
+    consentimentoEm: '2026-08-01T12:00:00.000Z',
+    consentimentoRecusadoEm: null,
+    anonimizadoEm: null,
   },
   dentista: { id: 'd1', nome: 'Dra. Silva', especialidade: 'Implantes' },
 };
@@ -122,5 +125,78 @@ describe('DadosDoCliente', () => {
 
     expect(screen.getByLabelText('Nome')).toHaveValue('Rafael Lima');
     expect(screen.getByLabelText('Observações')).toHaveValue('');
+  });
+
+  describe('consentimento LGPD (ETP15)', () => {
+    const semConsentimento = {
+      ...detalhe,
+      cliente: { ...detalhe.cliente, consentimentoEm: null },
+    };
+
+    it('mostra a data do aceite quando existe', () => {
+      render(<DadosDoCliente detalhe={detalhe} aoSalvar={vi.fn()} />);
+
+      expect(screen.getByText(/aceito em/)).toBeInTheDocument();
+    });
+
+    it('mostra pendente e oferece o registro manual', async () => {
+      const aoSalvar = vi.fn().mockResolvedValue(undefined);
+      render(<DadosDoCliente detalhe={semConsentimento} aoSalvar={aoSalvar} />);
+
+      expect(screen.getByText('pendente')).toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: /Registrar consentimento/ }),
+      );
+
+      expect(aoSalvar).toHaveBeenCalledWith({ consentimento: true });
+    });
+
+    it('quem ja aceitou nao ve o botao de registrar', () => {
+      render(<DadosDoCliente detalhe={detalhe} aoSalvar={vi.fn()} />);
+
+      expect(
+        screen.queryByRole('button', { name: /Registrar consentimento/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('recusa aparece com a data, sem virar pendencia', () => {
+      render(
+        <DadosDoCliente
+          detalhe={{
+            ...detalhe,
+            cliente: {
+              ...detalhe.cliente,
+              consentimentoEm: null,
+              consentimentoRecusadoEm: '2026-08-10T12:00:00.000Z',
+            },
+          }}
+          aoSalvar={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText(/recusado em/)).toBeInTheDocument();
+    });
+
+    it('cadastro anonimizado nao oferece registrar consentimento', () => {
+      render(
+        <DadosDoCliente
+          detalhe={{
+            ...detalhe,
+            cliente: {
+              ...detalhe.cliente,
+              consentimentoEm: null,
+              anonimizadoEm: '2026-08-15T12:00:00.000Z',
+            },
+          }}
+          aoSalvar={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText(/cadastro anonimizado em/)).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /Registrar consentimento/ }),
+      ).not.toBeInTheDocument();
+    });
   });
 });
