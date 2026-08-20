@@ -1,11 +1,14 @@
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsBooleanString,
   IsDateString,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -47,6 +50,22 @@ export class ResponderDto {
   @MinLength(1)
   @MaxLength(4096)
   texto!: string;
+}
+
+export class EnviarTemplateDto {
+  @IsUUID()
+  templateId!: string;
+
+  /**
+   * Valores dos placeholders, na ordem de {{1}}, {{2}}... A quantidade e
+   * conferida contra o texto do template no servico: mandar a mais ou a menos
+   * so daria erro do lado da Meta, e sem dizer qual campo.
+   */
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(200, { each: true })
+  parametros!: string[];
 }
 
 export class AtualizarClienteDto {

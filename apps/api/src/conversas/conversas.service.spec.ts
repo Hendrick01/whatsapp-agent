@@ -1,8 +1,13 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   EtapaBot,
   PapelUsuario,
   RemetenteMensagem,
+  StatusAprovacaoMeta,
   StatusConversa,
   StatusFunil,
   TipoMensagem,
@@ -10,7 +15,11 @@ import {
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { EnvioService } from '../whatsapp/envio.service';
+import { TemplatesService } from '../templates/templates.service';
+import {
+  EnvioService,
+  ForaDaJanelaDe24hError,
+} from '../whatsapp/envio.service';
 import { ConversasService } from './conversas.service';
 
 const CLINICA = 'clinica-1';
@@ -72,8 +81,9 @@ describe('ConversasService', () => {
   const agendamento = { findFirst: jest.fn() };
   const escopado = { conversa, mensagem, cliente, agendamento };
   const prisma = { paraClinica: jest.fn(() => escopado) };
-  const envio = { enviarTexto: jest.fn() };
+  const envio = { enviarTexto: jest.fn(), enviarTemplate: jest.fn() };
   const realtime = { broadcastParaClinica: jest.fn() };
+  const templates = { buscar: jest.fn() };
 
   let service: ConversasService;
 
@@ -91,11 +101,16 @@ describe('ConversasService', () => {
       waMessageId: 'wamid.SAIU',
       simulado: true,
     });
+    envio.enviarTemplate.mockResolvedValue({
+      waMessageId: 'wamid.TEMPLATE',
+      simulado: true,
+    });
 
     service = new ConversasService(
       prisma as unknown as PrismaService,
       envio as unknown as EnvioService,
       realtime as unknown as RealtimeGateway,
+      templates as unknown as TemplatesService,
     );
   });
 
@@ -358,5 +373,126 @@ describe('ConversasService', () => {
     await service.listar(ana);
 
     expect(prisma.paraClinica).toHaveBeenCalledWith(CLINICA);
+  });
+
+  describe('texto livre fora da janela de 24h (ETP2)', () => {
+    it('vira 400 com o caminho certo, e nao 500', async () => {
+      // Antes da Fase 14.5 o erro subia cru e o painel mostrava "Erro 500".
+      envio.enviarTexto.mockRejectedValue(
+        new ForaDaJanelaDe24hError(CONVERSA),
+      );
+
+      await expect(service.responder(ana, CONVERSA, 'oi')).rejects.toThrow(
+        /responda com um template aprovado/,
+      );
+      await expect(service.responder(ana, CONVERSA, 'oi')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('outra falha de envio continua subindo como esta', async () => {
+      envio.enviarTexto.mockRejectedValue(new Error('rede caiu'));
+
+      await expect(service.responder(ana, CONVERSA, 'oi')).rejects.toThrow(
+        'rede caiu',
+      );
+    });
+  });
+
+  describe('envio de template (ETP2, Fase 14.5)', () => {
+    const template = {
+      id: 'template-1',
+      nome: 'lembrete_consulta',
+      metaTemplateName: null,
+      idioma: 'pt_BR',
+      status: StatusAprovacaoMeta.APROVADO,
+      texto: 'Olá, {{1}}! Consulta amanhã, {{2}}, na {{3}}.',
+    };
+
+    beforeEach(() => {
+      templates.buscar.mockResolvedValue(template);
+    });
+
+    it('envia com os valores na ordem e devolve a previa preenchida', async () => {
+      const resultado = await service.enviarTemplate(ana, CONVERSA, 'template-1', [
+        'Marina',
+        'terça às 14h',
+        'Clínica Modelo',
+      ]);
+
+      expect(envio.enviarTemplate).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        {
+          nome: 'lembrete_consulta',
+          idioma: 'pt_BR',
+          parametros: ['Marina', 'terça às 14h', 'Clínica Modelo'],
+        },
+        { remetente: RemetenteMensagem.ATENDENTE, usuarioId: ana.id },
+      );
+      expect(resultado.texto).toBe(
+        'Olá, Marina! Consulta amanhã, terça às 14h, na Clínica Modelo.',
+      );
+    });
+
+    it('usa o nome registrado na Meta quando ele existe', async () => {
+      templates.buscar.mockResolvedValue({
+        ...template,
+        metaTemplateName: 'lembrete_consulta_v2',
+      });
+
+      await service.enviarTemplate(ana, CONVERSA, 'template-1', ['a', 'b', 'c']);
+
+      expect(envio.enviarTemplate.mock.calls[0][2].nome).toBe(
+        'lembrete_consulta_v2',
+      );
+    });
+
+    it('recusa template ainda nao aprovado na Meta', async () => {
+      templates.buscar.mockResolvedValue({
+        ...template,
+        status: StatusAprovacaoMeta.PENDENTE,
+      });
+
+      await expect(
+        service.enviarTemplate(ana, CONVERSA, 'template-1', ['a', 'b', 'c']),
+      ).rejects.toThrow(/nao esta aprovado/);
+      expect(envio.enviarTemplate).not.toHaveBeenCalled();
+    });
+
+    it('recusa quantidade de valores diferente da do texto', async () => {
+      await expect(
+        service.enviarTemplate(ana, CONVERSA, 'template-1', ['a', 'b']),
+      ).rejects.toThrow(/precisa de 3 valor\(es\), mas vieram 2/);
+      expect(envio.enviarTemplate).not.toHaveBeenCalled();
+    });
+
+    it('recusa campo em branco antes de a Meta recusar sem dizer qual', async () => {
+      await expect(
+        service.enviarTemplate(ana, CONVERSA, 'template-1', ['a', '  ', 'c']),
+      ).rejects.toThrow(/Preencha todos os campos/);
+    });
+
+    it('so quem assumiu envia, como no texto livre', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({ atendenteId: 'outro-atendente' }),
+      );
+
+      await expect(
+        service.enviarTemplate(ana, CONVERSA, 'template-1', ['a', 'b', 'c']),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('nao bloqueia envio dentro da janela de 24h', async () => {
+      // A Meta permite, e ha caso legitimo (reenviar confirmacao formal). Quem
+      // decide mostrar o botao ou nao e a interface.
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({ ultimaMensagemClienteEm: new Date() }),
+      );
+
+      await expect(
+        service.enviarTemplate(ana, CONVERSA, 'template-1', ['a', 'b', 'c']),
+      ).resolves.toMatchObject({ waMessageId: 'wamid.TEMPLATE' });
+    });
   });
 });

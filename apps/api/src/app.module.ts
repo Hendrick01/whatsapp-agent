@@ -20,6 +20,7 @@ import { QueueModule } from './queue/queue.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 import { SystemModule } from './system/system.module';
+import { TemplatesModule } from './templates/templates.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
 
@@ -45,6 +46,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     KanbanModule,
     AgendaModule,
     AutomacoesModule,
+    TemplatesModule,
     NotificacoesModule,
     MetricasModule,
     LgpdModule,

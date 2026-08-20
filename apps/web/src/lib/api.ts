@@ -9,6 +9,9 @@ import type {
   ResultadoDeLogin,
   SituacaoDoSegundoFator,
   SituacaoLgpd,
+  StatusAprovacaoMeta,
+  TemplateDoPainel,
+  CategoriaTemplate,
   CartaoDoFunil,
   ColunaDoFunil,
   DetalheDaConversa,
@@ -313,6 +316,53 @@ export const salvarDadosDoCliente = (
     method: 'PATCH',
     body: JSON.stringify(dados),
   });
+
+/**
+ * Envio manual de template (ETP2). Único caminho para falar com quem está fora
+ * da janela de 24 h — antes da Fase 14.5 o painel avisava disso sem oferecer
+ * saída nenhuma.
+ */
+export const enviarTemplateNaConversa = (
+  id: string,
+  templateId: string,
+  parametros: string[],
+): Promise<{ mensagemId: string; waMessageId: string; texto: string }> =>
+  apiFetch(`/api/conversas/${id}/template`, {
+    method: 'POST',
+    body: JSON.stringify({ templateId, parametros }),
+  });
+
+// ---------------------------------------------------------------------------
+// Templates da Meta (ETP2/ETP14)
+// ---------------------------------------------------------------------------
+
+export const listarTemplates = (): Promise<TemplateDoPainel[]> =>
+  apiFetch<TemplateDoPainel[]>('/api/templates');
+
+export const criarTemplate = (dados: {
+  nome: string;
+  texto: string;
+  categoria: CategoriaTemplate;
+  metaTemplateName?: string;
+}): Promise<TemplateDoPainel> =>
+  apiFetch('/api/templates', { method: 'POST', body: JSON.stringify(dados) });
+
+export const atualizarTemplate = (
+  id: string,
+  dados: {
+    texto?: string;
+    metaTemplateName?: string;
+    status?: StatusAprovacaoMeta;
+    categoria?: CategoriaTemplate;
+  },
+): Promise<TemplateDoPainel> =>
+  apiFetch(`/api/templates/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const removerTemplate = (id: string): Promise<void> =>
+  apiFetch(`/api/templates/${id}`, { method: 'DELETE' });
 
 export const listarFila = (): Promise<ItemDaFila[]> =>
   apiFetch<ItemDaFila[]>('/api/fila');

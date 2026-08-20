@@ -4,6 +4,7 @@ import type {
   MensagemDoPainel,
   RemetenteMensagem,
 } from '../../types';
+import { EnviarTemplate } from './EnviarTemplate';
 
 interface Props {
   detalhe: DetalheDaConversa | null;
@@ -14,6 +15,8 @@ interface Props {
   aoEnviar: (texto: string) => void;
   aoAssumir: () => void;
   aoLiberar: () => void;
+  /** Recarrega o histórico depois de um envio que não passou por `aoEnviar`. */
+  aoEnviarTemplate: () => void;
 }
 
 const ladoDe: Record<RemetenteMensagem, string> = {
@@ -53,6 +56,7 @@ export function HistoricoDaConversa({
   aoEnviar,
   aoAssumir,
   aoLiberar,
+  aoEnviarTemplate,
 }: Props) {
   const [texto, setTexto] = useState('');
   const fim = useRef<HTMLDivElement>(null);
@@ -135,10 +139,20 @@ export function HistoricoDaConversa({
       {erro && <p className="erro">{erro}</p>}
 
       {!detalhe.dentroDaJanela && (
-        <p className="aviso">
-          Fora da janela de 24 h da Meta: só é possível responder com template
-          aprovado.
-        </p>
+        <div className="fora-da-janela">
+          <p className="aviso">
+            Fora da janela de 24 h da Meta: só é possível responder com template
+            aprovado.
+          </p>
+          {/* O envio de template só aparece aqui de propósito: dentro da janela
+              o texto livre é gratuito, e template é mensagem paga. A API não
+              bloqueia o envio dentro da janela — a escolha é de interface. */}
+          <EnviarTemplate
+            conversaId={detalhe.conversaId}
+            habilitado={minha}
+            aoEnviar={aoEnviarTemplate}
+          />
+        </div>
       )}
 
       <div className="composer">

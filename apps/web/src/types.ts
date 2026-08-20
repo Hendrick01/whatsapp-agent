@@ -50,6 +50,34 @@ export type ResultadoDeLogin =
   | { tipo: 'desafio'; desafio: DesafioDeSegundoFator };
 
 // ---------------------------------------------------------------------------
+// Templates da Meta (ETP2/ETP14) — Fase 14.5
+// ---------------------------------------------------------------------------
+
+export type CategoriaTemplate = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION';
+
+export type StatusAprovacaoMeta =
+  | 'PENDENTE'
+  | 'APROVADO'
+  | 'REJEITADO'
+  | 'PAUSADO';
+
+export interface TemplateDoPainel {
+  id: string;
+  nome: string;
+  /** Nome exato registrado na Meta, quando diferente do interno. */
+  metaTemplateName: string | null;
+  categoria: CategoriaTemplate;
+  status: StatusAprovacaoMeta;
+  idioma: string;
+  texto: string;
+  /** Quantos valores o envio precisa mandar, derivado do texto. */
+  parametros: number;
+  /** Usado por uma automação da ETP14: nome e formato travados. */
+  usadoPorAutomacao: boolean;
+  atualizadoEm: string;
+}
+
+// ---------------------------------------------------------------------------
 // LGPD e seguranca (ETP15)
 // ---------------------------------------------------------------------------
 

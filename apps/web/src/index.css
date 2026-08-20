@@ -1167,3 +1167,91 @@ button.secundario {
 .tabela tr.ativo td {
   background: rgba(37, 211, 102, 0.08);
 }
+
+/* --- Templates da Meta (ETP2/ETP14, Fase 14.5) --------------------------- */
+
+.templates {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.template {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.7rem;
+}
+
+.template-topo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.template-texto {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0.4rem 0;
+}
+
+.template-edicao {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+}
+
+.template-acoes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.template-acoes select {
+  width: auto;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.8rem;
+}
+
+/* Aprovado é o único estado em que o template realmente envia. */
+.etiqueta.status-aprovado {
+  border-color: var(--up);
+  color: var(--up);
+}
+
+.etiqueta.status-rejeitado,
+.etiqueta.status-pausado {
+  border-color: var(--down);
+  color: var(--down);
+}
+
+.fora-da-janela {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+
+.enviar-template {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+}
+
+/*
+ * A prévia é o que o paciente vai receber. Fica destacada porque template é
+ * mensagem paga e não dá para corrigir depois de enviada.
+ */
+.template-previa {
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  font-size: 0.85rem;
+  margin: 0.3rem 0;
+}

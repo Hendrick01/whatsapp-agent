@@ -155,6 +155,7 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | GET    | `/api/conversas/:id/mensagens` | atendimento | Histórico paginado (coluna central)              |
 | POST   | `/api/conversas/:id/mensagens` | atendimento | Responde o paciente (só quem assumiu)            |
 | POST   | `/api/conversas/:id/lida` | atendimento      | Zera o contador de não lidas                     |
+| POST   | `/api/conversas/:id/template` | atendimento  | Responde com template (única saída fora das 24 h)|
 | PATCH  | `/api/conversas/:id/cliente` | atendimento   | Nome e observações do paciente                   |
 | GET    | `/api/kanban`            | atendimento       | Quadro do funil, 7 colunas com totais            |
 | PATCH  | `/api/kanban/:clienteId` | atendimento       | Move o cartão de coluna                          |
@@ -167,6 +168,10 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | PATCH  | `/api/dentistas/:id`     | ADMIN, SUPERVISOR | Edita ou desativa dentista                       |
 | GET    | `/api/automacoes`        | atendimento       | Regras ativas e o que cada uma dispara           |
 | POST   | `/api/automacoes/executar` | ADMIN           | Roda a varredura das automações na hora          |
+| GET    | `/api/templates`         | atendimento       | Templates da Meta, com nº de campos e situação   |
+| POST   | `/api/templates`         | ADMIN, SUPERVISOR | Cria template                                    |
+| PATCH  | `/api/templates/:id`     | ADMIN, SUPERVISOR | Edita texto/nome na Meta e registra a aprovação  |
+| DELETE | `/api/templates/:id`     | ADMIN             | Remove (bloqueado para os usados por automação)  |
 | GET    | `/api/auditoria`         | ADMIN             | Trilha de auditoria, com filtros (ETP15)         |
 | GET    | `/api/lgpd`              | ADMIN             | Prazos de retenção e números da base             |
 | POST   | `/api/lgpd/executar`     | ADMIN             | Roda a varredura de retenção na hora             |
@@ -603,6 +608,48 @@ API e o Postgres de verdade: cookie httpOnly, trilha sem valores, 2FA barrando e
 liberando, retenção anonimizando quem passou do prazo e poupando quem não,
 acesso de manutenção nascendo e vencendo, e 403 de atendente entrando na trilha.
 
+## Templates da Meta (ETP2/ETP14)
+
+Fora da janela de 24 h **só template aprovado sai**. Esta parte foi aberta na
+Fase 14.5, depois de uma revisão do código contra as ETPs mostrar dois buracos
+que só apareciam ao tentar operar o sistema:
+
+1. `templates_mensagem.status` nascia `PENDENTE` no seed e **nada no aplicativo
+   mudava isso** — o único lugar do repositório que escrevia o campo era um
+   script de teste. As três automações pagas da ETP14 ficavam inertes até
+   alguém rodar SQL na mão.
+2. O painel bloqueava o composer fora da janela avisando "só é possível
+   responder com template" — e **não oferecia caminho nenhum** para enviar um.
+
+**O que o sistema faz e o que não faz:** o cadastro e a aprovação continuam
+sendo feitos no painel da Meta (decisão da ETP2 de ir direto, sem BSP). Aqui a
+clínica **registra o resultado** e ajusta o texto de referência. Sincronizar com
+a Message Templates API exigiria o negócio já verificado — fica para quando a
+integração real existir.
+
+**Duas validações antes de gravar**, as duas para evitar erro que só apareceria
+tarde (`src/templates/placeholders.ts`):
+
+- **Numeração:** `{{1}}`, `{{2}}`… sem pular nem começar fora do 1. A Meta
+  recusa no cadastro, e descobrir isso lá é uma ida e volta de dias.
+- **Quantidade nos templates de automação:** `lembrete_consulta` manda 3
+  valores, `retorno_falta` e `pesquisa_satisfacao` mandam 2. Salvar um texto com
+  outra quantidade só falharia na véspera da consulta de alguém, e a automação
+  não teria como avisar a tempo. Um teste cruza esse mapa com os construtores de
+  `automacoes/regras.ts`, então mudar um lado sem o outro quebra a suíte.
+
+Os três templates usados por automação são protegidos contra remoção: apagar um
+desligaria a regra em silêncio.
+
+No painel, a caixa de envio fora da janela mostra **a prévia do texto final**
+com os valores no lugar. Template é mensagem paga e não dá para corrigir depois
+de enviada, então o atendente vê o que o paciente vai receber antes de enviar.
+O envio dentro da janela não é bloqueado pela API (a Meta permite, e há caso
+legítimo) — quem decide não oferecer o botão ali é a interface, porque dentro da
+janela o texto livre é gratuito.
+
+Verificação: `npm run verifica:templates -w @whatsapp-agent/api`.
+
 ## Testes do painel
 
 O frontend usa **vitest + testing-library** (`apps/web`), com jsdom. `npm test`
@@ -611,10 +658,16 @@ test:api` só a API.
 
 ## Próximas fases
 
-Ordem completa no Notion ("Ordem de Implementação"). Falta apenas:
+Ordem completa no Notion ("Ordem de Implementação").
 
-15. Preparação de deploy — staging, CI/CD, teste de restauração de backup
-    (ETP16). Continua bloqueada pela escolha de hospedagem.
+**Fase 14.5 — buracos operacionais** (em andamento): templates e envio de
+template ✅; ainda faltam a configuração da clínica pelo painel (horário de
+atendimento, fuso e ids da Meta hoje só existem via seed/SQL) e o reset de senha
+pelo admin.
+
+**Fase 15 — preparação de deploy** (ETP16): staging, CI/CD, backup diário e
+teste de restauração. Continua bloqueada pela escolha de hospedagem, que também
+trava o download de mídia.
 
 ## Decisões técnicas tomadas até aqui
 

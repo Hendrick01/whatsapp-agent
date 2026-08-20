@@ -74,6 +74,7 @@ function montar(props: Partial<Parameters<typeof HistoricoDaConversa>[0]> = {}) 
   const aoEnviar = vi.fn();
   const aoAssumir = vi.fn();
   const aoLiberar = vi.fn();
+  const aoEnviarTemplate = vi.fn();
 
   render(
     <HistoricoDaConversa
@@ -83,6 +84,7 @@ function montar(props: Partial<Parameters<typeof HistoricoDaConversa>[0]> = {}) 
       enviando={false}
       erro={null}
       aoEnviar={aoEnviar}
+      aoEnviarTemplate={aoEnviarTemplate}
       aoAssumir={aoAssumir}
       aoLiberar={aoLiberar}
       {...props}

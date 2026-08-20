@@ -173,6 +173,12 @@ export function PainelConversas({
         enviando={enviando}
         erro={erro}
         aoEnviar={(texto) => void enviar(texto)}
+        aoEnviarTemplate={() => {
+          // O componente de template já enviou; aqui só recarregamos para a
+          // mensagem aparecer no histórico e na prévia da lista.
+          if (selecionada) void carregarConversa(selecionada);
+          void carregarLista();
+        }}
         aoAssumir={() => selecionada && void assumir(selecionada)}
         aoLiberar={() =>
           selecionada && void executar(() => liberarConversa(selecionada))

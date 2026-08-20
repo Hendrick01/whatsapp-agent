@@ -13,6 +13,7 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
 import {
   AtualizarClienteDto,
+  EnviarTemplateDto,
   ListarConversasDto,
   ListarMensagensDto,
   ResponderDto,
@@ -72,6 +73,24 @@ export class ConversasController {
     @Body() dto: ResponderDto,
   ): Promise<{ mensagemId: string; waMessageId: string }> {
     return this.conversas.responder(autor, id, dto.texto);
+  }
+
+  /**
+   * Envio de template (ETP2). E a unica forma de falar com quem esta fora da
+   * janela de 24h — ate a Fase 14.5 o painel avisava disso sem oferecer saida.
+   */
+  @Post(':id/template')
+  enviarTemplate(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: EnviarTemplateDto,
+  ): Promise<{ mensagemId: string; waMessageId: string; texto: string }> {
+    return this.conversas.enviarTemplate(
+      autor,
+      id,
+      dto.templateId,
+      dto.parametros,
+    );
   }
 
   @Post(':id/lida')

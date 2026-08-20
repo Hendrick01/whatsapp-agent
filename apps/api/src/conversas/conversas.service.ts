@@ -1,12 +1,15 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
   EtapaBot,
   PapelUsuario,
   RemetenteMensagem,
+  StatusAprovacaoMeta,
   StatusConversa,
   StatusEntrega,
   StatusFunil,
@@ -17,7 +20,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { EnvioService } from '../whatsapp/envio.service';
+import {
+  preencher,
+  quantidadeDeParametros,
+} from '../templates/placeholders';
+import { TemplatesService } from '../templates/templates.service';
+import {
+  EnvioService,
+  ForaDaJanelaDe24hError,
+} from '../whatsapp/envio.service';
 
 /** Quantas mensagens o painel carrega por vez (ETP6). */
 export const PAGINA_DE_MENSAGENS = 50;
@@ -87,15 +98,18 @@ const JANELA_MS = 24 * 60 * 60 * 1000;
  * Dados do painel de conversas (ETP6).
  *
  * As tres colunas do layout se traduzem em tres leituras: `listar` (esquerda),
- * `mensagens` (centro) e `detalhar` (direita). Escrita, so duas: responder o
- * paciente e anotar sobre ele.
+ * `mensagens` (centro) e `detalhar` (direita). Escrita: responder o paciente
+ * (texto livre dentro da janela de 24h, template fora dela) e anotar sobre ele.
  */
 @Injectable()
 export class ConversasService {
+  private readonly logger = new Logger(ConversasService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly envio: EnvioService,
     private readonly realtime: RealtimeGateway,
+    private readonly templates: TemplatesService,
   ) {}
 
   /**
@@ -268,12 +282,28 @@ export class ConversasService {
       );
     }
 
-    const resultado = await this.envio.enviarTexto(
-      autor.clinicaId,
-      conversaId,
-      texto,
-      { remetente: RemetenteMensagem.ATENDENTE, usuarioId: autor.id },
-    );
+    let resultado;
+
+    try {
+      resultado = await this.envio.enviarTexto(
+        autor.clinicaId,
+        conversaId,
+        texto,
+        { remetente: RemetenteMensagem.ATENDENTE, usuarioId: autor.id },
+      );
+    } catch (erro) {
+      // Sem esta traducao a recusa da janela de 24h subia como 500 e o painel
+      // mostrava "Erro 500" — bug encontrado pelo `verifica:templates` da Fase
+      // 14.5. E resposta esperada, nao falha do servidor, e a mensagem precisa
+      // dizer qual e o caminho que funciona.
+      if (erro instanceof ForaDaJanelaDe24hError) {
+        throw new BadRequestException(
+          'Fora da janela de 24 h da Meta: responda com um template aprovado',
+        );
+      }
+
+      throw erro;
+    }
 
     const mensagem = await prisma.mensagem.findUnique({
       where: { waMessageId: resultado.waMessageId },
@@ -283,6 +313,82 @@ export class ConversasService {
     return {
       mensagemId: mensagem?.id ?? '',
       waMessageId: resultado.waMessageId,
+    };
+  }
+
+  /**
+   * Envio manual de template (ETP2), aberto na Fase 14.5.
+   *
+   * Existe para fechar um beco sem saida: fora da janela de 24h o composer
+   * bloqueia e avisa "so e possivel responder com template" — e ate aqui nao
+   * havia como enviar um. O atendente lia o aviso e nao tinha o que fazer.
+   *
+   * Nao ha bloqueio para enviar template **dentro** da janela: a Meta permite,
+   * e ha casos legitimos (reenviar a confirmacao formal de um agendamento). O
+   * painel so oferece o botao quando a janela fechou, porque dentro dela o
+   * texto livre e gratuito e mais natural — mas isso e escolha de interface,
+   * nao regra de negocio, e travar aqui seria arbitrario.
+   */
+  async enviarTemplate(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+    templateId: string,
+    valores: string[],
+  ): Promise<{ mensagemId: string; waMessageId: string; texto: string }> {
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    const conversa = await this.buscar(prisma, conversaId);
+
+    if (conversa.atendenteId !== autor.id) {
+      throw new ForbiddenException(
+        'Assuma a conversa antes de responder o paciente',
+      );
+    }
+
+    const template = await this.templates.buscar(autor.clinicaId, templateId);
+
+    if (template.status !== StatusAprovacaoMeta.APROVADO) {
+      throw new BadRequestException(
+        `O template "${template.nome}" ainda nao esta aprovado na Meta`,
+      );
+    }
+
+    const esperado = quantidadeDeParametros(template.texto);
+
+    if (valores.length !== esperado) {
+      throw new BadRequestException(
+        `O template "${template.nome}" precisa de ${esperado} valor(es), mas vieram ${valores.length}`,
+      );
+    }
+
+    if (valores.some((valor) => valor.trim() === '')) {
+      // A Meta recusa parametro vazio, e o erro dela nao diz qual dos campos e.
+      throw new BadRequestException('Preencha todos os campos do template');
+    }
+
+    const resultado = await this.envio.enviarTemplate(
+      autor.clinicaId,
+      conversaId,
+      {
+        nome: template.metaTemplateName ?? template.nome,
+        idioma: template.idioma,
+        parametros: valores,
+      },
+      { remetente: RemetenteMensagem.ATENDENTE, usuarioId: autor.id },
+    );
+
+    const mensagem = await prisma.mensagem.findUnique({
+      where: { waMessageId: resultado.waMessageId },
+      select: { id: true },
+    });
+
+    this.logger.log(
+      `Template ${template.nome} enviado na conversa ${conversaId} por ${autor.email}`,
+    );
+
+    return {
+      mensagemId: mensagem?.id ?? '',
+      waMessageId: resultado.waMessageId,
+      texto: preencher(template.texto, valores),
     };
   }
 
