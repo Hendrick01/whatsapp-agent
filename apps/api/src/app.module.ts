@@ -7,6 +7,7 @@ import { AuditoriaModule } from './auditoria/auditoria.module';
 import { AuthModule } from './auth/auth.module';
 import { configuration } from './config/configuration';
 import { validateEnv } from './config/env.validation';
+import { ClinicaModule } from './clinica/clinica.module';
 import { ConversasModule } from './conversas/conversas.module';
 import { CriptoModule } from './cripto/cripto.module';
 import { FilaModule } from './fila/fila.module';
@@ -40,6 +41,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     AuthModule,
     AuditoriaModule,
     UsuariosModule,
+    ClinicaModule,
     AtendimentoModule,
     FilaModule,
     ConversasModule,

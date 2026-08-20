@@ -17,6 +17,8 @@ export interface JwtPayload {
    * daria para cadastrar o segundo fator), mas so abre as rotas do proprio 2FA.
    */
   precisa2fa?: boolean;
+  /** Senha temporaria definida por um admin: so abre a troca de senha. */
+  deveTrocarSenha?: boolean;
 }
 
 /** Usuario resolvido pelo guard e anexado a requisicao. */
@@ -27,6 +29,7 @@ export interface UsuarioAutenticado {
   email: string;
   manutencao?: boolean;
   precisa2fa?: boolean;
+  deveTrocarSenha?: boolean;
 }
 
 export interface UsuarioPublico {
@@ -40,6 +43,8 @@ export interface UsuarioPublico {
   doisFatoresAtivo: boolean;
   /** Precisa ativar o 2FA antes de usar o resto do sistema. */
   precisa2fa: boolean;
+  /** Está com senha temporária: precisa trocá-la antes de usar o sistema. */
+  deveTrocarSenha: boolean;
 }
 
 /**

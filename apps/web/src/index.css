@@ -1255,3 +1255,50 @@ button.secundario {
   font-size: 0.85rem;
   margin: 0.3rem 0;
 }
+
+/* --- Configuração da clínica (Fase 14.5) --------------------------------- */
+
+.dias {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.dia {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dia:last-child {
+  border-bottom: none;
+}
+
+.dia .checkbox {
+  margin: 0;
+  min-width: 8rem;
+  color: var(--text);
+}
+
+.janela {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.janela input {
+  width: auto;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.85rem;
+}
+
+.dia button {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.8rem;
+}

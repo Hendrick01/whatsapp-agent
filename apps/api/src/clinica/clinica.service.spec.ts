@@ -1,0 +1,195 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { PapelUsuario, Prisma } from '@prisma/client';
+import { HORARIO_PADRAO } from '../atendimento/horario';
+import { UsuarioAutenticado } from '../auth/auth.types';
+import { PrismaService } from '../prisma/prisma.service';
+import { ClinicaService } from './clinica.service';
+
+const CLINICA = 'clinica-1';
+
+const admin: UsuarioAutenticado = {
+  id: 'u1',
+  clinicaId: CLINICA,
+  papel: PapelUsuario.ADMIN,
+  email: 'admin@clinica.local',
+};
+
+const supervisor: UsuarioAutenticado = {
+  ...admin,
+  id: 'u2',
+  papel: PapelUsuario.SUPERVISOR,
+  email: 'supervisor@clinica.local',
+};
+
+const HORARIO_VALIDO = {
+  '1': [
+    { inicio: '08:00', fim: '12:00' },
+    { inicio: '13:00', fim: '18:00' },
+  ],
+};
+
+function clinicaFake(sobrescreve: Record<string, unknown> = {}) {
+  return {
+    id: CLINICA,
+    nome: 'Clinica Modelo',
+    fusoHorario: 'America/Sao_Paulo',
+    horarioAtendimento: HORARIO_VALIDO,
+    metaPhoneNumberId: '000000000000000',
+    metaWabaId: '111111111111111',
+    ...sobrescreve,
+  };
+}
+
+describe('ClinicaService (Fase 14.5)', () => {
+  const clinica = { findUniqueOrThrow: jest.fn(), update: jest.fn() };
+  const prisma = { clinica };
+
+  const criar = () => new ClinicaService(prisma as unknown as PrismaService);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    clinica.findUniqueOrThrow.mockResolvedValue(clinicaFake());
+    clinica.update.mockResolvedValue(clinicaFake());
+  });
+
+  describe('leitura', () => {
+    it('devolve o horario configurado', async () => {
+      const configuracao = await criar().configuracao(CLINICA);
+
+      expect(configuracao.horarioAtendimento).toEqual(HORARIO_VALIDO);
+      expect(configuracao.horarioPadrao).toBe(false);
+    });
+
+    it('avisa quando o que esta valendo e o padrao, nao uma escolha', async () => {
+      // Armadilha conhecida desde a Fase 6: JSON vazio significa "nao
+      // configurado" e o bot atende no horario padrao. A tela precisa mostrar
+      // essa diferenca em vez de apresentar o padrao como decisao da clinica.
+      clinica.findUniqueOrThrow.mockResolvedValue(
+        clinicaFake({ horarioAtendimento: {} }),
+      );
+
+      const configuracao = await criar().configuracao(CLINICA);
+
+      expect(configuracao.horarioPadrao).toBe(true);
+      expect(configuracao.horarioAtendimento).toEqual(HORARIO_PADRAO);
+    });
+  });
+
+  describe('horario', () => {
+    it('aceita duas janelas no mesmo dia (intervalo de almoco)', async () => {
+      await criar().atualizar(admin, { horarioAtendimento: HORARIO_VALIDO });
+
+      expect(clinica.update).toHaveBeenCalled();
+    });
+
+    it('recusa fim antes do inicio', async () => {
+      await expect(
+        criar().atualizar(admin, {
+          horarioAtendimento: { '1': [{ inicio: '18:00', fim: '08:00' }] },
+        }),
+      ).rejects.toThrow(/precisa ser depois do inicio/);
+      expect(clinica.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa janelas sobrepostas, que seriam erro de digitacao', async () => {
+      await expect(
+        criar().atualizar(admin, {
+          horarioAtendimento: {
+            '1': [
+              { inicio: '08:00', fim: '13:00' },
+              { inicio: '12:00', fim: '18:00' },
+            ],
+          },
+        }),
+      ).rejects.toThrow(/se sobrepoem/);
+    });
+
+    it('recusa dia fora de 1..7', async () => {
+      await expect(
+        criar().atualizar(admin, {
+          horarioAtendimento: { '8': [{ inicio: '08:00', fim: '12:00' }] },
+        }),
+      ).rejects.toThrow(/use 1 \(segunda\) a 7 \(domingo\)/);
+    });
+
+    it('recusa hora fora do formato HH:MM', async () => {
+      await expect(
+        criar().atualizar(admin, {
+          horarioAtendimento: { '1': [{ inicio: '8h', fim: '18:00' }] },
+        }),
+      ).rejects.toThrow(/use HH:MM/);
+    });
+
+    it('recusa objeto vazio, que valeria como "nao configurado"', async () => {
+      await expect(
+        criar().atualizar(admin, { horarioAtendimento: {} }),
+      ).rejects.toThrow(/pelo menos um dia/);
+    });
+  });
+
+  describe('fuso', () => {
+    it('aceita fuso conhecido pelo runtime', async () => {
+      await criar().atualizar(admin, { fusoHorario: 'America/Manaus' });
+
+      expect(clinica.update).toHaveBeenCalled();
+    });
+
+    it('recusa fuso inexistente antes de o bot atender na hora errada', async () => {
+      await expect(
+        criar().atualizar(admin, { fusoHorario: 'America/Nao_Existe' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('permissoes', () => {
+    it('supervisor ajusta o expediente', async () => {
+      await criar().atualizar(supervisor, {
+        horarioAtendimento: HORARIO_VALIDO,
+      });
+
+      expect(clinica.update).toHaveBeenCalled();
+    });
+
+    it('supervisor nao mexe nos ids da Meta', async () => {
+      // Trocar o phone_number_id decide de qual clinica o webhook acha que a
+      // mensagem e — nao e campo para ajustar junto com o expediente.
+      await expect(
+        criar().atualizar(supervisor, { metaPhoneNumberId: '999' }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(clinica.update).not.toHaveBeenCalled();
+    });
+
+    it('admin mexe nos ids da Meta', async () => {
+      await criar().atualizar(admin, { metaPhoneNumberId: '999' });
+
+      expect(clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { metaPhoneNumberId: '999' } }),
+      );
+    });
+
+    it('numero em branco vira nulo, e nao string vazia', async () => {
+      await criar().atualizar(admin, { metaPhoneNumberId: '   ' });
+
+      expect(clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { metaPhoneNumberId: null } }),
+      );
+    });
+
+    it('numero ja usado por outra clinica vira 409', async () => {
+      clinica.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('unique', {
+          code: 'P2002',
+          clientVersion: '6.19.0',
+        }),
+      );
+
+      await expect(
+        criar().atualizar(admin, { metaPhoneNumberId: '999' }),
+      ).rejects.toThrow(ConflictException);
+    });
+  });
+});

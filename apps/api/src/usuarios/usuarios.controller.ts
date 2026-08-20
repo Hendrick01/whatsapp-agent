@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -30,6 +32,20 @@ export class UsuariosController {
     @Body() dto: CriarUsuarioDto,
   ): Promise<UsuarioPublico> {
     return this.usuarios.criar(autor, dto);
+  }
+
+  /**
+   * Reset de senha (Fase 14.5). Devolve a senha temporaria uma unica vez; o
+   * usuario cai em sessao restrita ate troca-la.
+   */
+  @Post(':id/senha')
+  @HttpCode(HttpStatus.OK)
+  @Roles(PapelUsuario.ADMIN)
+  resetarSenha(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<{ senhaTemporaria: string }> {
+    return this.usuarios.resetarSenha(autor, id);
   }
 
   @Patch(':id')

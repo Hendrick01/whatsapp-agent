@@ -21,6 +21,7 @@
     "verifica:metricas": "ts-node scripts/verifica-metricas.ts",
     "verifica:lgpd": "ts-node scripts/verifica-lgpd.ts",
     "verifica:templates": "ts-node scripts/verifica-templates.ts",
+    "verifica:configuracao": "ts-node scripts/verifica-configuracao.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },

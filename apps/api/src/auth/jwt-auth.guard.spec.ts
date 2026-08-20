@@ -6,7 +6,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado } from './auth.types';
-import { PERMITE_2FA_PENDENTE_KEY, PUBLIC_KEY } from './decorators';
+import { PUBLIC_KEY, SESSAO_RESTRITA_KEY } from './decorators';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { TokenService } from './token.service';
 
@@ -93,8 +93,8 @@ describe('JwtAuthGuard', () => {
     );
   });
 
-  describe('2FA obrigatorio pendente (ETP15)', () => {
-    /** Responde por chave, para separar @Public de @Permite2faPendente. */
+  describe('sessao restrita: 2FA pendente (ETP15) e senha temporaria (14.5)', () => {
+    /** Responde por chave, para separar @Public de @PermiteSessaoRestrita. */
     const marcarMetadados = (valores: Record<string, unknown>) =>
       jest
         .spyOn(reflector, 'getAllAndOverride')
@@ -113,14 +113,41 @@ describe('JwtAuthGuard', () => {
       );
     });
 
-    it('libera a rota marcada com @Permite2faPendente, senao nao haveria saida', async () => {
+    it('libera a rota marcada com @PermiteSessaoRestrita, senao nao haveria saida', async () => {
       marcarMetadados({
         [PUBLIC_KEY]: false,
-        [PERMITE_2FA_PENDENTE_KEY]: true,
+        [SESSAO_RESTRITA_KEY]: true,
       });
       (tokens.verificarAccessToken as jest.Mock).mockResolvedValue({
         ...usuario,
         precisa2fa: true,
+      });
+      const { context } = contextoCom('Bearer token');
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('bloqueia quem esta com senha temporaria (Fase 14.5)', async () => {
+      marcarMetadados({ [PUBLIC_KEY]: false });
+      (tokens.verificarAccessToken as jest.Mock).mockResolvedValue({
+        ...usuario,
+        deveTrocarSenha: true,
+      });
+      const { context } = contextoCom('Bearer token');
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        /Defina uma senha nova/,
+      );
+    });
+
+    it('a troca de senha continua alcancavel, senao nao haveria saida', async () => {
+      marcarMetadados({
+        [PUBLIC_KEY]: false,
+        [SESSAO_RESTRITA_KEY]: true,
+      });
+      (tokens.verificarAccessToken as jest.Mock).mockResolvedValue({
+        ...usuario,
+        deveTrocarSenha: true,
       });
       const { context } = contextoCom('Bearer token');
 

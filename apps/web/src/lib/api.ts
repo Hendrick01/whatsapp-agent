@@ -3,6 +3,8 @@ import type {
   AgendamentoDoPainel,
   CadastroDeSegundoFator,
   CampanhaPublica,
+  ConfiguracaoDaClinica,
+  HorarioAtendimento,
   ConcessaoDeManutencao,
   DesafioDeSegundoFator,
   LogDeAuditoria,
@@ -331,6 +333,38 @@ export const enviarTemplateNaConversa = (
     method: 'POST',
     body: JSON.stringify({ templateId, parametros }),
   });
+
+// ---------------------------------------------------------------------------
+// Configuração da clínica e senha (Fase 14.5)
+// ---------------------------------------------------------------------------
+
+export const obterConfiguracaoDaClinica = (): Promise<ConfiguracaoDaClinica> =>
+  apiFetch<ConfiguracaoDaClinica>('/api/clinica');
+
+export const salvarConfiguracaoDaClinica = (dados: {
+  nome?: string;
+  fusoHorario?: string;
+  horarioAtendimento?: HorarioAtendimento;
+  metaPhoneNumberId?: string;
+  metaWabaId?: string;
+}): Promise<ConfiguracaoDaClinica> =>
+  apiFetch('/api/clinica', { method: 'PATCH', body: JSON.stringify(dados) });
+
+/** Troca da própria senha. Exige a atual — é o que a diferencia do reset. */
+export const alterarSenha = (
+  senhaAtual: string,
+  novaSenha: string,
+): Promise<void> =>
+  apiFetch('/api/auth/senha', {
+    method: 'POST',
+    body: JSON.stringify({ senhaAtual, novaSenha }),
+  });
+
+/** Reset pelo admin: o servidor gera a senha e a mostra uma única vez. */
+export const resetarSenhaDeUsuario = (
+  id: string,
+): Promise<{ senhaTemporaria: string }> =>
+  apiFetch(`/api/usuarios/${id}/senha`, { method: 'POST' });
 
 // ---------------------------------------------------------------------------
 // Templates da Meta (ETP2/ETP14)

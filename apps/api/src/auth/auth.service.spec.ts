@@ -22,6 +22,7 @@ function usuarioFake(
     senhaHash,
     papel: PapelUsuario.ADMIN,
     ativo: true,
+    deveTrocarSenha: false,
     totpSegredo: null,
     totpAtivadoEm: null,
     ultimoLoginEm: null,
@@ -245,7 +246,11 @@ describe('AuthService', () => {
 
       expect(prisma.usuario.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: { senhaHash: expect.any(String) },
+          data: {
+            senhaHash: expect.any(String),
+            // Trocar a senha resolve a pendencia de senha temporaria (14.5).
+            deveTrocarSenha: false,
+          },
         }),
       );
       expect(prisma.refreshToken.updateMany).toHaveBeenCalled();

@@ -1,8 +1,10 @@
 import {
   estaEmHorarioDeAtendimento,
+  fusoValido,
   HORARIO_PADRAO,
   horarioDaClinica,
   momentoLocal,
+  problemaNoHorario,
   proximaAbertura,
 } from './horario';
 
@@ -160,5 +162,58 @@ describe('horarioDaClinica', () => {
         '3': [{ inicio: 8 }],
       }),
     ).toEqual({ '1': [{ inicio: '08:00', fim: '12:00' }] });
+  });
+});
+
+describe('validacao estrita do horario (Fase 14.5)', () => {
+  it('aceita horario bem formado, com intervalo de almoco', () => {
+    expect(
+      problemaNoHorario({
+        '1': [
+          { inicio: '08:00', fim: '12:00' },
+          { inicio: '13:00', fim: '18:00' },
+        ],
+        '6': [{ inicio: '08:00', fim: '12:00' }],
+      }),
+    ).toBeNull();
+  });
+
+  it('recusa o que o parser leniente aceitaria calado', () => {
+    // `horarioDaClinica` cai no padrao em silencio, o que em runtime protege o
+    // bot; na configuracao, aceitaria uma clinica atendendo em outro horario.
+    expect(horarioDaClinica({})).toEqual(HORARIO_PADRAO);
+    expect(problemaNoHorario({})).toMatch(/pelo menos um dia/);
+
+    expect(horarioDaClinica({ '9': [{ inicio: '08:00', fim: '12:00' }] })).toEqual(
+      HORARIO_PADRAO,
+    );
+    expect(problemaNoHorario({ '9': [] })).not.toBeNull();
+  });
+
+  it('recusa dia sem janela nenhuma', () => {
+    expect(problemaNoHorario({ '1': [] })).toMatch(/pelo menos uma janela/);
+  });
+
+  it('recusa hora impossivel', () => {
+    expect(
+      problemaNoHorario({ '1': [{ inicio: '25:00', fim: '26:00' }] }),
+    ).toMatch(/HH:MM/);
+  });
+
+  it('recusa lista no lugar do objeto', () => {
+    expect(problemaNoHorario([])).not.toBeNull();
+    expect(problemaNoHorario(null)).not.toBeNull();
+  });
+
+  describe('fuso', () => {
+    it('aceita os fusos que a clinica usaria', () => {
+      expect(fusoValido('America/Sao_Paulo')).toBe(true);
+      expect(fusoValido('America/Manaus')).toBe(true);
+      expect(fusoValido('UTC')).toBe(true);
+    });
+
+    it('recusa fuso inventado', () => {
+      expect(fusoValido('America/Nao_Existe')).toBe(false);
+    });
   });
 });

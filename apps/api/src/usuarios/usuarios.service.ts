@@ -2,9 +2,11 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
 import { paraUsuarioPublico } from '../auth/auth.service';
 import { UsuarioAutenticado, UsuarioPublico } from '../auth/auth.types';
 import { DoisFatoresService } from '../auth/dois-fatores.service';
@@ -19,6 +21,8 @@ import { AtualizarUsuarioDto, CriarUsuarioDto } from './usuarios.dto';
  */
 @Injectable()
 export class UsuariosService {
+  private readonly logger = new Logger(UsuariosService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly doisFatores: DoisFatoresService,
@@ -98,6 +102,59 @@ export class UsuariosService {
     }
 
     return this.publico(usuario);
+  }
+
+  /**
+   * Reset de senha pelo admin (Fase 14.5).
+   *
+   * Fecha o buraco de "atendente esqueceu a senha e fica travado ate alguem
+   * mexer no banco" — o caso muito mais comum que o do celular perdido, que o
+   * 2FA da Fase 14 ja resolvia com os codigos de recuperacao.
+   *
+   * A senha e **gerada aqui e mostrada uma unica vez**, no mesmo desenho da
+   * credencial de manutencao da ETP15: quem reseta entrega por um canal seguro
+   * e nao escolhe a senha de ninguem. E o usuario cai em sessao restrita ate
+   * troca-la, para que uma senha conhecida pelo administrador nao continue
+   * valendo indefinidamente.
+   */
+  async resetarSenha(
+    autor: UsuarioAutenticado,
+    id: string,
+  ): Promise<{ senhaTemporaria: string }> {
+    const alvo = await this.buscarNaClinica(autor, id);
+
+    if (alvo.id === autor.id) {
+      // Trocar a propria senha exige a atual (`POST /api/auth/senha`). Permitir
+      // o reset em si mesmo daria a um token roubado o poder de trocar a senha
+      // sem conhecer a antiga.
+      throw new ForbiddenException(
+        'Use a troca de senha para alterar a sua propria',
+      );
+    }
+
+    const senhaTemporaria = randomBytes(9).toString('base64url');
+
+    await this.prisma.$transaction([
+      this.prisma.usuario.update({
+        where: { id: alvo.id },
+        data: {
+          senhaHash: await gerarHashSenha(senhaTemporaria),
+          deveTrocarSenha: true,
+        },
+      }),
+      // As sessoes abertas caem: se a senha foi esquecida ou vazou, uma aba
+      // ainda logada e exatamente o que nao pode continuar valendo.
+      this.prisma.refreshToken.updateMany({
+        where: { usuarioId: alvo.id, revogadoEm: null },
+        data: { revogadoEm: new Date() },
+      }),
+    ]);
+
+    this.logger.warn(
+      `Senha de ${alvo.email} resetada por ${autor.email}`,
+    );
+
+    return { senhaTemporaria };
   }
 
   private async buscarNaClinica(autor: UsuarioAutenticado, id: string) {

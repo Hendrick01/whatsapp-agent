@@ -183,7 +183,12 @@ export class AuthService {
 
     await this.prisma.usuario.update({
       where: { id: usuarioId },
-      data: { senhaHash: await gerarHashSenha(novaSenha) },
+      // Trocar a senha resolve a pendencia de senha temporaria (Fase 14.5): a
+      // partir daqui so o proprio usuario conhece a senha.
+      data: {
+        senhaHash: await gerarHashSenha(novaSenha),
+        deveTrocarSenha: false,
+      },
     });
 
     await this.revogarSessoesDoUsuario(usuarioId);
@@ -202,6 +207,7 @@ export class AuthService {
       email: usuario.email,
       ...(manutencao ? { manutencao: true } : {}),
       ...(precisa2fa ? { precisa2fa: true } : {}),
+      ...(usuario.deveTrocarSenha ? { deveTrocarSenha: true } : {}),
     });
 
     const refreshToken = randomBytes(48).toString('hex');
@@ -277,5 +283,6 @@ export function paraUsuarioPublico(
     clinicaId: usuario.clinicaId,
     doisFatoresAtivo: usuario.totpAtivadoEm !== null,
     precisa2fa: precisaAtivarDoisFatores(usuario, exigir2faGestao),
+    deveTrocarSenha: usuario.deveTrocarSenha,
   };
 }

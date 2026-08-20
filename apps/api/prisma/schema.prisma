@@ -225,6 +225,11 @@ model Usuario {
   // uma queda de rede momentanea nao tire ninguem da fila.
   online    Boolean      @default(false) @map("online")
 
+  /// Senha definida pelo admin (reset), que vale uma vez: enquanto for `true`,
+  /// o token do usuario so abre a troca de senha. Sem isso, uma senha que o
+  /// administrador conhece continuaria valendo indefinidamente.
+  deveTrocarSenha Boolean @default(false) @map("deve_trocar_senha")
+
   /// Segredo TOTP do 2FA (ETP15), guardado cifrado com a mesma chave dos campos
   /// sensiveis. Diferente dos demais, e cifrado no servico e nao pela extension:
   /// `usuarios` nao passa pelo cliente escopado por clinica.

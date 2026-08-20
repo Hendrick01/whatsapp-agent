@@ -33,7 +33,7 @@ import {
   lerCookieDeRefresh,
   limparCookieDeRefresh,
 } from './cookies';
-import { Permite2faPendente, Public, UsuarioAtual } from './decorators';
+import { PermiteSessaoRestrita, Public, UsuarioAtual } from './decorators';
 import {
   CadastroDeSegundoFator,
   DoisFatoresService,
@@ -131,13 +131,15 @@ export class AuthController {
   }
 
   @Get('me')
-  @Permite2faPendente()
+  @PermiteSessaoRestrita()
   perfil(@UsuarioAtual() usuario: UsuarioAutenticado): Promise<UsuarioPublico> {
     return this.auth.perfil(usuario.id);
   }
 
+  /** Alcancavel pela sessao restrita: e a saida de quem tem senha temporaria. */
   @Post('senha')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @PermiteSessaoRestrita()
   alterarSenha(
     @UsuarioAtual() usuario: UsuarioAutenticado,
     @Body() dto: AlterarSenhaDto,
@@ -148,7 +150,7 @@ export class AuthController {
   // --- Verificacao em duas etapas (ETP15) ----------------------------------
 
   @Get('2fa')
-  @Permite2faPendente()
+  @PermiteSessaoRestrita()
   async situacaoDoSegundoFator(
     @UsuarioAtual() usuario: UsuarioAutenticado,
   ): Promise<{
@@ -169,7 +171,7 @@ export class AuthController {
 
   @Post('2fa/iniciar')
   @HttpCode(HttpStatus.OK)
-  @Permite2faPendente()
+  @PermiteSessaoRestrita()
   iniciarSegundoFator(
     @UsuarioAtual() usuario: UsuarioAutenticado,
   ): Promise<CadastroDeSegundoFator> {
@@ -178,7 +180,7 @@ export class AuthController {
 
   @Post('2fa/ativar')
   @HttpCode(HttpStatus.OK)
-  @Permite2faPendente()
+  @PermiteSessaoRestrita()
   async ativarSegundoFator(
     @UsuarioAtual() usuario: UsuarioAutenticado,
     @Body() dto: CodigoDoAppDto,

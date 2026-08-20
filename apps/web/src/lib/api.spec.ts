@@ -19,6 +19,7 @@ const sessao: Sessao = {
     clinicaId: 'c1',
     doisFatoresAtivo: false,
     precisa2fa: false,
+    deveTrocarSenha: false,
   },
 };
 

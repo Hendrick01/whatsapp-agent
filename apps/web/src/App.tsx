@@ -11,7 +11,9 @@ import { FaixaDeAviso } from './components/painel/FaixaDeAviso';
 import { PainelConversas } from './components/painel/PainelConversas';
 import { Presenca } from './components/painel/Presenca';
 import { QueueCard } from './components/QueueCard';
+import { ConfiguracaoDaClinica } from './components/clinica/ConfiguracaoDaClinica';
 import { Seguranca } from './components/seguranca/Seguranca';
+import { TrocarSenha } from './components/seguranca/TrocarSenha';
 import { TemplatesCard } from './components/templates/TemplatesCard';
 import { UsuariosCard } from './components/UsuariosCard';
 import { useAuth } from './contexts/AuthContext';
@@ -41,9 +43,10 @@ export function App() {
     return <LoginForm />;
   }
 
-  // Gestor com 2FA obrigatorio pendente (ETP15): o token dele so abre as rotas
-  // do proprio 2FA, entao mostrar o painel exibiria uma tela cheia de erro 403.
-  if (usuario.precisa2fa) {
+  // Sessao restrita: o token existe, mas so abre a rota que resolve a pendencia
+  // — mostrar o painel exibiria uma tela cheia de erro 403. Senha temporaria
+  // (Fase 14.5) vem antes do 2FA porque e a que bloqueia primeiro no servidor.
+  if (usuario.deveTrocarSenha || usuario.precisa2fa) {
     return (
       <div className="app">
         <header className="topo">
@@ -55,7 +58,11 @@ export function App() {
           </div>
         </header>
         <div className="container">
-          <Seguranca bloqueante />
+          {usuario.deveTrocarSenha ? (
+            <TrocarSenha obrigatoria />
+          ) : (
+            <Seguranca bloqueante />
+          )}
         </div>
       </div>
     );
@@ -222,12 +229,16 @@ function Diagnostico() {
       {/* Verificacao em duas etapas fica aqui porque e configuracao da propria
           conta, disponivel a qualquer papel — nao so a quem e obrigado. */}
       <Seguranca />
+      <TrocarSenha />
+      {podeVerEquipe && (
+        <ConfiguracaoDaClinica ehAdmin={usuario?.papel === 'ADMIN'} />
+      )}
       <AutomacoesCard />
       {/* Templates ficam ao lado das automacoes porque sao o mesmo assunto: o
           que o sistema envia em nome da clinica. Sem template aprovado, tres
           das quatro regras da ETP14 nao disparam. */}
       {podeVerEquipe && <TemplatesCard />}
-      {podeVerEquipe && <UsuariosCard />}
+      {podeVerEquipe && <UsuariosCard ehAdmin={usuario?.papel === 'ADMIN'} />}
       <QueueCard
         socketId={socketId}
         logs={logs}

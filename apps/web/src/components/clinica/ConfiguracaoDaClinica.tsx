@@ -1,0 +1,261 @@
+import { useCallback, useEffect, useState } from 'react';
+import * as api from '../../lib/api';
+import { ApiError } from '../../lib/api';
+import type {
+  ConfiguracaoDaClinica as Configuracao,
+  HorarioAtendimento,
+  JanelaAtendimento,
+} from '../../types';
+
+const DIAS: Array<{ chave: string; nome: string }> = [
+  { chave: '1', nome: 'Segunda' },
+  { chave: '2', nome: 'Terça' },
+  { chave: '3', nome: 'Quarta' },
+  { chave: '4', nome: 'Quinta' },
+  { chave: '5', nome: 'Sexta' },
+  { chave: '6', nome: 'Sábado' },
+  { chave: '7', nome: 'Domingo' },
+];
+
+const JANELA_PADRAO: JanelaAtendimento = { inicio: '08:00', fim: '18:00' };
+
+/**
+ * Configuração da clínica (Fase 14.5).
+ *
+ * Até aqui, horário de atendimento, fuso e ids da Meta só existiam via seed ou
+ * SQL — mudar o expediente exigia um desenvolvedor, e o horário manda direto no
+ * comportamento do bot (ETP11).
+ *
+ * Os ids da Meta só aparecem para ADMIN: trocar o `phone_number_id` decide de
+ * qual clínica o webhook acha que a mensagem é, e não é campo para mexer junto
+ * com o expediente.
+ */
+export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
+  const [configuracao, setConfiguracao] = useState<Configuracao | null>(null);
+  const [horario, setHorario] = useState<HorarioAtendimento>({});
+  const [fuso, setFuso] = useState('');
+  const [phoneNumberId, setPhoneNumberId] = useState('');
+  const [wabaId, setWabaId] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvo, setSalvo] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+
+  const carregar = useCallback(async () => {
+    try {
+      const atual = await api.obterConfiguracaoDaClinica();
+
+      setConfiguracao(atual);
+      setHorario(atual.horarioAtendimento);
+      setFuso(atual.fusoHorario);
+      setPhoneNumberId(atual.metaPhoneNumberId ?? '');
+      setWabaId(atual.metaWabaId ?? '');
+    } catch (causa) {
+      setErro(causa instanceof ApiError ? causa.message : 'Falha ao carregar');
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+
+  const mexer = (novo: HorarioAtendimento) => {
+    setHorario(novo);
+    setSalvo(false);
+  };
+
+  const alternarDia = (chave: string) => {
+    const copia = { ...horario };
+
+    if (copia[chave]) {
+      delete copia[chave];
+    } else {
+      copia[chave] = [{ ...JANELA_PADRAO }];
+    }
+
+    mexer(copia);
+  };
+
+  const ajustarJanela = (
+    chave: string,
+    indice: number,
+    campo: keyof JanelaAtendimento,
+    valor: string,
+  ) => {
+    const janelas = [...(horario[chave] ?? [])];
+    janelas[indice] = { ...janelas[indice], [campo]: valor };
+    mexer({ ...horario, [chave]: janelas });
+  };
+
+  const salvar = async () => {
+    setErro(null);
+    setSalvando(true);
+
+    try {
+      const atualizada = await api.salvarConfiguracaoDaClinica({
+        fusoHorario: fuso,
+        horarioAtendimento: horario,
+        ...(ehAdmin
+          ? { metaPhoneNumberId: phoneNumberId, metaWabaId: wabaId }
+          : {}),
+      });
+
+      setConfiguracao(atualizada);
+      setSalvo(true);
+    } catch (causa) {
+      setErro(causa instanceof ApiError ? causa.message : 'Falha ao salvar');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  if (!configuracao) {
+    return (
+      <section className="card">
+        <h2>Clínica</h2>
+        {erro ? <p className="erro">{erro}</p> : <p className="muted">Carregando…</p>}
+      </section>
+    );
+  }
+
+  return (
+    <section className="card">
+      <h2>Clínica</h2>
+      <p className="subtitle">{configuracao.nome}</p>
+
+      {configuracao.horarioPadrao && (
+        <p className="aviso">
+          O horário abaixo é o padrão do sistema, não uma configuração da
+          clínica. Salve para que ele passe a valer de verdade.
+        </p>
+      )}
+
+      <h3>Horário de atendimento</h3>
+      <p className="subtitle">
+        Fora dele o bot informa quando a clínica volta e encerra a conversa. Dois
+        blocos no mesmo dia servem para o intervalo de almoço.
+      </p>
+
+      <ul className="dias">
+        {DIAS.map((dia) => {
+          const janelas = horario[dia.chave];
+
+          return (
+            <li key={dia.chave} className="dia">
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={Boolean(janelas)}
+                  onChange={() => alternarDia(dia.chave)}
+                />
+                {dia.nome}
+              </label>
+
+              {janelas?.map((janela, indice) => (
+                <div className="janela" key={indice}>
+                  <label htmlFor={`inicio-${dia.chave}-${indice}`} className="oculto">
+                    Início {dia.nome} bloco {indice + 1}
+                  </label>
+                  <input
+                    id={`inicio-${dia.chave}-${indice}`}
+                    type="time"
+                    value={janela.inicio}
+                    onChange={(evento) =>
+                      ajustarJanela(dia.chave, indice, 'inicio', evento.target.value)
+                    }
+                  />
+                  <span className="muted">até</span>
+                  <label htmlFor={`fim-${dia.chave}-${indice}`} className="oculto">
+                    Fim {dia.nome} bloco {indice + 1}
+                  </label>
+                  <input
+                    id={`fim-${dia.chave}-${indice}`}
+                    type="time"
+                    value={janela.fim}
+                    onChange={(evento) =>
+                      ajustarJanela(dia.chave, indice, 'fim', evento.target.value)
+                    }
+                  />
+                  {janelas.length > 1 && (
+                    <button
+                      className="secundario"
+                      aria-label={`Remover bloco ${indice + 1} de ${dia.nome}`}
+                      onClick={() =>
+                        mexer({
+                          ...horario,
+                          [dia.chave]: janelas.filter((_, i) => i !== indice),
+                        })
+                      }
+                    >
+                      −
+                    </button>
+                  )}
+                </div>
+              ))}
+
+              {janelas && janelas.length < 2 && (
+                <button
+                  className="secundario"
+                  onClick={() =>
+                    mexer({
+                      ...horario,
+                      [dia.chave]: [...janelas, { inicio: '13:00', fim: '18:00' }],
+                    })
+                  }
+                >
+                  Intervalo
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <label htmlFor="fuso">Fuso horário</label>
+      <input
+        id="fuso"
+        value={fuso}
+        onChange={(evento) => {
+          setFuso(evento.target.value);
+          setSalvo(false);
+        }}
+      />
+
+      {ehAdmin && (
+        <>
+          <h3>Integração com a Meta</h3>
+          <p className="subtitle">
+            É por estes ids que o webhook descobre de quem é a mensagem. Mexa
+            apenas ao trocar o número da clínica.
+          </p>
+
+          <label htmlFor="phone-number-id">Phone number ID</label>
+          <input
+            id="phone-number-id"
+            value={phoneNumberId}
+            onChange={(evento) => {
+              setPhoneNumberId(evento.target.value);
+              setSalvo(false);
+            }}
+          />
+
+          <label htmlFor="waba-id">WABA ID</label>
+          <input
+            id="waba-id"
+            value={wabaId}
+            onChange={(evento) => {
+              setWabaId(evento.target.value);
+              setSalvo(false);
+            }}
+          />
+        </>
+      )}
+
+      {erro && <p className="erro">{erro}</p>}
+      {salvo && <p className="sucesso">Configuração salva.</p>}
+
+      <button onClick={() => void salvar()} disabled={salvando}>
+        {salvando ? 'Salvando…' : 'Salvar'}
+      </button>
+    </section>
+  );
+}

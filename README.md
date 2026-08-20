@@ -142,6 +142,9 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | GET    | `/api/usuarios`          | ADMIN, SUPERVISOR | Usuários da clínica                              |
 | POST   | `/api/usuarios`          | ADMIN             | Cria usuário                                     |
 | PATCH  | `/api/usuarios/:id`      | ADMIN             | Altera nome, papel ou situação                   |
+| POST   | `/api/usuarios/:id/senha` | ADMIN            | Reseta a senha (devolve uma temporária)          |
+| GET    | `/api/clinica`           | ADMIN, SUPERVISOR | Horário de atendimento, fuso e ids da Meta       |
+| PATCH  | `/api/clinica`           | ADMIN, SUPERVISOR | Altera a configuração (ids da Meta: só ADMIN)    |
 | POST   | `/api/system/queue-ping` | ADMIN             | Enfileira um job de teste                        |
 | GET    | `/api/fila`              | atendimento       | Conversas aguardando, mais antiga primeiro       |
 | GET    | `/api/fila/minhas`       | atendimento       | Minhas conversas + minutos até a auto-liberação  |
@@ -608,6 +611,55 @@ API e o Postgres de verdade: cookie httpOnly, trilha sem valores, 2FA barrando e
 liberando, retenção anonimizando quem passou do prazo e poupando quem não,
 acesso de manutenção nascendo e vencendo, e 403 de atendente entrando na trilha.
 
+## Configuração da clínica e senhas (Fase 14.5)
+
+### Horário de atendimento
+
+Até esta fase, `horario_atendimento`, `fuso_horario` e os ids da Meta só
+existiam via seed ou SQL — mudar o expediente, coisa que a recepção faz sozinha
+em qualquer sistema, exigia um desenvolvedor. E o horário manda direto no
+comportamento do bot (ETP11).
+
+**Duas posturas opostas sobre o mesmo dado**, e é de propósito
+(`atendimento/horario.ts`):
+
+- `horarioDaClinica` (runtime) é **leniente**: JSON estranho no banco não pode
+  derrubar o bot, então cai no padrão.
+- `problemaNoHorario` (configuração) é **estrito**: cair no padrão em silêncio
+  na hora de salvar seria o pior comportamento possível — a clínica
+  configuraria o horário, o sistema aceitaria e continuaria atendendo em outro.
+
+O validador recusa dia fora de 1–7, hora fora de `HH:MM`, fim antes do início,
+janelas sobrepostas no mesmo dia (duas janelas são o intervalo de almoço;
+sobrepostas são erro de digitação) e objeto vazio — que valeria como "não
+configurado". A tela mostra explicitamente quando o que está valendo é o padrão
+do sistema, e não uma escolha da clínica.
+
+**Permissão dividida:** horário e fuso são **operação** (ADMIN ou SUPERVISOR);
+os ids da Meta são **integração** (só ADMIN). Trocar o `phone_number_id` decide
+de qual clínica o webhook acha que a mensagem é — não é campo para mexer junto
+com o expediente. Número já vinculado a outra clínica devolve 409.
+
+### Reset de senha
+
+O 2FA da Fase 14 resolveu o caso do celular perdido (códigos de recuperação);
+faltava o muito mais comum: esquecer a senha. `POST /api/usuarios/:id/senha`
+(ADMIN) **gera** a senha no servidor e a mostra uma única vez — mesmo desenho da
+credencial de manutenção da ETP15, então quem reseta entrega por um canal seguro
+e não escolhe a senha de ninguém. As sessões abertas do usuário caem junto.
+
+O usuário entra com ela e cai em **sessão restrita**: o token é válido, mas só
+abre `/api/auth/me` e a troca de senha, até que ele escolha a sua. Sem isso, uma
+senha que o administrador conhece continuaria valendo indefinidamente.
+
+Sessão restrita é o mesmo mecanismo do 2FA obrigatório, generalizado nesta fase
+(`@PermiteSessaoRestrita`): token válido que só serve para resolver a pendência
+que o restringe. Resetar a própria senha é recusado — para isso existe a troca,
+que exige a senha atual; permitir daria a um token roubado o poder de trocar a
+senha sem conhecer a antiga.
+
+Verificação: `npm run verifica:configuracao -w @whatsapp-agent/api`.
+
 ## Templates da Meta (ETP2/ETP14)
 
 Fora da janela de 24 h **só template aprovado sai**. Esta parte foi aberta na
@@ -660,10 +712,9 @@ test:api` só a API.
 
 Ordem completa no Notion ("Ordem de Implementação").
 
-**Fase 14.5 — buracos operacionais** (em andamento): templates e envio de
-template ✅; ainda faltam a configuração da clínica pelo painel (horário de
-atendimento, fuso e ids da Meta hoje só existem via seed/SQL) e o reset de senha
-pelo admin.
+**Fase 14.5 — buracos operacionais**: templates e envio de template ✅,
+configuração da clínica ✅, reset de senha ✅. Resta só o item opcional (limite
+de tentativas no login), que nenhuma ETP pede.
 
 **Fase 15 — preparação de deploy** (ETP16): staging, CI/CD, backup diário e
 teste de restauração. Continua bloqueada pela escolha de hospedagem, que também

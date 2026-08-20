@@ -8,7 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { UsuarioAutenticado } from './auth.types';
-import { PERMITE_2FA_PENDENTE_KEY, PUBLIC_KEY } from './decorators';
+import { PUBLIC_KEY, SESSAO_RESTRITA_KEY } from './decorators';
 import { TokenService } from './token.service';
 
 /**
@@ -43,18 +43,22 @@ export class JwtAuthGuard implements CanActivate {
     const usuario = await this.tokens.verificarAccessToken(token);
     request.usuario = usuario;
 
-    // Gestor com 2FA obrigatorio pendente (ETP15) tem token valido, mas ele so
-    // serve para cadastrar o segundo fator.
-    if (usuario.precisa2fa) {
+    // Sessao restrita: o token e valido, mas so serve para resolver a pendencia
+    // que o restringe. Ver `PermiteSessaoRestrita`.
+    const pendencia = usuario.deveTrocarSenha
+      ? 'Defina uma senha nova para continuar'
+      : usuario.precisa2fa
+        ? 'Ative a verificacao em duas etapas para continuar'
+        : null;
+
+    if (pendencia) {
       const liberada = this.reflector.getAllAndOverride<boolean>(
-        PERMITE_2FA_PENDENTE_KEY,
+        SESSAO_RESTRITA_KEY,
         [context.getHandler(), context.getClass()],
       );
 
       if (!liberada) {
-        throw new ForbiddenException(
-          'Ative a verificacao em duas etapas para continuar',
-        );
+        throw new ForbiddenException(pendencia);
       }
     }
 

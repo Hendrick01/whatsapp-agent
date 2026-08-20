@@ -28,6 +28,8 @@ export interface UsuarioPublico {
   doisFatoresAtivo: boolean;
   /** Gestor que precisa ativar o 2FA antes de usar o resto do painel. */
   precisa2fa: boolean;
+  /** Está com senha temporária: precisa trocá-la antes de usar o painel. */
+  deveTrocarSenha: boolean;
 }
 
 /**
@@ -48,6 +50,30 @@ export interface DesafioDeSegundoFator {
 export type ResultadoDeLogin =
   | { tipo: 'sessao'; sessao: Sessao }
   | { tipo: 'desafio'; desafio: DesafioDeSegundoFator };
+
+// ---------------------------------------------------------------------------
+// Configuração da clínica — Fase 14.5
+// ---------------------------------------------------------------------------
+
+/** Janela de atendimento em horário local, `HH:MM`. */
+export interface JanelaAtendimento {
+  inicio: string;
+  fim: string;
+}
+
+/** Chave = dia ISO da semana (1 = segunda … 7 = domingo). Dia ausente = fechado. */
+export type HorarioAtendimento = Record<string, JanelaAtendimento[]>;
+
+export interface ConfiguracaoDaClinica {
+  id: string;
+  nome: string;
+  fusoHorario: string;
+  horarioAtendimento: HorarioAtendimento;
+  /** `true` quando o que vale é o padrão, e não algo que alguém configurou. */
+  horarioPadrao: boolean;
+  metaPhoneNumberId: string | null;
+  metaWabaId: string | null;
+}
 
 // ---------------------------------------------------------------------------
 // Templates da Meta (ETP2/ETP14) — Fase 14.5

@@ -203,3 +203,88 @@ export function horarioDaClinica(valor: unknown): HorarioAtendimento {
 
   return Object.keys(horario).length > 0 ? horario : HORARIO_PADRAO;
 }
+
+/**
+ * Validacao estrita, usada quando alguem **configura** o horario pelo painel.
+ *
+ * Existe separada de `horarioDaClinica` porque as duas precisam de posturas
+ * opostas: em runtime, um JSON estranho no banco nao pode derrubar o bot, entao
+ * o parser e leniente e cai no padrao. Na hora de salvar, cair no padrao em
+ * silencio e o pior comportamento possivel — a clinica configuraria o horario,
+ * o sistema aceitaria e continuaria atendendo em outro horario, sem avisar.
+ *
+ * Devolve o motivo da recusa, ou `null` quando o horario serve.
+ */
+export function problemaNoHorario(valor: unknown): string | null {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) {
+    return 'Informe o horario como um objeto por dia da semana';
+  }
+
+  const dias = Object.entries(valor as Record<string, unknown>);
+
+  if (dias.length === 0) {
+    // Objeto vazio significa "nao configurado" para o parser em runtime, que
+    // entao usa o padrao. Aceitar aqui criaria uma clinica que jura estar
+    // fechada e atende de segunda a sabado.
+    return 'Informe pelo menos um dia de atendimento';
+  }
+
+  for (const [dia, janelas] of dias) {
+    if (!/^[1-7]$/.test(dia)) {
+      return `Dia "${dia}" invalido: use 1 (segunda) a 7 (domingo)`;
+    }
+
+    if (!Array.isArray(janelas) || janelas.length === 0) {
+      return `O dia ${dia} precisa de pelo menos uma janela, ou deve ser omitido para ficar fechado`;
+    }
+
+    const minutos: Array<{ inicio: number; fim: number }> = [];
+
+    for (const janela of janelas) {
+      if (
+        typeof janela !== 'object' ||
+        janela === null ||
+        typeof (janela as JanelaAtendimento).inicio !== 'string' ||
+        typeof (janela as JanelaAtendimento).fim !== 'string'
+      ) {
+        return `Janela invalida no dia ${dia}: informe inicio e fim`;
+      }
+
+      const { inicio, fim } = janela as JanelaAtendimento;
+      const comeco = minutosDe(inicio);
+      const termino = minutosDe(fim);
+
+      if (comeco === undefined || termino === undefined) {
+        return `Horario invalido no dia ${dia}: use HH:MM (veio "${inicio}" e "${fim}")`;
+      }
+
+      if (comeco >= termino) {
+        return `No dia ${dia}, o fim (${fim}) precisa ser depois do inicio (${inicio})`;
+      }
+
+      minutos.push({ inicio: comeco, fim: termino });
+    }
+
+    // Duas janelas no mesmo dia sao o intervalo de almoco; sobrepostas sao erro
+    // de digitacao, e o bot atenderia pela primeira que casasse.
+    const ordenadas = [...minutos].sort((a, b) => a.inicio - b.inicio);
+
+    for (let i = 1; i < ordenadas.length; i += 1) {
+      if (ordenadas[i].inicio < ordenadas[i - 1].fim) {
+        return `As janelas do dia ${dia} se sobrepoem`;
+      }
+    }
+  }
+
+  return null;
+}
+
+/** Fuso reconhecido pelo runtime — errar aqui atenderia no horario errado. */
+export function fusoValido(fuso: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: fuso });
+    return true;
+  } catch {
+    return false;
+  }
+}

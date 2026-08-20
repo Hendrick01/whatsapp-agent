@@ -85,6 +85,7 @@ export class TokenService {
         email: payload.email,
         manutencao: payload.manutencao,
         precisa2fa: payload.precisa2fa,
+        deveTrocarSenha: payload.deveTrocarSenha,
       };
     } catch {
       throw new UnauthorizedException('Token invalido ou expirado');
