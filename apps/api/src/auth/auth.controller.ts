@@ -8,10 +8,11 @@ import {
   Req,
   Res,
   UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
-import { Auditar, SemAuditoria } from '../auditoria/auditoria.decorators';
+import { SemAuditoria } from '../auditoria/auditoria.decorators';
 import { JwtConfig } from '../config/configuration';
 import { AuthService } from './auth.service';
 import {
@@ -33,6 +34,12 @@ import {
   lerCookieDeRefresh,
   limparCookieDeRefresh,
 } from './cookies';
+import {
+  ipDaRequisicao,
+  LimiteDeTentativasGuard,
+  marcarRetryAfter,
+} from './limite-tentativas.guard';
+import { BloqueioDeLoginException } from './tentativas.service';
 import { PermiteSessaoRestrita, Public, UsuarioAtual } from './decorators';
 import {
   CadastroDeSegundoFator,
@@ -56,15 +63,23 @@ export class AuthController {
     this.jwt = config.getOrThrow<JwtConfig>('jwt');
   }
 
+  /**
+   * A trilha de auditoria desta rota (ETP15) e escrita pelo AuthService, e nao
+   * pelo interceptor: rota publica nao tem usuario resolvido por guard nenhum,
+   * entao o interceptor passa reto. Ver `ACAO_LOGIN` la.
+   */
   @Public()
+  @UseGuards(LimiteDeTentativasGuard)
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @Auditar({ recurso: 'sessao' })
   async login(
     @Body() dto: LoginDto,
+    @Req() requisicao: Request,
     @Res({ passthrough: true }) resposta: Response,
   ): Promise<RespostaDeSessao | DesafioDeSegundoFator> {
-    const resultado = await this.auth.login(dto.email, dto.senha);
+    const resultado = await comRetryAfter(resposta, () =>
+      this.auth.login(dto.email, dto.senha, origemDa(requisicao)),
+    );
 
     return ehDesafio(resultado)
       ? resultado
@@ -73,14 +88,21 @@ export class AuthController {
 
   /** Segunda etapa do login de quem tem 2FA ativo (ETP15). */
   @Public()
+  @UseGuards(LimiteDeTentativasGuard)
   @Post('login/2fa')
   @HttpCode(HttpStatus.OK)
-  @Auditar({ recurso: 'sessao' })
   async concluirLogin(
     @Body() dto: SegundoFatorDto,
+    @Req() requisicao: Request,
     @Res({ passthrough: true }) resposta: Response,
   ): Promise<RespostaDeSessao> {
-    const sessao = await this.auth.concluirSegundoFator(dto.desafio, dto.codigo);
+    const sessao = await comRetryAfter(resposta, () =>
+      this.auth.concluirSegundoFator(
+        dto.desafio,
+        dto.codigo,
+        origemDa(requisicao),
+      ),
+    );
 
     return this.responderSessao(sessao, resposta);
   }
@@ -230,3 +252,29 @@ export class AuthController {
     return publica;
   }
 }
+
+/**
+ * Manda o `Retry-After` quando foi esta tentativa que estourou o limite. O
+ * guard cuida das requisicoes que ja chegam bloqueadas; aqui e o caso em que o
+ * bloqueio nasce no meio da propria requisicao, depois do guard ter passado.
+ */
+async function comRetryAfter<T>(
+  resposta: Response,
+  acao: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await acao();
+  } catch (erro) {
+    if (erro instanceof BloqueioDeLoginException) {
+      marcarRetryAfter(resposta, erro.segundos);
+    }
+
+    throw erro;
+  }
+}
+
+/** Quem esta tentando entrar, para o limite de tentativas e para a trilha. */
+const origemDa = (requisicao: Request) => ({
+  ip: ipDaRequisicao(requisicao),
+  userAgent: requisicao.get('user-agent') ?? null,
+});

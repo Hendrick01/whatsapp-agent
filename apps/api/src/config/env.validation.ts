@@ -78,6 +78,26 @@ export const envSchema = z.object({
   // Teto do acesso de manutencao/suporte (ETP15): nenhuma concessao pode durar
   // mais que isso, mesmo que quem criou peca mais.
   MANUTENCAO_MAX_HORAS: z.coerce.number().int().positive().default(8),
+
+  // --- Limite de tentativas de login (Fase 14.5) --------------------------
+  // Falhas seguidas na mesma conta antes do bloqueio temporario. Cinco cobre o
+  // erro honesto (senha antiga, caps lock) sem dar orcamento a um script.
+  LOGIN_MAX_TENTATIVAS: z.coerce.number().int().positive().default(5),
+  // Falhas seguidas do mesmo IP somando todas as contas. Maior que o limite por
+  // conta porque a clinica inteira sai pelo mesmo IP: e o teto que barra uma
+  // senha comum espalhada por muitos e-mails, nao o erro de digitacao.
+  LOGIN_MAX_TENTATIVAS_IP: z.coerce.number().int().positive().default(20),
+  LOGIN_JANELA_MINUTOS: z.coerce.number().int().positive().default(15),
+  LOGIN_BLOQUEIO_MINUTOS: z.coerce.number().int().positive().default(15),
+  // Teto da escalada: cada bloqueio novo em 24h dobra o anterior ate aqui.
+  LOGIN_BLOQUEIO_MAX_MINUTOS: z.coerce.number().int().positive().default(60),
+
+  // Proxies confiaveis (`1`, `loopback`, uma lista de IPs...). Vazio significa
+  // "ninguem": o Express ignora o X-Forwarded-For e usa o IP da conexao. Sem
+  // proxy na frente e o unico valor seguro — confiar no cabecalho deixaria
+  // qualquer cliente forjar o proprio IP e escapar do limite por IP. A Fase 15
+  // preenche isso quando existir Nginx/Cloudflare.
+  TRUST_PROXY: z.string().default(''),
 });
 
 /** Variaveis sem as quais o endurecimento da ETP15 seria so aparencia. */

@@ -1,11 +1,16 @@
 import { ConfigService } from '@nestjs/config';
 import { UnauthorizedException } from '@nestjs/common';
 import { PapelUsuario } from '@prisma/client';
+import { AuditoriaService } from '../auditoria/auditoria.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { Sessao } from './auth.types';
 import { DoisFatoresService } from './dois-fatores.service';
 import { gerarHashSenha } from './senha';
+import {
+  BloqueioDeLoginException,
+  TentativasDeLoginService,
+} from './tentativas.service';
 import { TokenService } from './token.service';
 
 const SENHA = 'senha-correta';
@@ -69,6 +74,15 @@ describe('AuthService', () => {
     verificarDesafioDeSegundoFator: jest.fn(),
   };
 
+  // O limite de tentativas tem testes proprios (limite-tentativas.spec e
+  // tentativas.service.spec); aqui interessa so que o login chame o contador.
+  const tentativas = {
+    registrarFalha: jest.fn().mockResolvedValue(0),
+    registrarSucesso: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const auditoria = { registrar: jest.fn().mockResolvedValue(undefined) };
+
   const config = {
     getOrThrow: () => ({
       secret: 'x'.repeat(32),
@@ -82,8 +96,27 @@ describe('AuthService', () => {
       prisma as unknown as PrismaService,
       tokens as unknown as TokenService,
       doisFatores as unknown as DoisFatoresService,
+      tentativas as unknown as TentativasDeLoginService,
+      auditoria as unknown as AuditoriaService,
       config as unknown as ConfigService,
     );
+
+  /** Servico com o 2FA respondendo "ativo" para este usuario. */
+  function comDoisFatoresAtivo(confere = true) {
+    return new AuthService(
+      prisma as unknown as PrismaService,
+      tokens as unknown as TokenService,
+      {
+        ativo: () => true,
+        precisaAtivar: () => false,
+        exigidoParaGestao: true,
+        conferir: jest.fn().mockResolvedValue(confere),
+      } as unknown as DoisFatoresService,
+      tentativas as unknown as TentativasDeLoginService,
+      auditoria as unknown as AuditoriaService,
+      config as unknown as ConfigService,
+    );
+  }
 
   beforeAll(async () => {
     senhaHash = await gerarHashSenha(SENHA);
@@ -91,6 +124,7 @@ describe('AuthService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    tentativas.registrarFalha.mockResolvedValue(0);
     tokens.emitirAccessToken.mockResolvedValue('access-token');
     prisma.refreshToken.create.mockResolvedValue({});
     prisma.usuario.update.mockResolvedValue({});
@@ -165,6 +199,128 @@ describe('AuthService', () => {
       await expect(
         criarServico().login('admin@clinica.local', SENHA),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('limite de tentativas (Fase 14.5)', () => {
+    const origem = { ip: '203.0.113.7', userAgent: 'painel' };
+
+    it('conta a falha de senha e registra a tentativa na trilha', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+
+      await expect(
+        criarServico().login('admin@clinica.local', 'errada', origem),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(tentativas.registrarFalha).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'admin@clinica.local', ...origem }),
+      );
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({ recurso: 'sessao', statusHttp: 401 }),
+      );
+    });
+
+    it('conta tambem o e-mail que nao existe, senao o bloqueio denunciaria quem existe', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(null);
+
+      await expect(
+        criarServico().login('ninguem@clinica.local', SENHA, origem),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(tentativas.registrarFalha).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'ninguem@clinica.local' }),
+      );
+      // Sem clinica conhecida nao ha onde gravar — e nao e dado de ninguem.
+      expect(auditoria.registrar).not.toHaveBeenCalled();
+    });
+
+    it('a tentativa que bloqueia ja responde 429, e nao 401', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+      tentativas.registrarFalha.mockResolvedValue(900);
+
+      const promessa = criarServico().login(
+        'admin@clinica.local',
+        'errada',
+        origem,
+      );
+
+      // Responder 401 aqui esconderia o bloqueio ate a tentativa seguinte.
+      await expect(promessa).rejects.toBeInstanceOf(BloqueioDeLoginException);
+      await promessa.catch((erro: BloqueioDeLoginException) => {
+        expect(erro.getStatus()).toBe(429);
+        expect(erro.segundos).toBe(900);
+      });
+
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          statusHttp: 429,
+          detalhes: { bloqueadoPorSegundos: 900 },
+        }),
+      );
+    });
+
+    it('e-mail inexistente que bloqueia responde igual ao que existe', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(null);
+      tentativas.registrarFalha.mockResolvedValue(900);
+
+      // Status diferente por aqui seria um oraculo de quais e-mails existem.
+      await expect(
+        criarServico().login('ninguem@clinica.local', SENHA, origem),
+      ).rejects.toBeInstanceOf(BloqueioDeLoginException);
+    });
+
+    it('o login que da certo zera o contador e entra na trilha', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+
+      await criarServico().login('admin@clinica.local', SENHA, origem);
+
+      expect(tentativas.registrarSucesso).toHaveBeenCalledWith({
+        email: 'admin@clinica.local',
+      });
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recurso: 'sessao',
+          statusHttp: 200,
+          ip: '203.0.113.7',
+        }),
+      );
+    });
+
+    it('senha certa com 2FA pendente ainda nao zera o contador', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+
+      await comDoisFatoresAtivo().login('admin@clinica.local', SENHA, origem);
+
+      // Senao acertar a senha limparia o rastro do ataque antes da 2a etapa.
+      expect(tentativas.registrarSucesso).not.toHaveBeenCalled();
+    });
+
+    it('codigo errado do 2FA conta no desafio, nao so na conta', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+      tokens.verificarDesafioDeSegundoFator.mockResolvedValue('u1');
+
+      await expect(
+        comDoisFatoresAtivo(false).concluirSegundoFator('desafio', '000000', origem),
+      ).rejects.toThrow('Codigo invalido');
+
+      expect(tentativas.registrarFalha).toHaveBeenCalledWith(
+        expect.objectContaining({
+          desafio: 'desafio',
+          email: 'admin@clinica.local',
+        }),
+      );
+    });
+
+    it('o 2FA concluido zera conta e desafio', async () => {
+      prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));
+      tokens.verificarDesafioDeSegundoFator.mockResolvedValue('u1');
+
+      await comDoisFatoresAtivo().concluirSegundoFator('desafio', '123456');
+
+      expect(tentativas.registrarSucesso).toHaveBeenCalledWith({
+        email: 'admin@clinica.local',
+        desafio: 'desafio',
+      });
     });
   });
 
@@ -269,20 +425,6 @@ describe('AuthService', () => {
   });
 
   describe('segundo fator (ETP15)', () => {
-    /** Servico com o 2FA respondendo "ativo" para este usuario. */
-    function comDoisFatoresAtivo(confere = true) {
-      return new AuthService(
-        prisma as unknown as PrismaService,
-        tokens as unknown as TokenService,
-        {
-          ativo: () => true,
-          precisaAtivar: () => false,
-          exigidoParaGestao: true,
-          conferir: jest.fn().mockResolvedValue(confere),
-        } as unknown as DoisFatoresService,
-        config as unknown as ConfigService,
-      );
-    }
 
     it('login com 2FA ativo devolve desafio, nao sessao', async () => {
       prisma.usuario.findUnique.mockResolvedValue(usuarioFake(senhaHash));

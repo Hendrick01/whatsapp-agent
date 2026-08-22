@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -13,7 +14,7 @@ import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado, UsuarioPublico } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
 import { AtualizarUsuarioDto, CriarUsuarioDto } from './usuarios.dto';
-import { UsuariosService } from './usuarios.service';
+import { UsuarioDaEquipe, UsuariosService } from './usuarios.service';
 
 @Controller('usuarios')
 export class UsuariosController {
@@ -21,7 +22,7 @@ export class UsuariosController {
 
   @Get()
   @Roles(PapelUsuario.ADMIN, PapelUsuario.SUPERVISOR)
-  listar(@UsuarioAtual() autor: UsuarioAutenticado): Promise<UsuarioPublico[]> {
+  listar(@UsuarioAtual() autor: UsuarioAutenticado): Promise<UsuarioDaEquipe[]> {
     return this.usuarios.listar(autor);
   }
 
@@ -46,6 +47,21 @@ export class UsuariosController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ senhaTemporaria: string }> {
     return this.usuarios.resetarSenha(autor, id);
+  }
+
+  /**
+   * Libera a conta barrada pelo limite de tentativas (Fase 14.5). Supervisor
+   * tambem pode: quem percebe o atendente travado no meio do turno e quem esta
+   * do lado dele, e o admin pode nao estar na clinica.
+   */
+  @Delete(':id/bloqueio')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Roles(PapelUsuario.ADMIN, PapelUsuario.SUPERVISOR)
+  liberarBloqueio(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    return this.usuarios.liberarBloqueio(autor, id);
   }
 
   @Patch(':id')

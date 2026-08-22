@@ -11,8 +11,20 @@ import { paraUsuarioPublico } from '../auth/auth.service';
 import { UsuarioAutenticado, UsuarioPublico } from '../auth/auth.types';
 import { DoisFatoresService } from '../auth/dois-fatores.service';
 import { gerarHashSenha } from '../auth/senha';
+import { TentativasDeLoginService } from '../auth/tentativas.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AtualizarUsuarioDto, CriarUsuarioDto } from './usuarios.dto';
+
+/**
+ * Usuario como a tela da equipe precisa ver: com o bloqueio de login (Fase
+ * 14.5), que nao mora no banco e sim no contador do Redis. Fica fora do
+ * `UsuarioPublico` de proposito — na resposta do login o campo seria sempre
+ * falso, e um campo que so vale em um lugar confunde nos outros.
+ */
+export interface UsuarioDaEquipe extends UsuarioPublico {
+  /** Segundos restantes do bloqueio por tentativas de login; 0 quando livre. */
+  bloqueadoPorSegundos: number;
+}
 
 /**
  * Toda consulta e escopada pelo `clinicaId` do token — nunca por um id vindo do
@@ -26,6 +38,7 @@ export class UsuariosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly doisFatores: DoisFatoresService,
+    private readonly tentativas: TentativasDeLoginService,
   ) {}
 
   /** Atalho para nao repetir a flag de 2FA em cada mapeamento. */
@@ -33,13 +46,23 @@ export class UsuariosService {
     return paraUsuarioPublico(usuario, this.doisFatores.exigidoParaGestao);
   }
 
-  async listar(autor: UsuarioAutenticado): Promise<UsuarioPublico[]> {
+  async listar(autor: UsuarioAutenticado): Promise<UsuarioDaEquipe[]> {
     const usuarios = await this.prisma.usuario.findMany({
       where: { clinicaId: autor.clinicaId },
       orderBy: [{ ativo: 'desc' }, { nome: 'asc' }],
     });
 
-    return usuarios.map((usuario) => this.publico(usuario));
+    // Sem isso o bloqueio seria invisivel para quem pode desfaze-lo: o
+    // atendente diria "nao entra" e a gestao nao teria como distinguir senha
+    // errada de conta barrada.
+    const bloqueios = await this.tentativas.bloqueiosPorEmail(
+      usuarios.map((usuario) => usuario.email),
+    );
+
+    return usuarios.map((usuario) => ({
+      ...this.publico(usuario),
+      bloqueadoPorSegundos: bloqueios.get(usuario.email) ?? 0,
+    }));
   }
 
   async criar(
@@ -155,6 +178,23 @@ export class UsuariosService {
     );
 
     return { senhaTemporaria };
+  }
+
+  /**
+   * Libera na hora a conta barrada pelo limite de tentativas (Fase 14.5).
+   *
+   * E a saida do efeito colateral aceito do bloqueio por e-mail: quem sabe o
+   * e-mail de alguem consegue mante-lo bloqueado insistindo de proposito, e
+   * esperar o prazo passar com paciente na fila nao e resposta. Nao mexe no
+   * bloqueio por IP — esse nao e sobre uma pessoa, e liberar por engano
+   * devolveria o orcamento inteiro a quem estava atacando.
+   */
+  async liberarBloqueio(autor: UsuarioAutenticado, id: string): Promise<void> {
+    const alvo = await this.buscarNaClinica(autor, id);
+
+    await this.tentativas.liberarConta(alvo.email);
+
+    this.logger.warn(`Bloqueio de login de ${alvo.email} liberado por ${autor.email}`);
   }
 
   private async buscarNaClinica(autor: UsuarioAutenticado, id: string) {

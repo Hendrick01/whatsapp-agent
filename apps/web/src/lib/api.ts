@@ -27,6 +27,7 @@ import type {
   Sessao,
   StatusAgendamento,
   StatusFunil,
+  UsuarioDaEquipe,
 } from '../types';
 
 /**
@@ -365,6 +366,13 @@ export const resetarSenhaDeUsuario = (
   id: string,
 ): Promise<{ senhaTemporaria: string }> =>
   apiFetch(`/api/usuarios/${id}/senha`, { method: 'POST' });
+
+export const listarEquipe = (): Promise<UsuarioDaEquipe[]> =>
+  apiFetch<UsuarioDaEquipe[]>('/api/usuarios');
+
+/** Desfaz na hora o bloqueio por tentativas de login (Fase 14.5). */
+export const liberarBloqueioDeUsuario = (id: string): Promise<void> =>
+  apiFetch(`/api/usuarios/${id}/bloqueio`, { method: 'DELETE' });
 
 // ---------------------------------------------------------------------------
 // Templates da Meta (ETP2/ETP14)

@@ -3,6 +3,7 @@ import { PapelUsuario } from '@prisma/client';
 import { DoisFatoresService } from '../auth/dois-fatores.service';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { conferirSenha } from '../auth/senha';
+import { TentativasDeLoginService } from '../auth/tentativas.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsuariosService } from './usuarios.service';
 
@@ -29,8 +30,12 @@ function usuarioFake(sobrescreve: Record<string, unknown> = {}) {
   };
 }
 
-describe('UsuariosService — reset de senha (Fase 14.5)', () => {
-  const usuario = { findFirst: jest.fn(), update: jest.fn() };
+describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
+  const usuario = {
+    findFirst: jest.fn(),
+    findMany: jest.fn(),
+    update: jest.fn(),
+  };
   const refreshToken = { updateMany: jest.fn() };
   const prisma = {
     usuario,
@@ -38,17 +43,24 @@ describe('UsuariosService — reset de senha (Fase 14.5)', () => {
     $transaction: jest.fn(async (operacoes: unknown[]) => operacoes),
   };
   const doisFatores = { exigidoParaGestao: false };
+  const tentativas = {
+    bloqueiosPorEmail: jest.fn().mockResolvedValue(new Map()),
+    liberarConta: jest.fn().mockResolvedValue(undefined),
+  };
 
   const criar = () =>
     new UsuariosService(
       prisma as unknown as PrismaService,
       doisFatores as unknown as DoisFatoresService,
+      tentativas as unknown as TentativasDeLoginService,
     );
 
   beforeEach(() => {
     jest.clearAllMocks();
     usuario.findFirst.mockResolvedValue(usuarioFake());
+    usuario.findMany.mockResolvedValue([usuarioFake()]);
     usuario.update.mockResolvedValue(usuarioFake());
+    tentativas.bloqueiosPorEmail.mockResolvedValue(new Map());
   });
 
   it('devolve a senha temporaria uma unica vez, gerada pelo servidor', async () => {
@@ -101,5 +113,37 @@ describe('UsuariosService — reset de senha (Fase 14.5)', () => {
     await expect(criar().resetarSenha(admin, 'de-outra')).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  describe('bloqueio de login (Fase 14.5, item 5)', () => {
+    it('a lista da equipe mostra quem esta bloqueado', async () => {
+      usuario.findMany.mockResolvedValue([
+        usuarioFake(),
+        usuarioFake({ id: 'usuario-8', email: 'bruno@clinica.local' }),
+      ]);
+      tentativas.bloqueiosPorEmail.mockResolvedValue(
+        new Map([['ana@clinica.local', 540]]),
+      );
+
+      const equipe = await criar().listar(admin);
+
+      expect(equipe[0].bloqueadoPorSegundos).toBe(540);
+      expect(equipe[1].bloqueadoPorSegundos).toBe(0);
+    });
+
+    it('libera a conta pelo e-mail do alvo', async () => {
+      await criar().liberarBloqueio(admin, 'usuario-9');
+
+      expect(tentativas.liberarConta).toHaveBeenCalledWith('ana@clinica.local');
+    });
+
+    it('nao libera usuario de outra clinica', async () => {
+      usuario.findFirst.mockResolvedValue(null);
+
+      await expect(criar().liberarBloqueio(admin, 'de-outra')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(tentativas.liberarConta).not.toHaveBeenCalled();
+    });
   });
 });

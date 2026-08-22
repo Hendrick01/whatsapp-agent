@@ -15,6 +15,22 @@ describe('validateEnv', () => {
     expect(env.REDIS_PORT).toBe(6379);
   });
 
+  it('o limite de login nasce ligado, sem depender de configuracao', () => {
+    const env = validateEnv({ ...baseEnv });
+
+    // Um limite que so existe quando alguem lembra de configurar nao protege
+    // a instalacao que mais precisa dele.
+    expect(env.LOGIN_MAX_TENTATIVAS).toBe(5);
+    expect(env.LOGIN_BLOQUEIO_MINUTOS).toBe(15);
+    expect(env.LOGIN_BLOQUEIO_MAX_MINUTOS).toBe(60);
+  });
+
+  it('nao confia em proxy nenhum por padrao', () => {
+    // Confiar no X-Forwarded-For sem proxy na frente deixaria qualquer cliente
+    // inventar o proprio IP e escapar do limite por IP.
+    expect(validateEnv({ ...baseEnv }).TRUST_PROXY).toBe('');
+  });
+
   it('converte numeros que chegam como string do ambiente', () => {
     const env = validateEnv({ ...baseEnv, PORT: '8080', REDIS_PORT: '6380' });
 

@@ -33,6 +33,15 @@ export interface UsuarioPublico {
 }
 
 /**
+ * Usuário como a tela da equipe recebe: com o bloqueio por tentativas de login
+ * (Fase 14.5), que vive no contador do servidor e não no cadastro.
+ */
+export interface UsuarioDaEquipe extends UsuarioPublico {
+  /** Segundos restantes do bloqueio; 0 quando a conta está livre. */
+  bloqueadoPorSegundos: number;
+}
+
+/**
  * Sessao como ela chega do servidor desde a Fase 14: sem o refresh token, que
  * agora vive em cookie httpOnly e nao e mais visivel para o JavaScript (ETP15).
  */

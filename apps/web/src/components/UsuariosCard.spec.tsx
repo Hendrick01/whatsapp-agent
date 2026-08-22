@@ -1,18 +1,23 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UsuarioPublico } from '../types';
+import type { UsuarioDaEquipe } from '../types';
 import { UsuariosCard } from './UsuariosCard';
 
 vi.mock('../lib/api', async () => {
   const real = await vi.importActual<typeof import('../lib/api')>('../lib/api');
 
-  return { ...real, apiFetch: vi.fn(), resetarSenhaDeUsuario: vi.fn() };
+  return {
+    ...real,
+    listarEquipe: vi.fn(),
+    resetarSenhaDeUsuario: vi.fn(),
+    liberarBloqueioDeUsuario: vi.fn(),
+  };
 });
 
 const api = await import('../lib/api');
 
-function usuario(parcial: Partial<UsuarioPublico> = {}): UsuarioPublico {
+function usuario(parcial: Partial<UsuarioDaEquipe> = {}): UsuarioDaEquipe {
   return {
     id: 'usuario-1',
     nome: 'Ana Atendente',
@@ -23,14 +28,15 @@ function usuario(parcial: Partial<UsuarioPublico> = {}): UsuarioPublico {
     doisFatoresAtivo: false,
     precisa2fa: false,
     deveTrocarSenha: false,
+    bloqueadoPorSegundos: 0,
     ...parcial,
   };
 }
 
-describe('UsuariosCard — reset de senha (Fase 14.5)', () => {
+describe('UsuariosCard — reset de senha e bloqueio (Fase 14.5)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.apiFetch).mockResolvedValue([usuario()]);
+    vi.mocked(api.listarEquipe).mockResolvedValue([usuario()]);
     vi.mocked(api.resetarSenhaDeUsuario).mockResolvedValue({
       senhaTemporaria: 'senha-temp-1',
     });
@@ -62,7 +68,7 @@ describe('UsuariosCard — reset de senha (Fase 14.5)', () => {
   });
 
   it('marca quem está com senha temporária pendente', async () => {
-    vi.mocked(api.apiFetch).mockResolvedValue([
+    vi.mocked(api.listarEquipe).mockResolvedValue([
       usuario({ deveTrocarSenha: true }),
     ]);
 
@@ -72,7 +78,7 @@ describe('UsuariosCard — reset de senha (Fase 14.5)', () => {
   });
 
   it('usuário desativado não oferece reset', async () => {
-    vi.mocked(api.apiFetch).mockResolvedValue([usuario({ ativo: false })]);
+    vi.mocked(api.listarEquipe).mockResolvedValue([usuario({ ativo: false })]);
 
     render(<UsuariosCard ehAdmin />);
 
@@ -95,5 +101,66 @@ describe('UsuariosCard — reset de senha (Fase 14.5)', () => {
     expect(
       await screen.findByText(/Use a troca de senha/),
     ).toBeInTheDocument();
+  });
+
+  describe('bloqueio por tentativas de login (item 5)', () => {
+    it('mostra quanto falta e oferece a liberação', async () => {
+      vi.mocked(api.listarEquipe).mockResolvedValue([
+        usuario({ bloqueadoPorSegundos: 540 }),
+      ]);
+
+      render(<UsuariosCard ehAdmin />);
+
+      // 540s arredonda para cima, igual à mensagem que o servidor mostra.
+      expect(await screen.findByText('bloqueado por 9 min')).toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Liberar acesso' }),
+      );
+
+      expect(api.liberarBloqueioDeUsuario).toHaveBeenCalledWith('usuario-1');
+    });
+
+    it('recarrega a lista depois de liberar', async () => {
+      vi.mocked(api.listarEquipe)
+        .mockResolvedValueOnce([usuario({ bloqueadoPorSegundos: 540 })])
+        .mockResolvedValueOnce([usuario()]);
+      vi.mocked(api.liberarBloqueioDeUsuario).mockResolvedValue(undefined);
+
+      render(<UsuariosCard ehAdmin />);
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Liberar acesso' }),
+      );
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Liberar acesso' }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
+    it('supervisor também libera, mesmo sem poder resetar senha', async () => {
+      vi.mocked(api.listarEquipe).mockResolvedValue([
+        usuario({ bloqueadoPorSegundos: 60 }),
+      ]);
+
+      render(<UsuariosCard />);
+
+      expect(
+        await screen.findByRole('button', { name: 'Liberar acesso' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Resetar senha' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('quem não está bloqueado não mostra o botão', async () => {
+      render(<UsuariosCard ehAdmin />);
+
+      await screen.findByText(/Ana Atendente/);
+      expect(
+        screen.queryByRole('button', { name: 'Liberar acesso' }),
+      ).not.toBeInTheDocument();
+    });
   });
 });

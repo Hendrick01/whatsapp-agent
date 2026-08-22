@@ -104,4 +104,19 @@ describe('LoginForm', () => {
       await screen.findByText('E-mail ou senha invalidos'),
     ).toBeInTheDocument();
   });
+
+  it('mostra o bloqueio por tentativas com o tempo de espera (Fase 14.5)', async () => {
+    entrar.mockRejectedValue(
+      new ApiError(429, 'Muitas tentativas de login. Tente novamente em 15 minutos.'),
+    );
+
+    render(<LoginForm />);
+    await preencherLogin();
+
+    // Sem o tempo na tela, quem foi barrado fica tentando de novo achando que
+    // errou a senha.
+    expect(await screen.findByText(/em 15 minutos/)).toBeInTheDocument();
+    // E o formulario continua utilizavel: o bloqueio e do servidor, com prazo.
+    expect(screen.getByRole('button', { name: 'Entrar' })).toBeEnabled();
+  });
 });

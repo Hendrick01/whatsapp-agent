@@ -30,6 +30,15 @@ export interface LgpdConfig {
   manutencaoMaxHoras: number;
 }
 
+/** Limite de tentativas de login (Fase 14.5). */
+export interface LoginConfig {
+  maxPorConta: number;
+  maxPorIp: number;
+  janelaMinutos: number;
+  bloqueioMinutos: number;
+  bloqueioMaxMinutos: number;
+}
+
 export interface AppConfig {
   env: string;
   port: number;
@@ -40,6 +49,8 @@ export interface AppConfig {
   meta: MetaConfig;
   criptoChave: string;
   lgpd: LgpdConfig;
+  login: LoginConfig;
+  trustProxy: string;
 }
 
 /**
@@ -85,5 +96,13 @@ export const configuration = (): AppConfig => {
       retencaoRecusaDias: env.RETENCAO_RECUSA_DIAS,
       manutencaoMaxHoras: env.MANUTENCAO_MAX_HORAS,
     },
+    login: {
+      maxPorConta: env.LOGIN_MAX_TENTATIVAS,
+      maxPorIp: env.LOGIN_MAX_TENTATIVAS_IP,
+      janelaMinutos: env.LOGIN_JANELA_MINUTOS,
+      bloqueioMinutos: env.LOGIN_BLOQUEIO_MINUTOS,
+      bloqueioMaxMinutos: env.LOGIN_BLOQUEIO_MAX_MINUTOS,
+    },
+    trustProxy: env.TRUST_PROXY,
   };
 };

@@ -2,6 +2,7 @@ import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Usuario } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
+import { AuditoriaService } from '../auditoria/auditoria.service';
 import { JwtConfig } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -16,11 +17,25 @@ import {
 } from './dois-fatores.service';
 import { conferirSenha, consumirTempoDeHash, gerarHashSenha } from './senha';
 import {
+  BloqueioDeLoginException,
+  OrigemDaTentativa,
+  TentativasDeLoginService,
+} from './tentativas.service';
+import {
   DESAFIO_2FA_EXPIRA_EM_SEGUNDOS,
   TokenService,
 } from './token.service';
 
 const CREDENCIAIS_INVALIDAS = 'E-mail ou senha invalidos';
+
+/**
+ * Como as duas etapas do login aparecem na trilha da ETP15. Ficam aqui, e nao
+ * no interceptor de auditoria, porque as rotas de login sao publicas: sem
+ * usuario resolvido pelo guard, o interceptor nao tem o que registrar — e o
+ * acesso ao painel e justamente o evento que uma trilha existe para mostrar.
+ */
+const ACAO_LOGIN = 'POST /api/auth/login';
+const ACAO_LOGIN_2FA = 'POST /api/auth/login/2fa';
 
 @Injectable()
 export class AuthService {
@@ -31,6 +46,8 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
     private readonly doisFatores: DoisFatoresService,
+    private readonly tentativas: TentativasDeLoginService,
+    private readonly auditoria: AuditoriaService,
     config: ConfigService,
   ) {
     this.jwtConfig = config.getOrThrow<JwtConfig>('jwt');
@@ -41,7 +58,11 @@ export class AuthService {
    * recebe um desafio de 5 minutos e precisa apresentar o codigo em
    * `concluirSegundoFator`.
    */
-  async login(email: string, senha: string): Promise<ResultadoDeLogin> {
+  async login(
+    email: string,
+    senha: string,
+    origem: OrigemDaTentativa = {},
+  ): Promise<ResultadoDeLogin> {
     const usuario = await this.prisma.usuario.findUnique({
       where: { email: email.toLowerCase().trim() },
       include: { clinica: { select: { ativa: true } } },
@@ -50,17 +71,26 @@ export class AuthService {
     if (!usuario) {
       // Gasta o mesmo tempo de um login real para nao vazar quais e-mails existem.
       await consumirTempoDeHash();
+      // A tentativa conta mesmo sem conta correspondente: se so o e-mail
+      // cadastrado somasse, o bloqueio diria quem trabalha na clinica.
+      await this.contarFalha({ email, ...origem });
       throw new UnauthorizedException(CREDENCIAIS_INVALIDAS);
     }
 
     const senhaConfere = await conferirSenha(senha, usuario.senhaHash);
     if (!senhaConfere || !usuario.ativo || !usuario.clinica.ativa) {
+      await this.registrarFalhaDeAcesso(usuario, ACAO_LOGIN, {
+        email,
+        ...origem,
+      });
       throw new UnauthorizedException(CREDENCIAIS_INVALIDAS);
     }
 
     await this.garantirAcessoDeManutencaoValido(usuario.id);
 
     if (this.doisFatores.ativo(usuario)) {
+      // Senha certa ainda nao e sessao: o contador so zera quando a segunda
+      // etapa passar, senao acertar a senha limparia o rastro do ataque.
       return {
         desafio: await this.tokens.emitirDesafioDeSegundoFator(usuario.id),
         expiraEmSegundos: DESAFIO_2FA_EXPIRA_EM_SEGUNDOS,
@@ -72,11 +102,18 @@ export class AuthService {
       data: { ultimoLoginEm: new Date() },
     });
 
+    await this.tentativas.registrarSucesso({ email });
+    await this.registrarSessaoNaTrilha(usuario, ACAO_LOGIN, origem);
+
     return this.abrirSessao(usuario);
   }
 
   /** Segunda etapa do login: codigo do app autenticador ou de recuperacao. */
-  async concluirSegundoFator(desafio: string, codigo: string): Promise<Sessao> {
+  async concluirSegundoFator(
+    desafio: string,
+    codigo: string,
+    origem: OrigemDaTentativa = {},
+  ): Promise<Sessao> {
     const usuarioId = await this.tokens.verificarDesafioDeSegundoFator(desafio);
 
     const usuario = await this.prisma.usuario.findUnique({
@@ -90,6 +127,13 @@ export class AuthService {
 
     if (!(await this.doisFatores.conferir(usuarioId, codigo))) {
       this.logger.warn(`Codigo de segundo fator invalido (usuario ${usuarioId})`);
+      // O desafio tem contador proprio: seis digitos com cinco minutos de vida
+      // cairiam por tentativa e erro se o unico limite fosse o relogio.
+      await this.registrarFalhaDeAcesso(usuario, ACAO_LOGIN_2FA, {
+        email: usuario.email,
+        desafio,
+        ...origem,
+      });
       throw new UnauthorizedException('Codigo invalido');
     }
 
@@ -99,6 +143,12 @@ export class AuthService {
       where: { id: usuarioId },
       data: { ultimoLoginEm: new Date() },
     });
+
+    await this.tentativas.registrarSucesso({
+      email: usuario.email,
+      desafio,
+    });
+    await this.registrarSessaoNaTrilha(usuario, ACAO_LOGIN_2FA, origem);
 
     return this.abrirSessao(usuario);
   }
@@ -192,6 +242,74 @@ export class AuthService {
     });
 
     await this.revogarSessoesDoUsuario(usuarioId);
+  }
+
+  /**
+   * Soma a falha aos contadores, registra na trilha e — quando foi esta
+   * tentativa que estourou o limite — ja responde 429 em vez de 401.
+   *
+   * Responder 401 aqui e so bloquear a proxima faria a pessoa descobrir o
+   * bloqueio na tentativa seguinte, sem nunca ver o prazo de espera.
+   *
+   * O 429 na trilha tambem separa "errou a senha" de "foi barrado" — e a
+   * segunda linha que mostra um ataque em vez de um esquecimento.
+   */
+  private async registrarFalhaDeAcesso(
+    usuario: Usuario,
+    acao: string,
+    falha: OrigemDaTentativa & { email?: string; desafio?: string },
+  ): Promise<void> {
+    const bloqueadoPorSegundos = await this.tentativas.registrarFalha(falha);
+
+    await this.auditoria.registrar({
+      clinicaId: usuario.clinicaId,
+      usuarioId: usuario.id,
+      usuarioEmail: usuario.email,
+      usuarioPapel: usuario.papel,
+      acao,
+      recurso: 'sessao',
+      statusHttp: bloqueadoPorSegundos > 0 ? 429 : 401,
+      ...(bloqueadoPorSegundos > 0 ? { detalhes: { bloqueadoPorSegundos } } : {}),
+      ip: falha.ip ?? null,
+      userAgent: falha.userAgent ?? null,
+    });
+
+    if (bloqueadoPorSegundos > 0) {
+      throw new BloqueioDeLoginException(bloqueadoPorSegundos);
+    }
+  }
+
+  /**
+   * Mesmo desfecho para e-mail que existe e e-mail que nao existe. Se so a
+   * conta real respondesse 429 na tentativa que bloqueia, a diferenca de
+   * status viraria o oraculo de existencia que o resto do login evita.
+   */
+  private async contarFalha(
+    falha: OrigemDaTentativa & { email?: string; desafio?: string },
+  ): Promise<void> {
+    const bloqueadoPorSegundos = await this.tentativas.registrarFalha(falha);
+
+    if (bloqueadoPorSegundos > 0) {
+      throw new BloqueioDeLoginException(bloqueadoPorSegundos);
+    }
+  }
+
+  private async registrarSessaoNaTrilha(
+    usuario: Usuario,
+    acao: string,
+    origem: OrigemDaTentativa,
+  ): Promise<void> {
+    await this.auditoria.registrar({
+      clinicaId: usuario.clinicaId,
+      usuarioId: usuario.id,
+      usuarioEmail: usuario.email,
+      usuarioPapel: usuario.papel,
+      acao,
+      recurso: 'sessao',
+      statusHttp: 200,
+      ip: origem.ip ?? null,
+      userAgent: origem.userAgent ?? null,
+    });
   }
 
   private async abrirSessao(usuario: Usuario): Promise<Sessao> {
