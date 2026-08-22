@@ -23,6 +23,7 @@
     "verifica:templates": "ts-node scripts/verifica-templates.ts",
     "verifica:configuracao": "ts-node scripts/verifica-configuracao.ts",
     "verifica:login": "ts-node scripts/verifica-login.ts",
+    "verifica:restauracao": "ts-node scripts/verifica-restauracao.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },

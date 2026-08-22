@@ -5,18 +5,6 @@
 #   ./deploy/scripts/prod.sh up -d --build
 #   ./deploy/scripts/prod.sh logs -f api
 #   ./deploy/scripts/prod.sh ps
-set -euo pipefail
-
-raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ambiente="${ENV_FILE:-$raiz/.env.production}"
-
-if [[ ! -f "$ambiente" ]]; then
-  echo "arquivo de ambiente nao encontrado: $ambiente" >&2
-  echo "copie o .env.production.example e preencha antes do primeiro deploy." >&2
-  exit 1
-fi
-
-# ENV_FILE tambem vai para o compose: e ele que o `env_file:` do servico api le.
-export ENV_FILE="$ambiente"
-
-exec docker compose --env-file "$ambiente" -f "$raiz/docker-compose.prod.yml" "$@"
+AMBIENTE=".env.production"
+PROJETO="whatsapp-agent-prod"
+source "$(dirname "${BASH_SOURCE[0]}")/_compose.sh"

@@ -11,7 +11,11 @@ Arquivos desta pasta:
 | `Dockerfile.web` | Build do painel + Nginx que serve o painel e faz proxy da API. |
 | `nginx/templates/painel.conf.template` | Servidor HTTP/HTTPS, proxy de `/api` e `/socket.io`, cache do SPA. |
 | `nginx/incluir/` | Cabecalhos de proxy, cabecalhos de seguranca e faixas do Cloudflare. |
-| `scripts/prod.sh` | Atalho do `docker compose` de producao. |
+| `scripts/prod.sh` / `scripts/staging.sh` | Atalhos do `docker compose` de cada ambiente. |
+| `scripts/backup.sh` | Backup diario do banco. |
+| `scripts/testa-restauracao.sh` | Restaura o backup em um banco descartavel e confere. |
+| `scripts/restaura.sh` | Restauracao de verdade, por cima do banco em uso. |
+| `scripts/instala-cron.sh` | Poe o backup e o teste no cron. |
 | `scripts/atualiza-ips-cloudflare.sh` | Regenera as faixas de IP do Cloudflare. |
 | `certs/` | `origin.pem` e `origin.key`. **Nao vao para o git.** |
 
@@ -97,8 +101,7 @@ git checkout <commit-ou-tag-anterior>
 **Cuidado com o banco:** `migrate deploy` so anda para a frente. Voltar o codigo
 para antes de uma migration que ja rodou funciona quando a mudanca foi aditiva
 (coluna nova que o codigo antigo ignora) e **nao** funciona quando ela removeu ou
-renomeou algo. Nesse caso o caminho e restaurar o backup — ver o backup diario,
-que entra na parte 3 da Fase 15.
+renomeou algo. Nesse caso o caminho e restaurar o backup (secao 8).
 
 ## 6. Operacao do dia a dia
 
@@ -116,7 +119,108 @@ Para pausar os disparos pagos da Meta sem deploy, mude `AUTOMACOES_ATIVAS=false`
 no `.env.production` e rode `./deploy/scripts/prod.sh up -d api` (o `restart`
 sozinho nao rele o arquivo de ambiente).
 
-## 7. Endurecimento opcional
+## 7. Staging
+
+Staging sobe no **mesmo servidor**, com outro nome de projeto compose — o que
+lhe da containers, rede e **volumes proprios**. Nao ha caminho pelo qual ele
+escreva no banco da clinica.
+
+```bash
+cp .env.staging.example .env.staging && chmod 600 .env.staging
+nano .env.staging
+./deploy/scripts/staging.sh up -d --build
+```
+
+No Cloudflare, aponte `staging.<dominio>` para o mesmo IP, tambem com proxy
+ligado. A porta e **8443**, uma das portas HTTPS que o Cloudflare aceita como
+origem — e assim staging nao disputa a 443 com a producao. Se o Origin
+Certificate for curinga (`*.<dominio>`), ele cobre os dois; se nao for, gere um
+segundo e monte em `deploy/certs`.
+
+Tres coisas que o `.env.staging.example` ja traz e nao devem ser mexidas:
+
+- **nunca o `META_ACCESS_TOKEN`/`META_PHONE_NUMBER_ID` da producao.** Staging
+  apontando para o numero real manda mensagem de teste para paciente de verdade,
+  e cada uma delas e cobrada;
+- **`AUTOMACOES_ATIVAS=false`**, pelo mesmo motivo: lembrete, follow-up de falta
+  e pesquisa sao disparos automaticos e pagos;
+- **segredos proprios** (`JWT_SECRET`, `CRIPTO_CHAVE`, senhas). Um token emitido
+  no staging nao pode valer na producao.
+
+E **nao restaure o backup de producao no staging**: seria copiar prontuario para
+o ambiente menos protegido dos dois. O teste de restauracao abaixo existe
+justamente para nao precisar disso.
+
+## 8. Backup e restauracao
+
+### Como funciona
+
+`backup.sh` gera dois arquivos por execucao:
+
+- `db-<data>.dump` — `pg_dump` em formato custom (comprimido, restauravel
+  seletivamente);
+- `db-<data>.meta` — data, tamanho, **sha256** do dump e a **digital da
+  `CRIPTO_CHAVE`**.
+
+A digital existe porque banco restaurado com a chave errada e banco ilegivel: os
+campos sensiveis da ETP15 sao AES-256-GCM e nao ha como recuperar sem a chave
+exata. Ela e um sha256 truncado — identifica a chave sem guarda-la.
+
+**A `CRIPTO_CHAVE` nao entra no backup, de proposito.** Junta-la ao dump
+anularia a criptografia em repouso exatamente na copia que sai do servidor.
+Guarde-a em um gerenciador de senhas, com o `.env.production`, fora do servidor.
+Backup sem a chave e um arquivo inutil; chave junto do backup e um cofre com a
+chave colada na porta.
+
+### Instalar
+
+```bash
+sudo ./deploy/scripts/instala-cron.sh
+```
+
+Backup todo dia as 03:00 e teste de restauracao aos domingos as 04:00, com log em
+`/var/log/whatsapp-agent-backup.log` e rotacao semanal.
+
+### Testar (o que a ETP16 pede)
+
+```bash
+./deploy/scripts/testa-restauracao.sh                    # o backup mais recente
+./deploy/scripts/testa-restauracao.sh /caminho/db-*.dump # um especifico
+```
+
+Levanta um Postgres **descartavel**, restaura ali, confere e destroi. Nunca toca
+na producao nem no staging. O que ele verifica, do mais burro ao mais util:
+
+1. o sha256 bate com o `.meta` (o arquivo nao apodreceu no disco);
+2. a digital da chave bate (a chave em maos abre este backup);
+3. o `pg_restore` termina;
+4. o banco restaurado passa no `verifica:restauracao`: todas as migrations do
+   repositorio aplicadas, clinica e usuario presentes, e um campo cifrado que
+   **realmente abre** com a `CRIPTO_CHAVE` atual.
+
+Sai com codigo 1 quando qualquer uma falha — e o que faz o cron reclamar.
+
+O passo 4 roda dentro da imagem `migrate` **do deploy atual**, entao ele responde
+a pergunta certa: "o codigo que esta no ar consegue ler este backup?".
+
+### Restaurar de verdade
+
+```bash
+./deploy/scripts/restaura.sh /var/backups/whatsapp-agent/db-<data>.dump
+```
+
+Apaga o banco em uso e poe o backup no lugar. Pede confirmacao digitada, e antes
+de qualquer coisa **tira um dump do estado atual** — restaurar por engano nao
+pode ser caminho sem volta.
+
+### Levar para fora do servidor
+
+O backup mora no mesmo disco que o banco: incendio, disco morto ou VPS apagado
+levam os dois. Copie para fora — `rclone`, `restic` ou um `scp` no cron para
+outra maquina. Isto **ainda nao esta automatizado** e e a lacuna conhecida desta
+parte.
+
+## 9. Endurecimento opcional
 
 Recusar quem chega direto no IP do servidor, contornando o Cloudflare:
 
@@ -149,6 +253,5 @@ como se fosse o proxy — e, com o arquivo acima ligado, recusa-lo.
 
 ## O que ainda falta da Fase 15
 
-Staging no mesmo servidor, backup diario com teste de restauracao, CI/CD,
-armazenamento de midia e monitoramento. Ate o backup existir, **este deploy nao
-esta pronto para dado de paciente de verdade**.
+CI/CD, armazenamento de midia e monitoramento. Alem disso, a **copia do backup
+para fora do servidor** segue manual (secao 8).
