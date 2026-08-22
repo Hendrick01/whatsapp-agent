@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Instala o backup diario e o teste semanal de restauracao no cron do servidor.
+# Instala no cron do servidor: vigia a cada 5 min, backup diario e teste semanal
+# de restauracao.
 #
 #   sudo ./deploy/scripts/instala-cron.sh
 #
@@ -25,6 +26,7 @@ cat > "$arquivo" <<CRON
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+*/5 * * * * $usuario  cd $raiz && ./deploy/scripts/vigia.sh >> $log 2>&1
 0 3 * * *   $usuario  cd $raiz && ./deploy/scripts/backup.sh >> $log 2>&1
 0 4 * * 0   $usuario  cd $raiz && ./deploy/scripts/testa-restauracao.sh >> $log 2>&1
 CRON
@@ -48,6 +50,7 @@ ROTATE
 echo "instalado em $arquivo (usuario $usuario, log em $log)"
 echo
 echo "Confira amanha:  tail -20 $log"
-echo "O cron avisa por e-mail se algum dos dois sair com erro — so se o servidor"
-echo "tiver MTA. Sem MTA, o log e o unico lugar onde a falha aparece: a parte 6"
-echo "da Fase 15 (monitoramento) fecha esse buraco."
+echo
+echo "O vigia so manda alerta se ALERTA_WEBHOOK_URL estiver no arquivo de"
+echo "ambiente. Sem ela, a falha aparece apenas neste log — e log que ninguem le"
+echo "nao e monitoramento."

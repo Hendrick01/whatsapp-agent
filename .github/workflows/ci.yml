@@ -1,0 +1,128 @@
+# Integracao continua (Fase 15 / ETP16).
+#
+# Tres trabalhos, do mais rapido ao mais caro, para a falha comum aparecer em um
+# minuto e a rara ainda assim aparecer:
+#   qualidade  - lint, testes e build da API e do painel;
+#   imagens    - as imagens de producao constroem;
+#   integracao - a stack de producao sobe de verdade e o ciclo de backup e
+#                restauracao passa nela.
+#
+# O terceiro existe porque nada disso e exercitado por teste unitario: quem
+# quebra um Dockerfile, o Nginx ou o script de backup so descobre no servidor.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  qualidade:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # Os tipos do client sao gerados: sem isto o TypeScript nao compila.
+      - run: npx prisma generate --schema apps/api/prisma/schema.prisma
+      - run: npm run lint
+      - run: npm run test:api
+      - run: npm run test:web
+      - run: npm run build -w @whatsapp-agent/api
+      - run: npm run build -w @whatsapp-agent/web
+
+  imagens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir a imagem da API
+        run: docker build -f deploy/Dockerfile.api --target runtime -t agente-api .
+      - name: Construir a imagem do painel
+        run: docker build -f deploy/Dockerfile.web -t agente-web .
+
+  integracao:
+    runs-on: ubuntu-latest
+    needs: qualidade
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar ambiente descartavel
+        run: |
+          # Segredos gerados na hora: nada aqui vale fora deste job.
+          cat > .env.production <<AMBIENTE
+          NODE_ENV=production
+          SERVER_NAME=ci.local
+          HTTP_PORT=8080
+          HTTPS_PORT=8443
+          POSTGRES_USER=whatsagent
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          POSTGRES_DB=whatsagent
+          REDIS_PASSWORD=$(openssl rand -hex 16)
+          JWT_SECRET=$(openssl rand -base64 48)
+          JWT_ACCESS_EXPIRES_IN_MINUTES=15
+          JWT_REFRESH_EXPIRES_IN_DAYS=7
+          META_APP_SECRET=ci-app-secret
+          META_VERIFY_TOKEN=ci-verify-token
+          META_ACCESS_TOKEN=ci-sem-token-valido
+          META_PHONE_NUMBER_ID=000000000000000
+          META_WABA_ID=000000000000000
+          AUTOMACOES_ATIVAS=false
+          CRIPTO_CHAVE=$(openssl rand -base64 32)
+          EXIGIR_2FA_GESTAO=false
+          RETENCAO_LEAD_MESES=24
+          RETENCAO_PACIENTE_MESES=60
+          RETENCAO_RECUSA_DIAS=30
+          MANUTENCAO_MAX_HORAS=8
+          LOGIN_MAX_TENTATIVAS=5
+          LOGIN_MAX_TENTATIVAS_IP=20
+          LOGIN_JANELA_MINUTOS=15
+          LOGIN_BLOQUEIO_MINUTOS=15
+          LOGIN_BLOQUEIO_MAX_MINUTOS=60
+          AMBIENTE
+          # O Nginx nao sobe sem certificado; em producao ele vem do Cloudflare.
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=ci.local" \
+            -keyout deploy/certs/origin.key -out deploy/certs/origin.pem
+
+      - name: Subir a stack de producao
+        run: ./deploy/scripts/prod.sh up -d --build
+
+      - name: Esperar ficar saudavel
+        run: |
+          for _ in $(seq 1 60); do
+            if curl -fsSk https://localhost:8443/api/health >/dev/null; then
+              echo "saudavel"; exit 0
+            fi
+            sleep 5
+          done
+          ./deploy/scripts/prod.sh ps
+          ./deploy/scripts/prod.sh logs --tail 50
+          exit 1
+
+      - name: Semear e exercitar a API pelo Nginx
+        run: |
+          ./deploy/scripts/prod.sh run --rm migrate npm run seed -w @whatsapp-agent/api
+          # Passa pelo Nginx de proposito: e o caminho que o atendente usa, e o
+          # unico jeito de pegar proxy ou cabecalho quebrado.
+          codigo=$(curl -sk -o /dev/null -w '%{http_code}' -X POST \
+            https://localhost:8443/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"admin@clinica.local","senha":"admin12345"}')
+          test "$codigo" = "200" || { echo "login pelo Nginx respondeu $codigo"; exit 1; }
+
+      - name: Backup e teste de restauracao
+        run: |
+          export BACKUP_DIR="$RUNNER_TEMP/backups"
+          ./deploy/scripts/backup.sh
+          ./deploy/scripts/testa-restauracao.sh
+
+      - name: Logs quando algo falha
+        if: failure()
+        run: ./deploy/scripts/prod.sh logs --tail 200
+
+      - name: Derrubar
+        if: always()
+        run: ./deploy/scripts/prod.sh down -v

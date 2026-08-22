@@ -1,0 +1,72 @@
+# Deploy continuo (Fase 15 / ETP16).
+#
+# Fica INERTE ate o repositorio ganhar os segredos abaixo — sem eles o job e
+# pulado, e nao falha o CI. Isso e proposital: o provedor de hospedagem foi
+# escolhido, mas o servidor ainda nao existe.
+#
+# Secrets necessarios (Settings → Secrets and variables → Actions):
+#   DEPLOY_HOST      endereco do servidor
+#   DEPLOY_USUARIO   usuario com acesso ao docker
+#   DEPLOY_CHAVE     chave SSH privada (a publica vai no authorized_keys)
+#   DEPLOY_CAMINHO   pasta do repositorio no servidor
+# Variable:
+#   DEPLOY_HABILITADO = "true"
+#
+# Nao ha rollback automatico: quando o health falha, o job para e avisa, e a
+# decisao de voltar e humana — voltar sozinho depois de uma migration aplicada
+# pode piorar as coisas. O caminho manual esta em deploy/README.md.
+
+name: Deploy
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      referencia:
+        description: "Commit, tag ou branch a implantar"
+        required: true
+        default: main
+
+jobs:
+  producao:
+    runs-on: ubuntu-latest
+    if: vars.DEPLOY_HABILITADO == 'true'
+    # Ambiente do GitHub: e onde se exige aprovacao manual antes de tocar na
+    # clinica, se quiserem.
+    environment: producao
+    steps:
+      - name: Preparar a chave SSH
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "${{ secrets.DEPLOY_CHAVE }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Atualizar e subir
+        run: |
+          referencia="${{ github.event.inputs.referencia || github.ref_name }}"
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USUARIO }}@${{ secrets.DEPLOY_HOST }}" \
+            "set -euo pipefail
+             cd '${{ secrets.DEPLOY_CAMINHO }}'
+             # Backup antes de qualquer coisa: o deploy roda migrations, e
+             # migration nao volta sozinha.
+             ./deploy/scripts/backup.sh
+             git fetch --all --tags
+             git checkout --detach '$referencia'
+             ./deploy/scripts/prod.sh up -d --build
+             ./deploy/scripts/prod.sh ps"
+
+      - name: Conferir a saude depois do deploy
+        run: |
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USUARIO }}@${{ secrets.DEPLOY_HOST }}" \
+            "for _ in \$(seq 1 30); do
+               curl -fsS http://localhost/healthz >/dev/null && exit 0
+               sleep 5
+             done
+             cd '${{ secrets.DEPLOY_CAMINHO }}' && ./deploy/scripts/prod.sh logs --tail 100
+             exit 1"
+
+      - name: Limpar a chave
+        if: always()
+        run: rm -f ~/.ssh/id_deploy

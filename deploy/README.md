@@ -15,7 +15,8 @@ Arquivos desta pasta:
 | `scripts/backup.sh` | Backup diario do banco. |
 | `scripts/testa-restauracao.sh` | Restaura o backup em um banco descartavel e confere. |
 | `scripts/restaura.sh` | Restauracao de verdade, por cima do banco em uso. |
-| `scripts/instala-cron.sh` | Poe o backup e o teste no cron. |
+| `scripts/vigia.sh` | Checagem local: containers, saude, disco e frescor do backup. |
+| `scripts/instala-cron.sh` | Poe vigia, backup e teste de restauracao no cron. |
 | `scripts/atualiza-ips-cloudflare.sh` | Regenera as faixas de IP do Cloudflare. |
 | `certs/` | `origin.pem` e `origin.key`. **Nao vao para o git.** |
 
@@ -178,8 +179,9 @@ chave colada na porta.
 sudo ./deploy/scripts/instala-cron.sh
 ```
 
-Backup todo dia as 03:00 e teste de restauracao aos domingos as 04:00, com log em
-`/var/log/whatsapp-agent-backup.log` e rotacao semanal.
+Vigia a cada 5 minutos, backup todo dia as 03:00 e teste de restauracao aos
+domingos as 04:00, com log em `/var/log/whatsapp-agent-backup.log` e rotacao
+semanal.
 
 ### Testar (o que a ETP16 pede)
 
@@ -220,7 +222,65 @@ levam os dois. Copie para fora — `rclone`, `restic` ou um `scp` no cron para
 outra maquina. Isto **ainda nao esta automatizado** e e a lacuna conhecida desta
 parte.
 
-## 9. Endurecimento opcional
+## 9. Monitoramento
+
+Tres camadas, porque nenhuma sozinha responde o que interessa.
+
+### De fora: alerta de uptime
+
+Aponte um monitor externo (UptimeRobot, Better Stack, Healthchecks.io) para:
+
+```
+https://<dominio>/api/health
+```
+
+**Nao** para `/healthz`. O `/healthz` e do Nginx e responde `ok` mesmo com a API
+caida — foi exatamente o que aconteceu ao testar o vigia. O `/api/health` checa
+Postgres, Redis e as duas filas do BullMQ, e devolve **503** quando alguma
+dependencia esta fora.
+
+### De dentro: `vigia.sh`
+
+Roda no cron a cada 5 minutos e olha o que o monitor de fora nao ve:
+
+- container parado ou reiniciando em laco (o painel pode seguir de pe enquanto a
+  API cai e sobe);
+- dependencia fora, dizendo **qual**;
+- disco acima de 85%;
+- **backup mais velho que 36 h** — backup que falha em silencio so aparece no dia
+  em que for preciso.
+
+Para receber os alertas, acrescente ao `.env.production`:
+
+```bash
+ALERTA_WEBHOOK_URL=https://hooks.slack.com/services/...   # ou Discord, Mattermost...
+```
+
+O corpo enviado traz `text` e `content` no mesmo JSON: o Slack le o primeiro, o
+Discord o segundo, e o script serve aos dois sem configuracao extra. Alertas
+repetidos sao segurados por 60 minutos (`ALERTA_INTERVALO_MINUTOS`) — alerta que
+chega de 5 em 5 minutos vira alerta que ninguem le.
+
+Sem `ALERTA_WEBHOOK_URL` o vigia so escreve no log, e log que ninguem le nao e
+monitoramento.
+
+### Logs
+
+Cada container gira em 5 arquivos de 10 MB (`json-file`), o que impede o caso
+mais comum de morte de um VPS pequeno: log crescendo ate encher o disco.
+
+```bash
+./deploy/scripts/prod.sh logs -f api          # ao vivo
+./deploy/scripts/prod.sh logs --tail 200 web
+tail -f /var/log/whatsapp-agent-backup.log    # vigia, backup e restauracao
+```
+
+**Log centralizado (Loki/Grafana) ficou de fora**, e e uma lacuna consciente: em
+um servidor so, com um container de cada, `docker logs` responde as mesmas
+perguntas, e a pilha de observabilidade custaria mais memoria do que a aplicacao.
+Quando existir mais de um servidor — ou quando o produto virar SaaS — isso muda.
+
+## 10. Endurecimento opcional
 
 Recusar quem chega direto no IP do servidor, contornando o Cloudflare:
 
@@ -238,6 +298,24 @@ Rode `./deploy/scripts/atualiza-ips-cloudflare.sh` de tempos em tempos e confira
 o `git diff`: faixa nova que ficar de fora faz o Nginx tratar visitante real
 como se fosse o proxy — e, com o arquivo acima ligado, recusa-lo.
 
+## 11. CI/CD
+
+`.github/workflows/ci.yml` roda a cada push e PR, em tres trabalhos: qualidade
+(lint, testes, build), imagens (os dois Dockerfiles constroem) e **integracao**,
+que sobe a stack de producao de verdade, semeia, faz login pelo Nginx e roda o
+ciclo de backup e restauracao. O terceiro existe porque nada disso e exercitado
+por teste unitario: quem quebra um Dockerfile, o Nginx ou o script de backup so
+descobriria no servidor.
+
+`.github/workflows/deploy.yml` atualiza o servidor em tag `v*` ou por acionamento
+manual, tirando um backup antes (o deploy roda migrations, e migration nao volta
+sozinha) e conferindo a saude depois. Fica **inerte** ate existirem os segredos
+`DEPLOY_HOST`, `DEPLOY_USUARIO`, `DEPLOY_CHAVE`, `DEPLOY_CAMINHO` e a variavel
+`DEPLOY_HABILITADO=true`.
+
+Nada disso roda enquanto o repositorio nao estiver no GitHub — hoje ele e local,
+sem remote.
+
 ## Decisoes que este deploy assume
 
 - **Nada e publicado no host alem do Nginx.** Um Postgres exposto na internet e
@@ -253,5 +331,5 @@ como se fosse o proxy — e, com o arquivo acima ligado, recusa-lo.
 
 ## O que ainda falta da Fase 15
 
-CI/CD, armazenamento de midia e monitoramento. Alem disso, a **copia do backup
-para fora do servidor** segue manual (secao 8).
+Armazenamento de midia. Alem disso, a **copia do backup para fora do servidor**
+segue manual (secao 8).
