@@ -18,6 +18,7 @@
     "lint": "eslint apps/api/src apps/web/src",
     "format": "prettier --write \"apps/**/*.{ts,tsx,json,css,md}\"",
     "test:api": "npm run test -w @whatsapp-agent/api",
+    "prod": "./deploy/scripts/prod.sh",
     "test:web": "npm run test -w @whatsapp-agent/web"
   },
   "devDependencies": {

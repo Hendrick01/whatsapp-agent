@@ -1,0 +1,96 @@
+# Painel + proxy reverso da API (Fase 15 / ETP16).
+#
+# `${SERVER_NAME}` e `${API_UPSTREAM}` sao substituidos pelo entrypoint do Nginx
+# a partir do ambiente do container.
+
+upstream api {
+    server ${API_UPSTREAM};
+    keepalive 16;
+}
+
+# HTTP existe so para redirecionar. Com o Cloudflare na frente o trafego chega
+# em 443; esta porta cobre quem digitou o endereco na mao.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${SERVER_NAME};
+
+    # Excecao ao redirect: o monitoramento externo precisa de um alvo que
+    # responda sem TLS quando o certificado for justamente o problema.
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${SERVER_NAME};
+
+    # Certificado de origem do Cloudflare (15 anos, sem renovacao para falhar
+    # em silencio). Ver deploy/README.md para como gerar e onde colocar.
+    ssl_certificate     /etc/nginx/certs/origin.pem;
+    ssl_certificate_key /etc/nginx/certs/origin.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    include /etc/nginx/incluir/cloudflare-real-ip.conf;
+    include /etc/nginx/incluir/seguranca.conf;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Mensagem de paciente com anexo entra por aqui na Fase 15 (midia).
+    client_max_body_size 32m;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    location /api/ {
+        proxy_pass http://api;
+        include /etc/nginx/incluir/proxy.conf;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+    }
+
+    # Socket.io precisa do upgrade para WebSocket e de uma leitura longa: a
+    # conexao do painel fica aberta o expediente inteiro sem trafegar nada.
+    location /socket.io/ {
+        proxy_pass http://api;
+        include /etc/nginx/incluir/proxy.conf;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # Os assets do Vite tem hash no nome: podem ser cacheados para sempre.
+    location /assets/ {
+        include /etc/nginx/incluir/seguranca.conf;
+        # Um `expires` aqui somaria um segundo Cache-Control na resposta.
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+    }
+
+    # O index nao pode ser cacheado, senao o navegador continua pedindo o bundle
+    # antigo depois de um deploy.
+    location / {
+        include /etc/nginx/incluir/seguranca.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

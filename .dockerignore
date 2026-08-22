@@ -4,5 +4,10 @@ apps/*/dist
 apps/web/dist
 coverage
 .git
-.env
 *.log
+
+# Ambientes e chaves nunca entram em imagem: em producao eles chegam pelo
+# compose (env_file e volume), e o que esta na imagem vaza com ela.
+.env
+.env.*
+deploy/certs

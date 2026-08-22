@@ -1,0 +1,52 @@
+# Imagem de producao da API (Fase 15 / ETP16).
+#
+# Tres estagios com papeis distintos:
+#   deps    - so o `npm ci`, para o cache sobreviver a qualquer mudanca de codigo;
+#   build   - compila o NestJS e gera o client do Prisma. E tambem a imagem que
+#             roda as migrations e o seed em producao, porque e a unica que tem
+#             o CLI do Prisma (ele e devDependency, e nao vale carregar o CLI
+#             inteiro na imagem que fica de pe o dia todo);
+#   runtime - so `dist`, dependencias de producao e o client gerado.
+#
+# O `Dockerfile.dev` continua existindo e nao foi tocado: desenvolvimento monta
+# o codigo por volume e precisa do watch, que aqui seria peso morto.
+
+FROM node:20-alpine AS base
+# openssl: exigido pelos engines do Prisma no Alpine.
+# curl: usado pelo healthcheck do compose.
+RUN apk add --no-cache openssl curl
+WORKDIR /app
+ENV npm_config_update_notifier=false \
+    npm_config_fund=false \
+    npm_config_audit=false
+
+FROM base AS deps
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+RUN npm ci
+
+FROM deps AS build
+COPY apps/api ./apps/api
+RUN npx prisma generate --schema apps/api/prisma/schema.prisma \
+ && npm run build -w @whatsapp-agent/api
+# Sem NODE_ENV=production aqui: este estagio tambem e o que roda
+# `prisma migrate deploy`, que precisa das devDependencies.
+
+FROM base AS runtime
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+RUN npm ci --omit=dev && npm cache clean --force
+# O client gerado vem do build: `npm ci --omit=dev` instala o @prisma/client
+# vazio, e regenerar aqui exigiria o CLI que esta imagem nao carrega.
+COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=build /app/apps/api/dist ./apps/api/dist
+COPY apps/api/prisma ./apps/api/prisma
+
+# Nao roda como root: um RCE na API nao deve virar root no container.
+USER node
+
+EXPOSE 3000
+CMD ["node", "apps/api/dist/main.js"]

@@ -1,0 +1,137 @@
+# Producao (Fase 15 / ETP16): um VPS Ubuntu com tudo em Docker Compose.
+#
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#
+# Ou, mais curto, `./deploy/scripts/prod.sh up -d --build`.
+#
+# Diferencas de fundo para o docker-compose.yml de desenvolvimento:
+#   - **nada e publicado no host alem do Nginx.** Postgres, Redis e a API so
+#     existem na rede interna do compose. Um Postgres exposto na internet e a
+#     forma mais comum de vazar um banco inteiro;
+#   - o codigo vai **dentro da imagem**, sem volume de fonte: o container que
+#     sobe e exatamente o que foi construido e testado;
+#   - as migrations rodam em um servico proprio que precisa **terminar bem**
+#     antes de a API subir, em vez de dentro do comando da API — assim uma
+#     migration que falha aparece como falha, e nao como API reiniciando em laco.
+
+name: whatsapp-agent-prod
+
+x-logging: &logging
+  # Sem isto o log de um container cresce ate encher o disco do servidor, que e
+  # como um VPS pequeno costuma morrer.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    # Senha mesmo na rede interna: o Redis guarda a fila do webhook e os
+    # contadores de login, e um container comprometido nao deve mexer neles de
+    # graca. `appendonly` para a fila sobreviver a um restart.
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+      target: build
+    restart: "no"
+    logging: *logging
+    command: >
+      npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+      target: runtime
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      # Mesmo arquivo que o --env-file. A variavel existe para o staging poder
+      # reusar este compose apontando para o .env.staging (Fase 15, parte 2).
+      - ${ENV_FILE:-.env.production}
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      CORS_ORIGINS: https://${SERVER_NAME}
+      # Um salto: o Nginx e o unico proxy que a API enxerga, e ele sobrescreve
+      # o X-Forwarded-For com o IP real vindo do Cloudflare (ver
+      # deploy/nginx/incluir/proxy.conf).
+      TRUST_PROXY: "1"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      SERVER_NAME: ${SERVER_NAME}
+      API_UPSTREAM: api:3000
+    ports:
+      # Portas do host vem do ambiente para o staging poder subir ao lado da
+      # producao no mesmo servidor (Fase 15, parte 2).
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/certs:/etc/nginx/certs:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  redisdata:

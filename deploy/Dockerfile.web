@@ -1,0 +1,29 @@
+# Imagem de producao do painel (Fase 15 / ETP16).
+#
+# O painel e estatico depois do build, entao a imagem final e um Nginx que faz
+# duas coisas: serve os arquivos e e o proxy reverso da API. Um servico so, e
+# nao dois, porque separar exigiria um terceiro container so para juntar de
+# novo o que o navegador ve como uma origem unica.
+
+FROM node:20-alpine AS build
+WORKDIR /app
+ENV npm_config_update_notifier=false \
+    npm_config_fund=false \
+    npm_config_audit=false
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+RUN npm ci
+COPY apps/web ./apps/web
+RUN npm run build -w @whatsapp-agent/web
+
+FROM nginx:1.27-alpine AS runtime
+# O default.conf da imagem tambem escuta na 80 e, por vir antes no alfabeto,
+# seria o server padrao da porta — engolindo o redirect para HTTPS de quem
+# chega por IP ou por um Host que nao bate com o SERVER_NAME.
+RUN rm -f /etc/nginx/conf.d/default.conf
+# O entrypoint do Nginx aplica envsubst nos templates usando so as variaveis
+# que existem no ambiente, entao `$uri` e companhia passam intactos.
+COPY deploy/nginx/templates/ /etc/nginx/templates/
+COPY deploy/nginx/incluir/ /etc/nginx/incluir/
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html

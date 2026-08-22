@@ -5,6 +5,10 @@ coverage/
 *.tsbuildinfo
 .env
 .env.local
+# Ambientes de servidor (Fase 15): segredo da Meta, chave do prontuario e senha
+# do banco. Os `.example` correspondentes ficam versionados.
+.env.production
+.env.staging
 *.log
 npm-debug.log*
 .DS_Store
