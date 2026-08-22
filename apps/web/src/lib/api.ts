@@ -138,6 +138,33 @@ export async function apiFetch<T>(
 }
 
 /**
+ * Busca um arquivo em vez de JSON (Fase 15).
+ *
+ * A midia do paciente nao tem URL publica — cada arquivo e prontuario, e link
+ * publico vaza pelo proprio WhatsApp. Ela sai da API autenticada, entao o painel
+ * a busca com o token e monta um `blob:` local para exibir.
+ */
+export async function apiFetchArquivo(caminho: string): Promise<Blob> {
+  const buscar = () =>
+    fetch(caminho, {
+      credentials: 'same-origin',
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    });
+
+  let resposta = await buscar();
+
+  if (resposta.status === 401 && (await renovarSessao())) {
+    resposta = await buscar();
+  }
+
+  if (!resposta.ok) {
+    throw new ApiError(resposta.status, `Erro ${resposta.status}`);
+  }
+
+  return resposta.blob();
+}
+
+/**
  * Primeira etapa do login. Gestor com 2FA ativo (ETP15) nao recebe sessao aqui:
  * recebe o desafio, e quem conclui e `concluirSegundoFator`.
  */
@@ -366,6 +393,9 @@ export const resetarSenhaDeUsuario = (
   id: string,
 ): Promise<{ senhaTemporaria: string }> =>
   apiFetch(`/api/usuarios/${id}/senha`, { method: 'POST' });
+
+export const baixarArquivoDaMensagem = (mensagemId: string): Promise<Blob> =>
+  apiFetchArquivo(`/api/mensagens/${mensagemId}/arquivo`);
 
 export const listarEquipe = (): Promise<UsuarioDaEquipe[]> =>
   apiFetch<UsuarioDaEquipe[]>('/api/usuarios');

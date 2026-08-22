@@ -1,6 +1,7 @@
 import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { FilaService } from '../fila/fila.service';
+import { MidiaQueueService } from '../midia/midia-queue.service';
 import { EntradaService } from './entrada.service';
 import { IdentificacaoService } from './identificacao.service';
 import { TriagemService } from './triagem.service';
@@ -42,11 +43,13 @@ describe('EntradaService', () => {
   const identificacao = { processarMensagem: jest.fn() };
   const triagem = { processar: jest.fn() };
   const fila = { sugerirAtendente: jest.fn() };
+  const midia = { enfileirar: jest.fn() };
 
   const service = new EntradaService(
     identificacao as unknown as IdentificacaoService,
     triagem as unknown as TriagemService,
     fila as unknown as FilaService,
+    midia as unknown as MidiaQueueService,
   );
 
   beforeEach(() => {
@@ -144,5 +147,50 @@ describe('EntradaService', () => {
     await service.processarMensagem(CLINICA, evento);
 
     expect(triagem.processar).not.toHaveBeenCalled();
+  });
+
+  describe('midia (Fase 15)', () => {
+    const comMidia: EventoMensagemRecebida = {
+      ...evento,
+      tipoMensagem: TipoMensagem.IMAGEM,
+      texto: undefined,
+      midia: { id: 'media-1', mime: 'image/jpeg', nome: 'dente.jpg' },
+    };
+
+    it('enfileira o download quando a mensagem traz midia', async () => {
+      await service.processarMensagem(CLINICA, comMidia, 'evento-1');
+
+      expect(midia.enfileirar).toHaveBeenCalledWith(CLINICA, 'mensagem-1');
+    });
+
+    it('mensagem sem midia nao enfileira nada', async () => {
+      await service.processarMensagem(CLINICA, evento, 'evento-1');
+
+      expect(midia.enfileirar).not.toHaveBeenCalled();
+    });
+
+    it('reentrega da Meta nao baixa a midia de novo', async () => {
+      identificacao.processarMensagem.mockResolvedValue(
+        identificacaoCom({ duplicada: true }),
+      );
+
+      await service.processarMensagem(CLINICA, comMidia, 'evento-1');
+
+      expect(midia.enfileirar).not.toHaveBeenCalled();
+    });
+
+    it('falha ao enfileirar nao impede a triagem de rodar', async () => {
+      // A foto pode faltar no painel; o paciente nao pode ficar sem resposta.
+      midia.enfileirar.mockRejectedValue(new Error('redis fora'));
+
+      const resultado = await service.processarMensagem(
+        CLINICA,
+        comMidia,
+        'evento-1',
+      );
+
+      expect(resultado.triagem).toBeDefined();
+      expect(triagem.processar).toHaveBeenCalled();
+    });
   });
 });

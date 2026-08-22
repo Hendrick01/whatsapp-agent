@@ -92,6 +92,16 @@ export const envSchema = z.object({
   // Teto da escalada: cada bloqueio novo em 24h dobra o anterior ate aqui.
   LOGIN_BLOQUEIO_MAX_MINUTOS: z.coerce.number().int().positive().default(60),
 
+  // --- Midia recebida (Fase 15) ------------------------------------------
+  // Pasta onde a midia do paciente e gravada. Em producao e um volume Docker
+  // que entra no backup diario; o arquivo NAO e servido pelo Nginx, sai pela
+  // API autenticada (cada um deles e prontuario).
+  MIDIA_DIR: z.string().default('/var/lib/whatsapp-agent/midia'),
+  // Teto por arquivo. O maior que o WhatsApp entrega e um documento de 100 MB,
+  // mas guardar isso por conversa enche o disco de um VPS pequeno depressa;
+  // 25 MB cobre foto, audio e a maioria dos exames em PDF.
+  MIDIA_TAMANHO_MAXIMO_MB: z.coerce.number().int().positive().default(25),
+
   // Proxies confiaveis (`1`, `loopback`, uma lista de IPs...). Vazio significa
   // "ninguem": o Express ignora o X-Forwarded-For e usa o IP da conexao. Sem
   // proxy na frente e o unico valor seguro — confiar no cabecalho deixaria

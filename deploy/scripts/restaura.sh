@@ -75,6 +75,19 @@ echo "restaurando"
 docker exec -i "$container" \
   pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error < "$dump"
 
+# Midia (Fase 15): restaurar so o banco devolveria conversas com anexo quebrado.
+meta_midia="$(grep -o '"midiaArquivo": *"[^"]*"' "${meta:-/dev/null}" 2>/dev/null | cut -d'"' -f4 || true)"
+
+if [[ -n "$meta_midia" && -f "$(dirname "$dump")/$meta_midia" ]]; then
+  echo "restaurando a midia"
+  volume="${projeto}_midia"
+  docker volume create "$volume" >/dev/null
+  # `--strip 1` nao entra aqui: o tar foi criado com `-C /midia .`, entao os
+  # caminhos ja sao relativos a raiz do volume.
+  docker run --rm -i -v "$volume":/midia alpine \
+    tar xzf - -C /midia < "$(dirname "$dump")/$meta_midia"
+fi
+
 echo "subindo a API"
 compose up -d api >/dev/null
 

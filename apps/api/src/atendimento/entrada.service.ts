@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { StatusConversa } from '@prisma/client';
 import { FilaService } from '../fila/fila.service';
+import { MidiaQueueService } from '../midia/midia-queue.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import {
   IdentificacaoService,
@@ -33,6 +34,7 @@ export class EntradaService {
     private readonly identificacao: IdentificacaoService,
     private readonly triagem: TriagemService,
     private readonly fila: FilaService,
+    private readonly midia: MidiaQueueService,
   ) {}
 
   async processarMensagem(
@@ -49,6 +51,23 @@ export class EntradaService {
     // Reentrega da Meta nao deve fazer o bot responder de novo.
     if (identificacao.duplicada) {
       return { identificacao };
+    }
+
+    // Midia vai para a fila (Fase 15) e nao e baixada aqui: o webhook precisa
+    // responder rapido, e a Meta reenvia o que demora. Falhar no download nao
+    // pode impedir a triagem de rodar, entao o erro so vira log.
+    if (evento.midia?.id && identificacao.mensagemId) {
+      const mensagemId = identificacao.mensagemId;
+
+      try {
+        await this.midia.enfileirar(clinicaId, mensagemId);
+      } catch (erro) {
+        this.logger.error(
+          `Nao foi possivel enfileirar a midia da mensagem ${mensagemId}: ${
+            erro instanceof Error ? erro.message : String(erro)
+          }`,
+        );
+      }
     }
 
     // Conversa que ja esta com um atendente (ou encerrada) nao passa pelo bot.

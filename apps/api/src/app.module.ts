@@ -15,6 +15,7 @@ import { HealthModule } from './health/health.module';
 import { KanbanModule } from './kanban/kanban.module';
 import { LgpdModule } from './lgpd/lgpd.module';
 import { MetricasModule } from './metricas/metricas.module';
+import { MidiaModule } from './midia/midia.module';
 import { NotificacoesModule } from './notificacoes/notificacoes.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QueueModule } from './queue/queue.module';
@@ -49,6 +50,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     AgendaModule,
     AutomacoesModule,
     TemplatesModule,
+    MidiaModule,
     NotificacoesModule,
     MetricasModule,
     LgpdModule,

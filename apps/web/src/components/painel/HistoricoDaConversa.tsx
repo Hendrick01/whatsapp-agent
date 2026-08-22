@@ -4,7 +4,13 @@ import type {
   MensagemDoPainel,
   RemetenteMensagem,
 } from '../../types';
+import { Anexo } from './Anexo';
 import { EnviarTemplate } from './EnviarTemplate';
+
+/** Tipos que chegam como arquivo (Fase 15). Sticker entra: é imagem. */
+const TIPOS_COM_ANEXO = ['IMAGEM', 'AUDIO', 'VIDEO', 'DOCUMENTO', 'STICKER'];
+
+const ehAnexo = (tipo: string): boolean => TIPOS_COM_ANEXO.includes(tipo);
 
 interface Props {
   detalhe: DetalheDaConversa | null;
@@ -114,11 +120,8 @@ export function HistoricoDaConversa({
             key={mensagem.id}
             className={`mensagem ${ladoDe[mensagem.remetente]}`}
           >
-            {mensagem.texto ?? (
-              <em>
-                {mensagem.arquivoNome ?? mensagem.tipo.toLowerCase()}
-              </em>
-            )}
+            {ehAnexo(mensagem.tipo) && <Anexo mensagem={mensagem} />}
+            {mensagem.texto ?? null}
             <span className="meta">
               {hora(mensagem.enviadaEm)}
               {mensagem.remetente !== 'CLIENTE' && (

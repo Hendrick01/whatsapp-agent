@@ -39,6 +39,12 @@ export interface LoginConfig {
   bloqueioMaxMinutos: number;
 }
 
+/** Midia recebida do paciente (Fase 15). */
+export interface MidiaConfig {
+  pasta: string;
+  tamanhoMaximoBytes: number;
+}
+
 export interface AppConfig {
   env: string;
   port: number;
@@ -50,6 +56,7 @@ export interface AppConfig {
   criptoChave: string;
   lgpd: LgpdConfig;
   login: LoginConfig;
+  midia: MidiaConfig;
   trustProxy: string;
 }
 
@@ -102,6 +109,10 @@ export const configuration = (): AppConfig => {
       janelaMinutos: env.LOGIN_JANELA_MINUTOS,
       bloqueioMinutos: env.LOGIN_BLOQUEIO_MINUTOS,
       bloqueioMaxMinutos: env.LOGIN_BLOQUEIO_MAX_MINUTOS,
+    },
+    midia: {
+      pasta: env.MIDIA_DIR,
+      tamanhoMaximoBytes: env.MIDIA_TAMANHO_MAXIMO_MB * 1024 * 1024,
     },
     trustProxy: env.TRUST_PROXY,
   };

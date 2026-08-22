@@ -53,10 +53,14 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       CORS_ORIGINS: http://localhost:5173
+      MIDIA_DIR: /var/lib/whatsapp-agent/midia
     ports:
       - "3000:3000"
     volumes:
       - .:/workspace
+      # Midia recebida (Fase 15): volume proprio para nao sujar a arvore de
+      # codigo com arquivo de paciente.
+      - midia:/var/lib/whatsapp-agent/midia
       - node_modules_root:/workspace/node_modules
       - node_modules_api:/workspace/apps/api/node_modules
       - node_modules_web:/workspace/apps/web/node_modules
@@ -94,6 +98,7 @@ services:
 volumes:
   pgdata:
   redisdata:
+  midia:
   node_modules_root:
   node_modules_api:
   node_modules_web:

@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { SystemQueueService } from '../queue/system-queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
+import { MidiaQueueService } from '../midia/midia-queue.service';
 import { WhatsappQueueService } from '../whatsapp/whatsapp-queue.service';
 import { HealthController } from './health.controller';
 
@@ -22,6 +23,7 @@ describe('HealthController', () => {
   const redis = { ping: jest.fn() };
   const systemQueue = { contagens: jest.fn() };
   const whatsappQueue = { contagens: jest.fn() };
+  const midiaQueue = { contagens: jest.fn() };
 
   let controller: HealthController;
 
@@ -35,6 +37,7 @@ describe('HealthController', () => {
         { provide: REDIS_CLIENT, useValue: redis },
         { provide: SystemQueueService, useValue: systemQueue },
         { provide: WhatsappQueueService, useValue: whatsappQueue },
+        { provide: MidiaQueueService, useValue: midiaQueue },
       ],
     }).compile();
 
@@ -51,6 +54,7 @@ describe('HealthController', () => {
     redis.ping.mockResolvedValue('PONG');
     systemQueue.contagens.mockResolvedValue({ waiting: 0, active: 0 });
     whatsappQueue.contagens.mockResolvedValue({ waiting: 0, active: 0 });
+    midiaQueue.contagens.mockResolvedValue({ waiting: 0, active: 0 });
 
     const res = fakeResponse();
     const body = await controller.check(res);
@@ -68,6 +72,7 @@ describe('HealthController', () => {
     redis.ping.mockResolvedValue('PONG');
     systemQueue.contagens.mockResolvedValue({ waiting: 0 });
     whatsappQueue.contagens.mockResolvedValue({ waiting: 0 });
+    midiaQueue.contagens.mockResolvedValue({ waiting: 0 });
 
     const res = fakeResponse();
     const body = await controller.check(res);

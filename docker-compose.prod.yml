@@ -95,6 +95,11 @@ services:
       # o X-Forwarded-For com o IP real vindo do Cloudflare (ver
       # deploy/nginx/incluir/proxy.conf).
       TRUST_PROXY: "1"
+      MIDIA_DIR: /var/lib/whatsapp-agent/midia
+    volumes:
+      # Midia recebida (Fase 15). Volume nomeado, e nao pasta do host, para
+      # entrar no backup pelo mesmo caminho que o banco.
+      - midia:/var/lib/whatsapp-agent/midia
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -135,3 +140,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  midia:

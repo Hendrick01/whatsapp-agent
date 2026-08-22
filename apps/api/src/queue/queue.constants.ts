@@ -66,3 +66,18 @@ export const LGPD_QUEUE = 'lgpd';
 export const LgpdJob = {
   RETENCAO: 'retencao',
 } as const;
+
+/**
+ * Fila do download de midia (Fase 15). Separada da ingestao porque baixar um
+ * video de 16 MB nao pode segurar a fila que recebe as mensagens.
+ */
+export const MIDIA_QUEUE = 'midia';
+
+export const MidiaJob = {
+  BAIXAR: 'baixar',
+} as const;
+
+export interface MidiaPayload {
+  clinicaId: string;
+  mensagemId: string;
+}

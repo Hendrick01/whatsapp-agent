@@ -35,6 +35,13 @@ export interface ResultadoEnvio {
   simulado: boolean;
 }
 
+export interface MidiaBaixada {
+  conteudo: Buffer;
+  mime: string;
+  /** Baixada de mentira (sem token configurado, so em desenvolvimento). */
+  simulada: boolean;
+}
+
 export class ErroDaMetaApi extends Error {
   constructor(
     mensagem: string,
@@ -155,6 +162,75 @@ export class MetaApiClient {
     });
   }
 
+  /**
+   * Baixa a midia que o paciente mandou (Fase 15).
+   *
+   * Sao duas chamadas, e nao uma: a Graph devolve primeiro **uma URL temporaria**
+   * e so depois os bytes. A URL vale poucos minutos, mas o `media_id` vale
+   * semanas — por isso cada tentativa refaz as duas etapas, e uma repeticao da
+   * fila horas depois ainda funciona.
+   *
+   * O download da segunda etapa tambem vai com o token: e um endereco do
+   * `lookaside.fbsbx.com`, nao um link publico.
+   */
+  async baixarMidia(mediaId: string): Promise<MidiaBaixada> {
+    const { accessToken } = this.config.getOrThrow<MetaConfig>('meta');
+
+    if (!accessToken) {
+      // Mesma escolha do envio simulado: sem isto o caminho inteiro de midia
+      // (fila, disco, painel) so poderia ser exercitado com numero real.
+      // Impossivel em producao, onde o boot exige as variaveis META_*.
+      this.logger.warn(`Download simulado da midia ${mediaId} (sem META_ACCESS_TOKEN)`);
+
+      return {
+        conteudo: Buffer.from(conteudoSimulado(mediaId)),
+        mime: 'text/plain',
+        simulada: true,
+      };
+    }
+
+    const metadados = await this.buscar(
+      `https://graph.facebook.com/${VERSAO_GRAPH}/${encodeURIComponent(mediaId)}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+
+    if (!metadados.ok) {
+      throw new ErroDaMetaApi(
+        `Nao foi possivel consultar a midia ${mediaId}`,
+        metadados.status,
+      );
+    }
+
+    const { url, mime_type: mime } = (await metadados.json()) as {
+      url?: string;
+      mime_type?: string;
+    };
+
+    if (!url) {
+      throw new ErroDaMetaApi(
+        `A Meta nao devolveu URL para a midia ${mediaId}`,
+        metadados.status,
+      );
+    }
+
+    const arquivo = await this.buscar(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    if (!arquivo.ok) {
+      throw new ErroDaMetaApi(
+        `Falha ao baixar a midia ${mediaId}`,
+        arquivo.status,
+      );
+    }
+
+    return {
+      conteudo: Buffer.from(await arquivo.arrayBuffer()),
+      mime: mime ?? arquivo.headers.get('content-type') ?? '',
+      simulada: false,
+    };
+  }
+
   private async enviar(
     corpo: Record<string, unknown>,
   ): Promise<ResultadoEnvio> {
@@ -210,4 +286,9 @@ export class MetaApiClient {
 
     return { waMessageId, simulado: false };
   }
+}
+
+/** Conteudo do arquivo de mentira, para o modo simulado ser reconhecivel. */
+function conteudoSimulado(mediaId: string): string {
+  return `Midia simulada (sem META_ACCESS_TOKEN). media_id=${mediaId}\n`;
 }

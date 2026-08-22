@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PapelUsuario } from '@prisma/client';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../auth/auth.types';
+import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LgpdService } from './lgpd.service';
 import { ManutencaoService } from './manutencao.service';
@@ -49,11 +50,13 @@ describe('LgpdService (ETP15)', () => {
     $transaction: jest.fn(async (ops: unknown[]) => ops),
   };
   const auditoria = { registrar: jest.fn().mockResolvedValue(undefined) };
+  const midia = { apagarDoCliente: jest.fn().mockResolvedValue(0) };
 
   function criar(): LgpdService {
     return new LgpdService(
       prisma as unknown as PrismaService,
       auditoria as unknown as AuditoriaService,
+      midia as unknown as MidiaService,
       { getOrThrow: () => LGPD_CONFIG } as unknown as ConfigService,
     );
   }

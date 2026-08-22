@@ -55,6 +55,12 @@ export interface MensagemDoPainel {
   texto: string | null;
   arquivoNome: string | null;
   arquivoMime: string | null;
+  /**
+   * O arquivo ja esta no servidor e pode ser buscado em
+   * `/api/mensagens/:id/arquivo` (Fase 15). Falso enquanto o download da fila
+   * nao terminou — o painel precisa distinguir "chegando" de "nao veio".
+   */
+  arquivoDisponivel: boolean;
   statusEntrega: StatusEntrega;
   erro: string | null;
   usuarioId: string | null;
@@ -257,6 +263,7 @@ export class ConversasService {
       texto: mensagem.texto,
       arquivoNome: mensagem.arquivoNome,
       arquivoMime: mensagem.arquivoMime,
+      arquivoDisponivel: mensagem.arquivoUrl !== null,
       statusEntrega: mensagem.statusEntrega,
       erro: mensagem.erro,
       usuarioId: mensagem.usuarioId,

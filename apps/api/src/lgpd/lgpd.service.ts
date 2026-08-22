@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { LgpdConfig } from '../config/configuration';
 import { cidadePeloTelefone } from '../metricas/ddd';
+import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { cortesDeRetencao, telefoneAnonimo } from './retencao';
 
@@ -48,6 +49,7 @@ export class LgpdService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditoria: AuditoriaService,
+    private readonly midia: MidiaService,
     config: ConfigService,
   ) {
     this.config = config.getOrThrow<LgpdConfig>('lgpd');
@@ -237,6 +239,14 @@ export class LgpdService {
 
     const cidade = cliente.cidade ?? cidadePeloTelefone(cliente.telefone);
 
+    // Os arquivos saem do disco ANTES das colunas: depois de limpar
+    // `arquivo_url` nao haveria mais como encontra-los, e a anonimizacao
+    // deixaria a foto do paciente no servidor (Fase 15).
+    const arquivosApagados = await this.midia.apagarDoCliente(
+      clinicaId,
+      clienteId,
+    );
+
     await prisma.$transaction([
       prisma.mensagem.updateMany({
         where: { conversa: { clienteId } },
@@ -269,7 +279,9 @@ export class LgpdService {
       }),
     ]);
 
-    this.logger.log(`Cliente ${clienteId} anonimizado (${motivo})`);
+    this.logger.log(
+      `Cliente ${clienteId} anonimizado (${motivo}), ${arquivosApagados} arquivo(s) apagado(s)`,
+    );
 
     return agora;
   }

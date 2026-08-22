@@ -231,6 +231,8 @@ export interface MensagemDoPainel {
   texto: string | null;
   arquivoNome: string | null;
   arquivoMime: string | null;
+  /** O arquivo já está no servidor; falso enquanto o download não terminou. */
+  arquivoDisponivel: boolean;
   statusEntrega: StatusEntrega;
   erro: string | null;
   usuarioId: string | null;

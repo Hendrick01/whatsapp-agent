@@ -316,6 +316,45 @@ sozinha) e conferindo a saude depois. Fica **inerte** ate existirem os segredos
 Nada disso roda enquanto o repositorio nao estiver no GitHub — hoje ele e local,
 sem remote.
 
+## 12. Midia recebida
+
+Desde a Fase 4 o webhook so entregava um `media_id` e o painel mostrava o nome
+do arquivo: paciente que mandava foto do dente ficava invisivel. Agora o arquivo
+e baixado da Meta por uma fila propria, gravado no volume `midia` e exibido na
+conversa.
+
+- **Volume local, nao objeto na nuvem.** Uma clinica cabe folgada no disco de um
+  VPS, o arquivo entra no mesmo backup diario e nao ha mais uma credencial para
+  vazar. Trocar por S3 depois e trocar duas chamadas de disco no `MidiaService`.
+- **Nada e servido publicamente.** O arquivo sai por `GET /api/mensagens/:id/arquivo`,
+  autenticado e escopado pela clinica do token; o painel busca com o token e
+  monta um `blob:` local. URL publica de midia seria prontuario acessivel por
+  link compartilhado — e link vaza pelo proprio WhatsApp.
+- **Fila separada da ingestao.** Baixar um video de 16 MB dentro do worker do
+  webhook seguraria a fila que precisa estar livre para a proxima mensagem, e a
+  Meta reenvia o que demora a responder.
+- **Lista de tipos fechada** (`MIDIA_TAMANHO_MAXIMO_MB`, 25 MB por padrao):
+  aceitar qualquer coisa que chegue transformaria o painel em hospedagem de
+  conteudo arbitrario.
+- **A anonimizacao da ETP15 apaga os arquivos do disco** antes de limpar as
+  colunas — depois nao haveria como encontra-los, e a anonimizacao viraria
+  formalidade com a foto do paciente ainda no servidor.
+
+O backup diario leva `midia-<data>.tar.gz` junto do dump, e o teste de
+restauracao confere o pacote: banco restaurado sem a midia devolveria conversas
+com anexo quebrado.
+
+```bash
+docker compose exec api npm run verifica:midia -w @whatsapp-agent/api
+```
+
+**O caminho real com a Meta ainda nao foi exercido.** Sem `META_ACCESS_TOKEN` o
+download e simulado (um arquivo de texto no lugar do real), do mesmo jeito que o
+envio ja era desde a Fase 6. Isso so muda quando o numero da ETP2 existir.
+
+**Envio de midia pelo atendente continua fora**: o atendente responde texto e
+template. Entra quando houver numero real para testar.
+
 ## Decisoes que este deploy assume
 
 - **Nada e publicado no host alem do Nginx.** Um Postgres exposto na internet e
@@ -329,7 +368,10 @@ sem remote.
 - **O codigo vai dentro da imagem**, sem volume de fonte: o container que sobe e
   exatamente o que foi construido.
 
-## O que ainda falta da Fase 15
+## O que ainda falta
 
-Armazenamento de midia. Alem disso, a **copia do backup para fora do servidor**
-segue manual (secao 8).
+A Fase 15 esta completa. Duas lacunas conhecidas ficam registradas:
+
+- **copia do backup para fora do servidor** segue manual (secao 8);
+- **envio de midia pelo atendente** e o **download real da Meta** dependem do
+  numero da ETP2 (secao 12).

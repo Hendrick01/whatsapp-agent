@@ -45,6 +45,12 @@ COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY apps/api/prisma ./apps/api/prisma
 
+# A pasta e criada com dono `node` **antes** do volume ser montado: volume
+# nomeado vazio herda dono e permissao do caminho que existe na imagem, e sem
+# isto a API (que nao roda como root) nao conseguiria gravar a midia.
+RUN mkdir -p /var/lib/whatsapp-agent/midia \
+ && chown -R node:node /var/lib/whatsapp-agent
+
 # Nao roda como root: um RCE na API nao deve virar root no container.
 USER node
 

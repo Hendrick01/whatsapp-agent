@@ -486,6 +486,43 @@ button.secundario {
   color: var(--down);
 }
 
+/* Anexos do paciente (Fase 15). */
+.anexo {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 0.3rem;
+  border-radius: 8px;
+}
+
+.anexo img,
+.anexo video {
+  display: block;
+  /* Foto de celular tem 3000px de largura: sem teto, uma mensagem empurraria a
+     conversa inteira para fora da tela. */
+  max-width: 100%;
+  max-height: 20rem;
+  border-radius: 8px;
+}
+
+audio.anexo {
+  width: 100%;
+  min-width: 14rem;
+}
+
+.anexo-arquivo {
+  display: inline-block;
+  margin-bottom: 0.3rem;
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.anexo-aviso {
+  display: block;
+  margin-bottom: 0.3rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .composer {
   display: flex;
   gap: 0.5rem;

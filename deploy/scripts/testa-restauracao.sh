@@ -66,6 +66,26 @@ if [[ -f "$meta" ]]; then
   [[ "$digital_meta" == "$digital_atual" ]] \
     && ok "a CRIPTO_CHAVE atual e a mesma de quando o backup foi feito" \
     || falha "chave diferente da do backup (backup $digital_meta, atual $digital_atual)"
+
+  # Midia (Fase 15): banco restaurado sem ela devolve conversa com anexo quebrado.
+  midia_nome="$(grep -o '"midiaArquivo": *"[^"]*"' "$meta" | cut -d'"' -f4)"
+  midia_soma="$(grep -o '"midiaSha256": *"[^"]*"' "$meta" | cut -d'"' -f4)"
+
+  if [[ -n "$midia_nome" ]]; then
+    midia_caminho="$(dirname "$dump")/$midia_nome"
+
+    if [[ ! -f "$midia_caminho" ]]; then
+      falha "o pacote de midia $midia_nome sumiu"
+    elif [[ "$(sha256sum "$midia_caminho" | cut -d' ' -f1)" != "$midia_soma" ]]; then
+      falha "sha256 do pacote de midia NAO confere"
+    elif ! tar tzf "$midia_caminho" >/dev/null 2>&1; then
+      falha "o pacote de midia esta corrompido (tar nao abre)"
+    else
+      ok "pacote de midia integro ($(tar tzf "$midia_caminho" | grep -c . ) entradas)"
+    fi
+  else
+    echo "  --   backup sem midia (nenhum arquivo recebido ainda?)"
+  fi
 else
   echo "  --   sem .meta ao lado do dump: integridade e chave nao conferidas"
 fi
