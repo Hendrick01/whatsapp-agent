@@ -108,3 +108,8 @@ echo "backup: $arquivo ($((tamanho / 1024)) KB, sha256 ${soma:0:12}…, chave $d
 if [[ -n "$midia_arquivo" ]]; then
   echo "midia:  $midia_arquivo ($((midia_tamanho / 1024)) KB)"
 fi
+
+# --- copia para fora do servidor -------------------------------------------
+# O backup mora no mesmo disco que o banco: incendio, disco morto ou VPS
+# apagado levam os dois. Sem BACKUP_OFFSITE_DESTINO o envio e um no-op.
+BACKUP_DIR="$destino" "$raiz/deploy/scripts/envia-backup.sh" "$arquivo"

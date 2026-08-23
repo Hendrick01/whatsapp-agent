@@ -86,6 +86,22 @@ else
     || anotar "o backup mais recente tem ${idade_horas}h (limite ${backup_max_horas}h)"
 fi
 
+# --- frescor da copia de fora ------------------------------------------------
+# So checa quando o off-site esta configurado: quem ainda nao escolheu onde
+# guardar nao precisa de um alerta por rodada dizendo isso.
+if [[ -n "${BACKUP_OFFSITE_DESTINO:-}" ]]; then
+  marcador="$backups/.ultimo-envio"
+  limite_offsite="${BACKUP_OFFSITE_MAXIMO_HORAS:-48}"
+
+  if [[ ! -f "$marcador" ]]; then
+    anotar "o backup nunca foi enviado para fora do servidor"
+  else
+    idade_offsite=$(( ( $(date +%s) - $(stat -c %Y "$marcador") ) / 3600 ))
+    (( idade_offsite <= limite_offsite )) \
+      || anotar "a copia de fora tem ${idade_offsite}h (limite ${limite_offsite}h)"
+  fi
+fi
+
 # --- resultado --------------------------------------------------------------
 if (( ${#problemas[@]} == 0 )); then
   rm -f "$estado"

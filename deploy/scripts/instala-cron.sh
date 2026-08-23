@@ -4,10 +4,11 @@
 #
 #   sudo ./deploy/scripts/instala-cron.sh
 #
-# Horarios: backup todo dia as 03:00, teste de restauracao aos domingos as 04:00
-# (depois do backup do dia, e na madrugada porque ele levanta um Postgres a
-# mais). O teste roda semanalmente, e nao mensalmente, porque um backup que so
-# se descobre quebrado depois de um mes ja perdeu um mes.
+# Horarios: backup todo dia as 03:00 (ja com a copia para fora), teste de
+# restauracao aos domingos as 04:00 e, no dia 1 de cada mes, o mesmo teste
+# baixando a copia de fora. O semanal e local porque um backup que so se
+# descobre quebrado depois de um mes ja perdeu um mes; o mensal usa a copia
+# remota porque baixar tudo todo domingo custaria banda sem responder nada novo.
 set -euo pipefail
 
 raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,6 +30,9 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 */5 * * * * $usuario  cd $raiz && ./deploy/scripts/vigia.sh >> $log 2>&1
 0 3 * * *   $usuario  cd $raiz && ./deploy/scripts/backup.sh >> $log 2>&1
 0 4 * * 0   $usuario  cd $raiz && ./deploy/scripts/testa-restauracao.sh >> $log 2>&1
+# Uma vez por mes o teste roda contra a copia de FORA do servidor: e ela que vai
+# existir no dia em que o servidor nao existir mais.
+0 5 1 * *   $usuario  cd $raiz && ./deploy/scripts/testa-restauracao.sh --offsite >> $log 2>&1
 CRON
 
 chmod 644 "$arquivo"

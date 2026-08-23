@@ -21,8 +21,8 @@ jobs:
   qualidade:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm
@@ -38,7 +38,7 @@ jobs:
   imagens:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Construir a imagem da API
         run: docker build -f deploy/Dockerfile.api --target runtime -t agente-api .
       - name: Construir a imagem do painel
@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: qualidade
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Preparar ambiente descartavel
         run: |

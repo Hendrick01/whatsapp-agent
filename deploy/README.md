@@ -12,7 +12,8 @@ Arquivos desta pasta:
 | `nginx/templates/painel.conf.template` | Servidor HTTP/HTTPS, proxy de `/api` e `/socket.io`, cache do SPA. |
 | `nginx/incluir/` | Cabecalhos de proxy, cabecalhos de seguranca e faixas do Cloudflare. |
 | `scripts/prod.sh` / `scripts/staging.sh` | Atalhos do `docker compose` de cada ambiente. |
-| `scripts/backup.sh` | Backup diario do banco. |
+| `scripts/backup.sh` | Backup diario do banco (chama o envio para fora no fim). |
+| `scripts/envia-backup.sh` | Copia o backup para um remote cifrado do rclone. |
 | `scripts/testa-restauracao.sh` | Restaura o backup em um banco descartavel e confere. |
 | `scripts/restaura.sh` | Restauracao de verdade, por cima do banco em uso. |
 | `scripts/vigia.sh` | Checagem local: containers, saude, disco e frescor do backup. |
@@ -179,9 +180,10 @@ chave colada na porta.
 sudo ./deploy/scripts/instala-cron.sh
 ```
 
-Vigia a cada 5 minutos, backup todo dia as 03:00 e teste de restauracao aos
-domingos as 04:00, com log em `/var/log/whatsapp-agent-backup.log` e rotacao
-semanal.
+Vigia a cada 5 minutos, backup todo dia as 03:00 (ja com a copia para fora),
+teste de restauracao aos domingos as 04:00 e, no dia 1 de cada mes, o mesmo
+teste baixando a copia de fora. Log em `/var/log/whatsapp-agent-backup.log`, com
+rotacao semanal.
 
 ### Testar (o que a ETP16 pede)
 
@@ -217,10 +219,82 @@ pode ser caminho sem volta.
 
 ### Levar para fora do servidor
 
-O backup mora no mesmo disco que o banco: incendio, disco morto ou VPS apagado
-levam os dois. Copie para fora — `rclone`, `restic` ou um `scp` no cron para
-outra maquina. Isto **ainda nao esta automatizado** e e a lacuna conhecida desta
-parte.
+O backup mora no mesmo disco que o banco: incendio, disco morto, VPS apagado por
+engano ou conta suspensa levam os dois juntos — e ai nao havia backup nenhum, so
+a impressao de ter.
+
+O `backup.sh` chama o `envia-backup.sh` no fim. Sem `BACKUP_OFFSITE_DESTINO`
+configurado ele nao faz nada e sai bem: quem ainda nao escolheu onde guardar nao
+pode ter o backup diario falhando por isso.
+
+#### Por que o remote precisa ser `crypt`
+
+O dump leva dado de paciente. Os campos livres vao cifrados pela ETP15, mas o
+**telefone fica em claro** (e a chave do webhook e a base do DDD→cidade) e o
+pacote de midia sao as fotos como o paciente mandou. Mandar isso para o
+armazenamento de um terceiro sem cifrar troca um risco (perder tudo) por outro
+(vazar tudo).
+
+O `rclone crypt` cifra **conteudo e nomes de arquivo** antes de sairem da
+maquina; o provedor guarda bytes que nao sabe ler. O script recusa um destino
+que nao seja `crypt` — para forcar a decisao, e nao para impedir: quem tiver a
+criptografia garantida de outra forma define `BACKUP_OFFSITE_SEM_CRIPTO=true`.
+
+#### Configurar
+
+Rode `rclone config` **com o mesmo usuario que executa o cron** (a configuracao
+mora em `~/.config/rclone/rclone.conf`, e o cron do root nao enxerga a do seu
+usuario). Sao dois remotes: o armazenamento e o `crypt` por cima dele.
+
+```bash
+curl https://rclone.org/install.sh | sudo bash
+
+rclone config
+#  1) novo remote "armazenamento": s3 (Cloudflare R2, Backblaze B2, Wasabi...),
+#     drive, sftp — o que voce tiver;
+#  2) novo remote "cofre": type = crypt
+#     remote = armazenamento:whatsapp-agent
+#     filename_encryption = standard
+#     e uma senha longa, gerada (`openssl rand -base64 32`).
+```
+
+**Guarde a senha do `crypt` fora do servidor**, junto da `CRIPTO_CHAVE` e do
+`.env.production`. Sem ela o backup de fora e um arquivo ilegivel — perder a
+senha tem o mesmo efeito que nao ter backup.
+
+No `.env.production`:
+
+```bash
+BACKUP_OFFSITE_DESTINO=cofre:backups
+BACKUP_OFFSITE_RETENCAO_DIAS=30
+BACKUP_OFFSITE_MAXIMO_HORAS=48
+```
+
+Depois de configurar, mande a copia atual na mao para conferir:
+
+```bash
+./deploy/scripts/envia-backup.sh
+```
+
+Ele sobe o dump, o `.meta` e o pacote de midia, e **confere** com `rclone check`
+que o que subiu bate com o que esta no disco — um `copy` que devolve 0 nao prova
+que o outro lado ficou igual.
+
+#### Testar a copia de fora
+
+```bash
+./deploy/scripts/testa-restauracao.sh --offsite
+```
+
+Baixa a copia mais recente do remote, restaura em um Postgres descartavel, roda
+as mesmas conferencias e **apaga os arquivos baixados** (eles tem dado de
+paciente). E a diferenca entre "temos copia fora do servidor" e "sabemos que a
+copia de fora restaura" — no dia do desastre e ela que existe.
+
+O `instala-cron.sh` agenda isso no dia 1 de cada mes; o teste semanal continua
+usando a copia local, porque baixar tudo todo domingo custaria banda sem
+responder nada novo. O `vigia.sh` reclama quando a ultima copia enviada passa de
+48 h.
 
 ## 9. Monitoramento
 
@@ -248,7 +322,8 @@ Roda no cron a cada 5 minutos e olha o que o monitor de fora nao ve:
 - dependencia fora, dizendo **qual**;
 - disco acima de 85%;
 - **backup mais velho que 36 h** — backup que falha em silencio so aparece no dia
-  em que for preciso.
+  em que for preciso;
+- **copia de fora mais velha que 48 h**, quando o off-site esta configurado.
 
 Para receber os alertas, acrescente ao `.env.production`:
 
@@ -370,8 +445,6 @@ template. Entra quando houver numero real para testar.
 
 ## O que ainda falta
 
-A Fase 15 esta completa. Duas lacunas conhecidas ficam registradas:
-
-- **copia do backup para fora do servidor** segue manual (secao 8);
-- **envio de midia pelo atendente** e o **download real da Meta** dependem do
-  numero da ETP2 (secao 12).
+A Fase 15 esta completa. Uma lacuna conhecida fica registrada: **o envio de
+midia pelo atendente** e o **download real da Meta** dependem do numero da ETP2
+(secao 12).

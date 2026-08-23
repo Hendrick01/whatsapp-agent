@@ -3,6 +3,7 @@
 #
 #   ./deploy/scripts/testa-restauracao.sh              # usa o backup mais recente
 #   ./deploy/scripts/testa-restauracao.sh /caminho/db-20260822-030000.dump
+#   ./deploy/scripts/testa-restauracao.sh --offsite    # baixa a copia de fora e testa ela
 #
 # A ETP16 pede isto com todas as letras: "backup que nunca foi restaurado nao e
 # backup confiavel". O teste roda em um **Postgres descartavel**, criado e
@@ -25,6 +26,38 @@ origem="${BACKUP_DIR:-/var/backups/whatsapp-agent}"
 # shellcheck disable=SC1090
 set -a; source "$ambiente"; set +a
 
+# --- de onde vem o arquivo --------------------------------------------------
+# `--offsite` e a diferenca entre "temos copia fora do servidor" e "sabemos que
+# a copia de fora restaura". No dia do desastre e ela que existe, e um backup
+# que nunca foi baixado de volta e uma suposicao, nao um backup.
+baixado=""
+
+if [[ "${1:-}" == "--offsite" ]]; then
+  destino_remoto="${BACKUP_OFFSITE_DESTINO:-}"
+
+  if [[ -z "$destino_remoto" ]]; then
+    echo "BACKUP_OFFSITE_DESTINO nao configurado: nao ha copia de fora para testar" >&2
+    exit 1
+  fi
+
+  baixado="$(mktemp -d)"
+  echo "baixando a copia mais recente de $destino_remoto"
+  # `--include` nos dois: o .meta e o pacote de midia vem junto, senao a
+  # conferencia de integridade nao teria com o que comparar.
+  ultimo="$(rclone lsf "$destino_remoto" --include 'db-*.dump' | sort | tail -1)"
+
+  if [[ -z "$ultimo" ]]; then
+    echo "nenhum backup encontrado em $destino_remoto" >&2
+    exit 1
+  fi
+
+  carimbo_remoto="${ultimo#db-}"
+  carimbo_remoto="${carimbo_remoto%.dump}"
+  rclone copy "$destino_remoto" "$baixado" --include "*${carimbo_remoto}*"
+  origem="$baixado"
+  set --   # o resto do script escolhe o mais recente da pasta baixada
+fi
+
 dump="${1:-$(ls -1t "$origem"/db-*.dump 2>/dev/null | head -1 || true)}"
 
 if [[ -z "$dump" || ! -f "$dump" ]]; then
@@ -46,6 +79,8 @@ falha() { falhas=$((falhas + 1)); echo "  FALHA $1" >&2; }
 limpar() {
   docker rm -f "$container" >/dev/null 2>&1 || true
   docker network rm "$rede" >/dev/null 2>&1 || true
+  # A copia baixada do off-site tem dado de paciente: nao fica no /tmp.
+  [[ -n "$baixado" ]] && rm -rf "$baixado"
 }
 # O banco descartavel morre mesmo se o teste explodir no meio.
 trap limpar EXIT
