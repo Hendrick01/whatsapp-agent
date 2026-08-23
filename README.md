@@ -708,17 +708,39 @@ O frontend usa **vitest + testing-library** (`apps/web`), com jsdom. `npm test`
 na raiz roda as duas suítes; `npm run test:web` roda só o painel, `npm run
 test:api` só a API.
 
-## Próximas fases
+## Deploy
 
-Ordem completa no Notion ("Ordem de Implementação").
+**Todas as fases da ordem de implementação estão concluídas** (1–15, mais a
+14.5). O runbook completo — servidor, Cloudflare, primeiro deploy, atualização,
+rollback, staging, backup, monitoramento e mídia — está em
+[`deploy/README.md`](deploy/README.md).
 
-**Fase 14.5 — buracos operacionais**: templates e envio de template ✅,
-configuração da clínica ✅, reset de senha ✅. Resta só o item opcional (limite
-de tentativas no login), que nenhuma ETP pede.
+Resumo do que existe: imagens de produção multi-stage, `docker-compose.prod.yml`
+com Nginx na frente e nada mais publicado no host, staging no mesmo servidor com
+projeto compose próprio, backup diário com teste semanal de restauração, vigia
+local e CI/CD no GitHub Actions.
 
-**Fase 15 — preparação de deploy** (ETP16): staging, CI/CD, backup diário e
-teste de restauração. Continua bloqueada pela escolha de hospedagem, que também
-trava o download de mídia.
+O que falta não é código: a integração com a Meta (ETP2 — número exclusivo,
+token permanente, verificação do negócio) nunca foi exercida de verdade, e é o
+único bloqueio restante.
+
+## Armadilhas conhecidas do ambiente
+
+**Binários nativos do rollup e a diferença musl/glibc.** O desenvolvimento roda
+dentro do container `node:20-alpine` (musl) e o CI roda no runner Ubuntu
+(glibc). O npm só grava no `package-lock.json` o binário opcional da plataforma
+em que o install rodou, então um lock gerado no container fazia o `npm ci` do CI
+subir sem `@rollup/rollup-linux-x64-gnu` e o vitest quebrar ao carregar o rollup
+(npm/cli#4828). Por isso os **dois** binários são declarados explicitamente em
+`optionalDependencies` na raiz, com a versão fixa.
+
+Ao atualizar o vite ou o rollup, **atualize essas duas versões junto** — o
+binário nativo precisa casar com a versão do rollup que o vite traz. Para
+descobrir qual é:
+
+```bash
+grep -A2 '"node_modules/rollup"' package-lock.json | grep version
+```
 
 ## Decisões técnicas tomadas até aqui
 
