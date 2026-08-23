@@ -79,8 +79,16 @@ falha() { falhas=$((falhas + 1)); echo "  FALHA $1" >&2; }
 limpar() {
   docker rm -f "$container" >/dev/null 2>&1 || true
   docker network rm "$rede" >/dev/null 2>&1 || true
+
   # A copia baixada do off-site tem dado de paciente: nao fica no /tmp.
-  [[ -n "$baixado" ]] && rm -rf "$baixado"
+  #
+  # `if`, e nao `[[ ... ]] && rm`: este e o ultimo comando de um trap de EXIT, e
+  # o status dele vira o status de saida do script. Com a forma curta, toda
+  # execucao SEM --offsite terminava em 1 mesmo tendo passado — foi assim que o
+  # CI quebrou.
+  if [[ -n "$baixado" ]]; then
+    rm -rf "$baixado"
+  fi
 }
 # O banco descartavel morre mesmo se o teste explodir no meio.
 trap limpar EXIT
