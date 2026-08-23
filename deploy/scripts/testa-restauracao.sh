@@ -146,13 +146,21 @@ docker run -d --name "$container" --network "$rede" \
   -e POSTGRES_USER=teste -e POSTGRES_PASSWORD="$senha" -e POSTGRES_DB=teste \
   postgres:16-alpine >/dev/null
 
+# Consulta de verdade, e nao `pg_isready`: durante o initdb a imagem do Postgres
+# sobe um servidor temporario **so no socket Unix**, e o pg_isready responde por
+# ele antes de o banco existir. O sintoma e um `pg_restore` que falha com
+# 'database "teste" does not exist' de forma intermitente.
+pronto=0
 for _ in $(seq 1 60); do
-  docker exec "$container" pg_isready -U teste -d teste >/dev/null 2>&1 && break
+  if docker exec "$container" psql -U teste -d teste -c 'select 1' >/dev/null 2>&1; then
+    pronto=1
+    break
+  fi
   sleep 1
 done
 
-if ! docker exec "$container" pg_isready -U teste -d teste >/dev/null 2>&1; then
-  falha "o Postgres descartavel nao subiu"
+if (( pronto == 0 )); then
+  falha "o Postgres descartavel nao ficou pronto"
   exit 1
 fi
 

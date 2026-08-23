@@ -14,7 +14,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-whatsagent} -d ${POSTGRES_DB:-whatsagent}"]
+      # `-h 127.0.0.1` forca TCP: durante o initdb o servidor temporario escuta
+      # so no socket Unix, e sem isto o healthcheck fica pronto cedo demais.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-whatsagent} -d ${POSTGRES_DB:-whatsagent}"]
       interval: 5s
       timeout: 5s
       retries: 10
