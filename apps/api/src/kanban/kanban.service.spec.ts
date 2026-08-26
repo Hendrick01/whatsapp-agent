@@ -52,7 +52,18 @@ describe('KanbanService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     prisma.paraClinica.mockReturnValue(escopado);
-    cliente.findMany.mockResolvedValue([clienteBase()]);
+    cliente.findMany.mockImplementation(
+      async ({ where, take }: { where?: { statusFunil?: StatusFunil }; take?: number } = {}) => {
+        // O Postgres so devolve o que o `where` pede e no maximo o `take`: sem
+        // isso o mock entregaria cartao de NOVO_LEAD para as sete colunas.
+        const linhas =
+          where?.statusFunil && where.statusFunil !== StatusFunil.NOVO_LEAD
+            ? []
+            : [clienteBase()];
+
+        return take === undefined ? linhas : linhas.slice(0, take);
+      },
+    );
     cliente.groupBy.mockResolvedValue([
       { statusFunil: StatusFunil.NOVO_LEAD, _count: { _all: 1 } },
     ]);
@@ -112,15 +123,58 @@ describe('KanbanService', () => {
     });
 
     it('limita a quantidade de cartoes por coluna', async () => {
-      cliente.findMany.mockResolvedValue(
-        Array.from({ length: CARTOES_POR_COLUNA + 10 }, (_, indice) =>
-          clienteBase({ id: `cliente-${indice}` }),
-        ),
+      cliente.findMany.mockImplementation(
+        async ({ take }: { take?: number } = {}) =>
+          Array.from({ length: CARTOES_POR_COLUNA + 10 }, (_, indice) =>
+            clienteBase({ id: `cliente-${indice}` }),
+          ).slice(0, take),
       );
 
       const quadro = await service.quadro(ana);
 
       expect(quadro[0].cartoes).toHaveLength(CARTOES_POR_COLUNA);
+    });
+
+    it('pede o teto ao banco, e nao corta depois de trazer tudo', async () => {
+      await service.quadro(ana);
+
+      const leiturasDeColuna = cliente.findMany.mock.calls.filter(
+        ([args]: [{ where?: { statusFunil?: StatusFunil } }]) =>
+          args?.where?.statusFunil !== undefined,
+      );
+
+      expect(leiturasDeColuna).toHaveLength(COLUNAS.length);
+      for (const [args] of leiturasDeColuna) {
+        expect(args.take).toBe(CARTOES_POR_COLUNA);
+      }
+    });
+
+    it('coluna cheia nao pode roubar os cartoes das outras', async () => {
+      // O que acontece de verdade numa clinica em uso: NOVO_LEAD acumula os
+      // cadastros mexidos por ultimo, e CONCLUIDO/PERDIDO sao estados terminais
+      // que ninguem toca mais — entao caem para o fim de qualquer ordenacao por
+      // `atualizadoEm`. Uma leitura unica com teto global entregaria a coluna
+      // terminal vazia com o cabecalho dizendo que ha 40 cartoes la.
+      cliente.groupBy.mockResolvedValue([
+        { statusFunil: StatusFunil.NOVO_LEAD, _count: { _all: 400 } },
+        { statusFunil: StatusFunil.CONCLUIDO, _count: { _all: 40 } },
+      ]);
+      cliente.findMany.mockImplementation(
+        async ({ where }: { where?: { statusFunil?: StatusFunil } }) => {
+          const status = where?.statusFunil ?? StatusFunil.NOVO_LEAD;
+          const quantos = status === StatusFunil.CONCLUIDO ? 40 : 400;
+
+          return Array.from({ length: Math.min(quantos, CARTOES_POR_COLUNA) }, (_, i) =>
+            clienteBase({ id: `${status}-${i}`, statusFunil: status }),
+          );
+        },
+      );
+
+      const quadro = await service.quadro(ana);
+      const concluido = quadro.find((c) => c.status === StatusFunil.CONCLUIDO);
+
+      expect(concluido?.total).toBe(40);
+      expect(concluido?.cartoes).toHaveLength(40);
     });
 
     it('cliente sem conversa aberta vira cartao sem link de conversa', async () => {

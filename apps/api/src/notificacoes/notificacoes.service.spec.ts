@@ -23,7 +23,10 @@ describe('NotificacoesService (ETP13)', () => {
     jest.resetAllMocks();
     prisma.paraClinica.mockReturnValue(escopado);
     conversa.count.mockResolvedValue(0);
-    conversa.aggregate.mockResolvedValue({ _sum: { naoLidas: 0 } });
+    conversa.aggregate.mockResolvedValue({
+      _count: { _all: 0 },
+      _sum: { naoLidas: 0 },
+    });
 
     service = new NotificacoesService(prisma as unknown as PrismaService);
   });
@@ -31,9 +34,12 @@ describe('NotificacoesService (ETP13)', () => {
   it('conta a fila da clinica, o que e meu e o que esta sugerido para mim', async () => {
     conversa.count
       .mockResolvedValueOnce(4) // fila da clinica
-      .mockResolvedValueOnce(1) // sugeridas para mim
-      .mockResolvedValueOnce(3); // minhas em atendimento
-    conversa.aggregate.mockResolvedValue({ _sum: { naoLidas: 2 } });
+      .mockResolvedValueOnce(1); // sugeridas para mim
+    // Minhas conversas e suas nao lidas saem do mesmo aggregate.
+    conversa.aggregate.mockResolvedValue({
+      _count: { _all: 3 },
+      _sum: { naoLidas: 2 },
+    });
 
     const resumo = await service.resumo(ana);
 
@@ -59,10 +65,30 @@ describe('NotificacoesService (ETP13)', () => {
         atendenteSugeridoId: ana.id,
       },
     });
+    expect(conversa.aggregate).toHaveBeenCalledWith({
+      where: {
+        status: StatusConversa.EM_ATENDIMENTO,
+        atendenteId: ana.id,
+      },
+      _count: { _all: true },
+      _sum: { naoLidas: true },
+    });
+  });
+
+  it('resolve o resumo em tres consultas, e nao quatro', async () => {
+    await service.resumo(ana);
+
+    // O painel recarrega este resumo a cada evento de socket: uma consulta a
+    // menos aqui vale por muitas ao longo de um turno.
+    expect(conversa.count).toHaveBeenCalledTimes(2);
+    expect(conversa.aggregate).toHaveBeenCalledTimes(1);
   });
 
   it('trata soma nula como zero (atendente sem conversa assumida)', async () => {
-    conversa.aggregate.mockResolvedValue({ _sum: { naoLidas: null } });
+    conversa.aggregate.mockResolvedValue({
+      _count: { _all: 0 },
+      _sum: { naoLidas: null },
+    });
     conversa.count.mockResolvedValue(0);
 
     await expect(service.resumo(ana)).resolves.toMatchObject({
@@ -74,9 +100,12 @@ describe('NotificacoesService (ETP13)', () => {
   it('conversa minha ja respondida nao conta como pendente', async () => {
     conversa.count
       .mockResolvedValueOnce(0) // fila vazia
-      .mockResolvedValueOnce(0)
-      .mockResolvedValueOnce(5); // cinco conversas minhas, todas respondidas
-    conversa.aggregate.mockResolvedValue({ _sum: { naoLidas: 0 } });
+      .mockResolvedValueOnce(0);
+    // Cinco conversas minhas, todas ja respondidas.
+    conversa.aggregate.mockResolvedValue({
+      _count: { _all: 5 },
+      _sum: { naoLidas: 0 },
+    });
 
     const resumo = await service.resumo(ana);
 

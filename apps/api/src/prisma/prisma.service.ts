@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { CriptoService } from '../cripto/cripto.service';
-import { escoparPorClinica, PrismaEscopado } from './tenant';
+import {
+  escoparPorClinica,
+  paraManutencao,
+  PrismaDeManutencao,
+  PrismaEscopado,
+} from './tenant';
 
 @Injectable()
 export class PrismaService
@@ -21,6 +26,9 @@ export class PrismaService
    * extension a cada chamada.
    */
   private readonly escopados = new Map<string, PrismaEscopado>();
+
+  /** Cliente de manutencao, montado sob demanda e reaproveitado. */
+  private manutencao?: PrismaDeManutencao;
 
   /**
    * Chave AES dos campos sensiveis (ETP15). Lida uma vez no boot: uma chave
@@ -58,6 +66,19 @@ export class PrismaService
     this.escopados.set(clinicaId, escopado);
 
     return escopado;
+  }
+
+  /**
+   * Cliente das varreduras periodicas, que procuram em todas as clinicas de uma
+   * vez (auto-liberacao da fila, automacoes da ETP14). Decifra os campos da
+   * ETP15, mas **nao** escopa por clinica: quem chama le o `clinicaId` de cada
+   * linha e usa `paraClinica()` para escrever. Fora das varreduras, use
+   * `paraClinica()`.
+   */
+  paraManutencao(): PrismaDeManutencao {
+    this.manutencao ??= paraManutencao(this, this.chaveDeCripto);
+
+    return this.manutencao;
   }
 
   /** Ping usado pelo healthcheck. */

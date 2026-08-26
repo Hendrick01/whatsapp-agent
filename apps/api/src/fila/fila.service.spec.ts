@@ -60,9 +60,25 @@ describe('FilaService', () => {
   const usuario = { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() };
   const mensagem = { create: jest.fn() };
   const escopado = { conversa, usuario, mensagem };
+  // A varredura le pelo cliente de manutencao, que decifra `cliente.nome`
+  // (ETP15). O cliente cru fica devolvendo texto cifrado de proposito: se
+  // alguem voltar a ler por ele, o aviso do painel mostraria `enc:v1:...` no
+  // lugar do nome do paciente, e o teste acusa.
+  const manutencao = { conversa: { findMany: jest.fn() } };
   const prisma = {
     paraClinica: jest.fn(() => escopado),
-    conversa: { findMany: jest.fn() },
+    paraManutencao: jest.fn(() => manutencao),
+    conversa: {
+      findMany: jest.fn(async () => [
+        {
+          id: CONVERSA,
+          clinicaId: CLINICA,
+          assumidaEm: new Date('2026-08-17T12:30:00.000Z'),
+          ultimaRespostaAtendenteEm: null,
+          cliente: { nome: 'enc:v1:AAAA.BBBB.CCCC', telefone: '5511970000101' },
+        },
+      ]),
+    },
   };
   const realtime = { broadcastParaClinica: jest.fn() };
 
@@ -71,6 +87,7 @@ describe('FilaService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     prisma.paraClinica.mockReturnValue(escopado);
+    prisma.paraManutencao.mockReturnValue(manutencao);
     conversa.findUnique.mockResolvedValue(conversaBase());
     conversa.findMany.mockResolvedValue([]);
     conversa.update.mockResolvedValue({});
@@ -78,7 +95,7 @@ describe('FilaService', () => {
     usuario.findMany.mockResolvedValue([]);
     usuario.update.mockResolvedValue({});
     mensagem.create.mockResolvedValue({ id: 'nota-1' });
-    prisma.conversa.findMany.mockResolvedValue([]);
+    manutencao.conversa.findMany.mockResolvedValue([]);
 
     service = new FilaService(
       prisma as unknown as PrismaService,
@@ -351,7 +368,7 @@ describe('FilaService', () => {
     const agoraMesmo = new Date('2026-08-17T12:58:00.000Z');
 
     it(`devolve para a fila apos ${MINUTOS_ATE_LIBERAR} minutos sem resposta`, async () => {
-      prisma.conversa.findMany.mockResolvedValue([
+      manutencao.conversa.findMany.mockResolvedValue([
         {
           id: CONVERSA,
           clinicaId: CLINICA,
@@ -378,7 +395,7 @@ describe('FilaService', () => {
     });
 
     it('a resposta do atendente reinicia o prazo', async () => {
-      prisma.conversa.findMany.mockResolvedValue([
+      manutencao.conversa.findMany.mockResolvedValue([
         {
           id: CONVERSA,
           clinicaId: CLINICA,
@@ -395,7 +412,7 @@ describe('FilaService', () => {
     });
 
     it('avisa o painel de cada liberacao', async () => {
-      prisma.conversa.findMany.mockResolvedValue([
+      manutencao.conversa.findMany.mockResolvedValue([
         {
           id: CONVERSA,
           clinicaId: CLINICA,
@@ -417,8 +434,27 @@ describe('FilaService', () => {
     it('varre todas as clinicas, nao so uma', async () => {
       await service.liberarInativas(agora);
 
-      // A busca usa o cliente base; o escopo por clinica entra na hora de gravar.
-      expect(prisma.conversa.findMany).toHaveBeenCalled();
+      // A busca usa o cliente de manutencao (todas as clinicas, ja decifrado);
+      // o escopo por clinica entra na hora de gravar.
+      expect(manutencao.conversa.findMany).toHaveBeenCalled();
+    });
+
+    it('le pelo cliente que decifra: o aviso nunca leva `enc:v1:`', async () => {
+      manutencao.conversa.findMany.mockResolvedValue([
+        {
+          id: CONVERSA,
+          clinicaId: CLINICA,
+          assumidaEm: haMuito,
+          ultimaRespostaAtendenteEm: null,
+          cliente: { nome: 'Maria', telefone: '5511970000101' },
+        },
+      ]);
+
+      await service.liberarInativas(agora);
+
+      expect(prisma.conversa.findMany).not.toHaveBeenCalled();
+      const [, , payload] = realtime.broadcastParaClinica.mock.calls[0];
+      expect(payload.nome).not.toContain('enc:v1:');
     });
   });
 

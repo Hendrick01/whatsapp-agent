@@ -178,8 +178,18 @@ async function main(): Promise<void> {
     'nenhum pedaco do texto digitado aparece na trilha',
   );
 
+  // So a leitura BEM-SUCEDIDA fica de fora da trilha. A que falha entra de
+  // proposito, pelo AuditoriaExceptionFilter: acesso negado (403) e tentativa de
+  // ler o que nao existe (404) sao justamente o que uma trilha existe para
+  // mostrar. Sem o recorte por status, esta conferencia falharia por causa de
+  // qualquer 404 anterior — inclusive o do painel deixado aberto numa conversa
+  // ja apagada, que foi como o caso apareceu.
   const leitura = await prisma.logAuditoria.count({
-    where: { clinicaId: clinica.id, acao: { startsWith: 'GET /api/conversas' } },
+    where: {
+      clinicaId: clinica.id,
+      acao: { startsWith: 'GET /api/conversas' },
+      statusHttp: 200,
+    },
   });
   conferir(leitura === 0, 'leitura comum de atendente nao polui a trilha');
 

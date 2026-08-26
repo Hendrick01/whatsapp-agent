@@ -394,7 +394,17 @@ model Cliente {
   tags         ClienteTag[]
 
   @@unique([clinicaId, telefone])
-  @@index([clinicaId, statusFunil])
+  // Uma consulta por coluna do Kanban (ETP7): filtra por status e ordena pelo
+  // cadastro mexido por ultimo. `atualizadoEm` no fim faz a ordenacao sair do
+  // proprio indice; o prefixo `[clinicaId, statusFunil]` continua servindo o
+  // groupBy dos totais, entao este indice substitui o de duas colunas.
+  @@index([clinicaId, statusFunil, atualizadoEm])
+  // Janela da busca por nome (ETP15): sem `statusFunil` no filtro, o indice
+  // acima nao serve para ordenar.
+  @@index([clinicaId, atualizadoEm])
+  // "Leads recebidos no periodo" do dashboard (ETP12) e o corte por idade do
+  // cadastro na retencao (ETP15) — os dois filtram faixa de `criadoEm`.
+  @@index([clinicaId, criadoEm])
   @@index([clinicaId, campanhaId])
   @@map("clientes")
 }
@@ -498,6 +508,9 @@ model Conversa {
   @@index([clinicaId, status, ultimaMensagemEm])
   @@index([clinicaId, atendenteId])
   @@index([clienteId])
+  // Taxa de resposta e tempo de primeira resposta do dashboard (ETP12) contam
+  // as conversas nascidas no periodo.
+  @@index([clinicaId, criadoEm])
   // A varredura de auto-liberacao roda para todas as clinicas de uma vez, entao
   // o indice nao comeca por `clinica_id`.
   @@index([status, assumidaEm])

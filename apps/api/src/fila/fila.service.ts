@@ -392,7 +392,10 @@ export class FilaService {
   async liberarInativas(agora: Date = new Date()): Promise<number> {
     const limite = new Date(agora.getTime() - MINUTOS_ATE_LIBERAR * 60 * 1000);
 
-    const candidatas = await this.prisma.conversa.findMany({
+    // Cliente de manutencao, e nao o cru: a varredura roda para todas as
+    // clinicas (o escopado nao serve), mas le `cliente.nome`, que e cifrado
+    // pela ETP15 — sem a extension o nome sairia como `enc:v1:...` no aviso.
+    const candidatas = await this.prisma.paraManutencao().conversa.findMany({
       where: {
         status: StatusConversa.EM_ATENDIMENTO,
         assumidaEm: { not: null, lt: limite },

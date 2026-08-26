@@ -35,38 +35,37 @@ export class NotificacoesService {
   async resumo(autor: UsuarioAutenticado): Promise<ResumoDeAvisos> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
 
-    const [naFila, sugeridasParaMim, minhasConversas, naoLidas] =
-      await Promise.all([
-        prisma.conversa.count({
-          where: { status: StatusConversa.AGUARDANDO },
-        }),
-        prisma.conversa.count({
-          where: {
-            status: StatusConversa.AGUARDANDO,
-            atendenteSugeridoId: autor.id,
-          },
-        }),
-        prisma.conversa.count({
-          where: {
-            status: StatusConversa.EM_ATENDIMENTO,
-            atendenteId: autor.id,
-          },
-        }),
-        prisma.conversa.aggregate({
-          where: {
-            status: StatusConversa.EM_ATENDIMENTO,
-            atendenteId: autor.id,
-          },
-          _sum: { naoLidas: true },
-        }),
-      ]);
+    // "Quantas sao minhas" e "quantas nao lidas nelas" tem o mesmo `where`, entao
+    // saem de um `aggregate` so: este resumo e recarregado a cada evento de
+    // socket, por cada pessoa conectada, e e a consulta mais repetida do painel.
+    const minhas = {
+      status: StatusConversa.EM_ATENDIMENTO,
+      atendenteId: autor.id,
+    };
 
-    const minhasNaoLidas = naoLidas._sum.naoLidas ?? 0;
+    const [naFila, sugeridasParaMim, meuResumo] = await Promise.all([
+      prisma.conversa.count({
+        where: { status: StatusConversa.AGUARDANDO },
+      }),
+      prisma.conversa.count({
+        where: {
+          status: StatusConversa.AGUARDANDO,
+          atendenteSugeridoId: autor.id,
+        },
+      }),
+      prisma.conversa.aggregate({
+        where: minhas,
+        _count: { _all: true },
+        _sum: { naoLidas: true },
+      }),
+    ]);
+
+    const minhasNaoLidas = meuResumo._sum.naoLidas ?? 0;
 
     return {
       naFila,
       sugeridasParaMim,
-      minhasConversas,
+      minhasConversas: meuResumo._count._all,
       minhasNaoLidas,
       // Soma fila + minhas nao lidas, e nao "minhas conversas": uma conversa
       // minha ja respondida nao esta pendente de nada.

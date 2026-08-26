@@ -93,6 +93,45 @@ describe('MidiaService (Fase 15)', () => {
       expect(mensagem.update.mock.calls[0][0].data.arquivoMime).toBe('image/png');
     });
 
+    it('download simulado nao apaga o mime que o webhook declarou', async () => {
+      // Sem META_ACCESS_TOKEN o "arquivo" e um texto de mentira, e o mime dele
+      // e do placeholder, nao da midia do paciente. Deixa-lo vencer trocaria
+      // uma foto por `text/plain` no historico durante todo o desenvolvimento.
+      mensagem.findUnique.mockResolvedValue({
+        id: 'm1',
+        arquivoId: 'media-1',
+        arquivoUrl: null,
+        arquivoMime: 'image/jpeg',
+      });
+      meta.baixarMidia.mockResolvedValue({
+        conteudo: Buffer.from('conteudo simulado'),
+        mime: 'text/plain',
+        simulada: true,
+      });
+
+      await criar().baixarEArmazenar(CLINICA, 'm1');
+
+      expect(mensagem.update.mock.calls[0][0].data.arquivoMime).toBe('image/jpeg');
+    });
+
+    it('download simulado sem mime no webhook cai no do placeholder', async () => {
+      mensagem.findUnique.mockResolvedValue({
+        id: 'm1',
+        arquivoId: 'media-1',
+        arquivoUrl: null,
+        arquivoMime: null,
+      });
+      meta.baixarMidia.mockResolvedValue({
+        conteudo: Buffer.from('conteudo simulado'),
+        mime: 'text/plain',
+        simulada: true,
+      });
+
+      await criar().baixarEArmazenar(CLINICA, 'm1');
+
+      expect(mensagem.update.mock.calls[0][0].data.arquivoMime).toBe('text/plain');
+    });
+
     it('nao baixa de novo o que ja esta no disco', async () => {
       // A fila repete; repetir o download gastaria banda e trocaria o arquivo.
       mensagem.findUnique.mockResolvedValue({

@@ -9,6 +9,7 @@ import {
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaService } from '../prisma/prisma.service';
+import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 
 /**
@@ -30,6 +31,16 @@ export const COLUNAS: StatusFunil[] = [
 
 /** Quantos cartoes cada coluna entrega por vez. */
 export const CARTOES_POR_COLUNA = 50;
+
+/** Conversa viva do cliente: e por ela que o cartao abre o atendimento. */
+const CONVERSA_ABERTA = {
+  conversas: {
+    where: { status: { not: StatusConversa.ENCERRADA } },
+    orderBy: { ultimaMensagemEm: 'desc' },
+    take: 1,
+    select: { id: true, status: true, atendenteId: true },
+  },
+} as const;
 
 export interface CartaoDoFunil {
   clienteId: string;
@@ -78,83 +89,85 @@ export class KanbanService {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
     const busca = filtros.busca?.trim();
 
-    // Com `nome` cifrado (ETP15), buscar por nome deixou de caber no SQL. Sem
-    // busca nada muda; com busca, o quadro varre uma janela dos cadastros mais
-    // recentes, filtra em memoria e conta a partir do que sobrou — por isso os
-    // totais tambem saem da memoria nesse caminho. Ver `cripto/busca.ts`.
-    const [totais, clientes] = await Promise.all([
-      busca
-        ? Promise.resolve(
-            [] as Array<{ statusFunil: StatusFunil; _count: { _all: number } }>,
-          )
-        : prisma.cliente.groupBy({
-            by: ['statusFunil'],
-            _count: { _all: true },
-          }),
-      // Uma consulta por coluna manteria o `take` por coluna, mas sao 7 idas ao
-      // banco; aqui uma leitura ordenada cobre o quadro inteiro e o corte por
-      // coluna acontece na memoria.
-      prisma.cliente.findMany({
-        orderBy: { atualizadoEm: 'desc' },
-        take: busca ? JANELA_DE_BUSCA : COLUNAS.length * CARTOES_POR_COLUNA,
-        include: {
-          conversas: {
-            where: { status: { not: StatusConversa.ENCERRADA } },
-            orderBy: { ultimaMensagemEm: 'desc' },
-            take: 1,
-            select: { id: true, status: true, atendenteId: true },
-          },
-        },
-      }),
+    // Com `nome` cifrado (ETP15), buscar por nome deixou de caber no SQL — os
+    // dois caminhos abaixo existem por causa disso. Ver `cripto/busca.ts`.
+    return busca ? this.quadroDaBusca(prisma, busca) : this.quadroCompleto(prisma);
+  }
+
+  /**
+   * Caminho normal: uma consulta por coluna, cada uma com o proprio `take`.
+   *
+   * Uma leitura unica ordenada por `atualizadoEm` com teto global seria uma ida
+   * ao banco em vez de sete, mas as colunas competiriam pelo mesmo teto — e a
+   * competicao nao e justa. NOVO_LEAD recebe cadastro novo o tempo todo,
+   * enquanto CONCLUIDO e PERDIDO sao estados terminais que ninguem mais toca:
+   * eles afundam na ordenacao por recencia e a coluna apareceria vazia com o
+   * cabecalho anunciando dezenas de cartoes. Sete consultas indexadas por
+   * `[clinicaId, statusFunil, atualizadoEm]` custam menos que a leitura larga
+   * que elas substituem, e cada coluna entrega o que promete.
+   */
+  private async quadroCompleto(
+    prisma: PrismaEscopado,
+  ): Promise<ColunaDoFunil[]> {
+    const [totais, ...colunas] = await Promise.all([
+      prisma.cliente.groupBy({ by: ['statusFunil'], _count: { _all: true } }),
+      ...COLUNAS.map((status) =>
+        prisma.cliente.findMany({
+          where: { statusFunil: status },
+          orderBy: { atualizadoEm: 'desc' },
+          take: CARTOES_POR_COLUNA,
+          include: CONVERSA_ABERTA,
+        }),
+      ),
     ]);
 
-    const encontrados = busca
-      ? clientes.filter((cliente) =>
-          combinaComBusca(busca, cliente.nome, cliente.telefone),
-        )
-      : clientes;
+    return COLUNAS.map((status, indice) => ({
+      status,
+      total:
+        totais.find((total) => total.statusFunil === status)?._count._all ?? 0,
+      cartoes: colunas[indice].map((cliente) =>
+        this.paraCartao(cliente, cliente.conversas[0]),
+      ),
+    }));
+  }
+
+  /**
+   * Caminho da busca: varre uma janela dos cadastros mais recentes, decifra e
+   * filtra em memoria. Os totais tambem saem da memoria aqui — sao o total do
+   * que a busca encontrou, nao o da coluna inteira.
+   */
+  private async quadroDaBusca(
+    prisma: PrismaEscopado,
+    busca: string,
+  ): Promise<ColunaDoFunil[]> {
+    const clientes = await prisma.cliente.findMany({
+      orderBy: { atualizadoEm: 'desc' },
+      take: JANELA_DE_BUSCA,
+      include: CONVERSA_ABERTA,
+    });
+
+    const encontrados = clientes.filter((cliente) =>
+      combinaComBusca(busca, cliente.nome, cliente.telefone),
+    );
 
     const porStatus = new Map<StatusFunil, CartaoDoFunil[]>(
       COLUNAS.map((status) => [status, []]),
     );
-
-    const totaisEmMemoria = new Map<StatusFunil, number>();
-
-    for (const cliente of encontrados) {
-      totaisEmMemoria.set(
-        cliente.statusFunil,
-        (totaisEmMemoria.get(cliente.statusFunil) ?? 0) + 1,
-      );
-    }
+    const totais = new Map<StatusFunil, number>();
 
     for (const cliente of encontrados) {
+      totais.set(cliente.statusFunil, (totais.get(cliente.statusFunil) ?? 0) + 1);
+
       const coluna = porStatus.get(cliente.statusFunil);
 
-      if (!coluna || coluna.length >= CARTOES_POR_COLUNA) {
-        continue;
+      if (coluna && coluna.length < CARTOES_POR_COLUNA) {
+        coluna.push(this.paraCartao(cliente, cliente.conversas[0]));
       }
-
-      const conversa = cliente.conversas[0];
-
-      coluna.push({
-        clienteId: cliente.id,
-        nome: cliente.nome,
-        telefone: cliente.telefone,
-        origem: cliente.origem,
-        tratamento: cliente.tratamento,
-        atualizadoEm: cliente.atualizadoEm,
-        conversaId: conversa?.id ?? null,
-        statusConversa: conversa?.status ?? null,
-        atendenteId: conversa?.atendenteId ?? null,
-      });
     }
 
     return COLUNAS.map((status) => ({
       status,
-      total: busca
-        ? (totaisEmMemoria.get(status) ?? 0)
-        : (totais.find((total) => total.statusFunil === status)?._count._all ??
-          0),
+      total: totais.get(status) ?? 0,
       cartoes: porStatus.get(status) ?? [],
     }));
   }

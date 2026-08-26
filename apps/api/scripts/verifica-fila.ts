@@ -107,6 +107,22 @@ async function main(): Promise<void> {
 
   console.log(`Verificando a fila da clinica "${clinica.nome}"\n`);
 
+  // A distribuicao da ETP9 escolhe entre TODOS os usuarios online da clinica, e
+  // "assumir uma conversa marca o atendente online" (Fase 7) — entao qualquer
+  // script rodado antes deste deixa o admin online e com carga zero, e ele
+  // ganha a sugestao no lugar da Bia. Sem esta linha o resultado depende do que
+  // rodou antes, que e o pior tipo de verificacao. Os atendentes de teste sao
+  // criados online logo abaixo, e a presenca de quem ficou de fora e restaurada
+  // no fim.
+  const onlineAntes = await prisma.usuario.findMany({
+    where: { clinicaId: clinica.id, online: true },
+    select: { id: true },
+  });
+  await prisma.usuario.updateMany({
+    where: { clinicaId: clinica.id },
+    data: { online: false },
+  });
+
   const emailA = await criarAtendente(clinica.id, 'a');
   const emailB = await criarAtendente(clinica.id, 'b');
 
@@ -322,6 +338,12 @@ async function main(): Promise<void> {
     where: { id: { in: [conversa.id, conversaDaAna.id] } },
   });
   conferir(sobrou === 0, 'conversas e atendentes de teste removidos');
+
+  await prisma.usuario.updateMany({
+    where: { id: { in: onlineAntes.map((usuario) => usuario.id) } },
+    data: { online: true },
+  });
+  ok('presenca dos usuarios da clinica devolvida ao estado original');
 }
 
 main()

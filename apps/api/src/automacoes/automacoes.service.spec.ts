@@ -21,6 +21,28 @@ const cliente = {
   telefone: '5511970000101',
 };
 
+function conversaParada(parcial: Record<string, unknown> = {}) {
+  return {
+    id: 'conversa-1',
+    clinicaId: CLINICA,
+    ultimaMensagemClienteEm: new Date('2026-08-18T14:45:00.000Z'),
+    cliente: { nome: cliente.nome, telefone: cliente.telefone },
+    ...parcial,
+  };
+}
+
+/**
+ * Como a linha sai do Postgres quando lida **sem** a extension de cifragem: o
+ * `nome` vem no formato `enc:v1:...` da ETP15. Usada so pelo cliente cru dos
+ * mocks, para que ler pelo lugar errado apareca como teste vermelho.
+ */
+function cifrada<T extends { cliente: { nome: string | null } }>(linha: T): T {
+  return {
+    ...linha,
+    cliente: { ...linha.cliente, nome: `enc:v1:AAAA.BBBB.CCCC` },
+  };
+}
+
 function consulta(parcial: Record<string, unknown> = {}) {
   return {
     id: 'agendamento-1',
@@ -48,10 +70,20 @@ describe('AutomacoesService', () => {
     templateMensagem,
     mensagem,
   };
-  const prisma = {
-    paraClinica: jest.fn(() => escopado),
+  // A varredura le pelo cliente de manutencao, que decifra os campos da ETP15.
+  // O cliente cru (`prisma.conversa` / `prisma.agendamento`) fica aqui de
+  // proposito devolvendo texto cifrado: se alguem voltar a ler por ele, o nome
+  // do paciente vira `enc:v1:...` no parametro do template — e os testes
+  // acusam, em vez de o paciente receber a mensagem paga com o nome ilegivel.
+  const manutencao = {
     conversa: { findMany: jest.fn() },
     agendamento: { findMany: jest.fn() },
+  };
+  const prisma = {
+    paraClinica: jest.fn(() => escopado),
+    paraManutencao: jest.fn(() => manutencao),
+    conversa: { findMany: jest.fn(async () => [cifrada(conversaParada())]) },
+    agendamento: { findMany: jest.fn(async () => [cifrada(consulta())]) },
   };
   const envio = { enviarTemplate: jest.fn() };
   const realtime = { broadcastParaClinica: jest.fn() };
@@ -62,8 +94,9 @@ describe('AutomacoesService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     prisma.paraClinica.mockReturnValue(escopado);
-    prisma.conversa.findMany.mockResolvedValue([]);
-    prisma.agendamento.findMany.mockResolvedValue([]);
+    prisma.paraManutencao.mockReturnValue(manutencao);
+    manutencao.conversa.findMany.mockResolvedValue([]);
+    manutencao.agendamento.findMany.mockResolvedValue([]);
     conversaEscopada.update.mockResolvedValue({});
     conversaEscopada.findFirst.mockResolvedValue({ id: 'conversa-1' });
     agendamentoEscopado.update.mockResolvedValue({});
@@ -89,15 +122,10 @@ describe('AutomacoesService', () => {
   });
 
   describe('aviso de conversa sem resposta', () => {
-    const parada = {
-      id: 'conversa-1',
-      clinicaId: CLINICA,
-      ultimaMensagemClienteEm: new Date('2026-08-18T14:45:00.000Z'),
-      cliente: { nome: 'Marina Alves', telefone: '5511970000101' },
-    };
+    const parada = conversaParada();
 
     it('avisa a equipe e marca a conversa para nao repetir', async () => {
-      prisma.conversa.findMany.mockResolvedValue([parada]);
+      manutencao.conversa.findMany.mockResolvedValue([parada]);
 
       const resultado = await service.executar(AGORA);
 
@@ -118,7 +146,7 @@ describe('AutomacoesService', () => {
     });
 
     it('e alerta interno: nao gasta template nem fala com o paciente', async () => {
-      prisma.conversa.findMany.mockResolvedValue([parada]);
+      manutencao.conversa.findMany.mockResolvedValue([parada]);
 
       await service.executar(AGORA);
 
@@ -136,7 +164,7 @@ describe('AutomacoesService', () => {
     it('so olha conversa na fila e ainda sem alerta', async () => {
       await service.executar(AGORA);
 
-      expect(prisma.conversa.findMany.mock.calls[0][0].where).toMatchObject({
+      expect(manutencao.conversa.findMany.mock.calls[0][0].where).toMatchObject({
         status: StatusConversa.AGUARDANDO,
         alertaSemRespostaEm: null,
       });
@@ -145,7 +173,7 @@ describe('AutomacoesService', () => {
 
   describe('lembrete de consulta', () => {
     it('manda o template com nome, horario e clinica, na ordem certa', async () => {
-      prisma.agendamento.findMany
+      manutencao.agendamento.findMany
         .mockResolvedValueOnce([consulta()])
         .mockResolvedValue([]);
 
@@ -169,7 +197,7 @@ describe('AutomacoesService', () => {
     it('so procura consulta futura, dentro das proximas 24h e sem lembrete', async () => {
       await service.executar(AGORA);
 
-      const { where } = prisma.agendamento.findMany.mock.calls[0][0];
+      const { where } = manutencao.agendamento.findMany.mock.calls[0][0];
       expect(where.lembreteEnviadoEm).toBeNull();
       expect(where.inicioEm.gt).toEqual(AGORA);
       expect(where.inicioEm.lte).toEqual(
@@ -180,7 +208,7 @@ describe('AutomacoesService', () => {
 
   describe('follow-up de falta', () => {
     it('convida a remarcar e marca o agendamento', async () => {
-      prisma.agendamento.findMany
+      manutencao.agendamento.findMany
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([
           consulta({
@@ -213,7 +241,7 @@ describe('AutomacoesService', () => {
     it('espera uma hora depois do horario antes de tratar como falta', async () => {
       await service.executar(AGORA);
 
-      const { where } = prisma.agendamento.findMany.mock.calls[1][0];
+      const { where } = manutencao.agendamento.findMany.mock.calls[1][0];
       expect(where.status).toBe(StatusAgendamento.FALTOU);
       expect(where.inicioEm.lt).toEqual(new Date('2026-08-18T14:00:00.000Z'));
     });
@@ -221,7 +249,7 @@ describe('AutomacoesService', () => {
 
   describe('pesquisa de satisfacao', () => {
     it('sai um dia depois do atendimento', async () => {
-      prisma.agendamento.findMany
+      manutencao.agendamento.findMany
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([
@@ -254,7 +282,7 @@ describe('AutomacoesService', () => {
 
   describe('travas da ETP2', () => {
     beforeEach(() => {
-      prisma.agendamento.findMany
+      manutencao.agendamento.findMany
         .mockResolvedValueOnce([consulta()])
         .mockResolvedValue([]);
     });
@@ -304,10 +332,47 @@ describe('AutomacoesService', () => {
     });
   });
 
+  describe('cifragem da ETP15', () => {
+    it('le pelo cliente que decifra, e nunca pelo cru', async () => {
+      manutencao.agendamento.findMany
+        .mockResolvedValueOnce([consulta()])
+        .mockResolvedValue([]);
+
+      await service.executar(AGORA);
+
+      expect(prisma.paraManutencao).toHaveBeenCalled();
+      expect(prisma.agendamento.findMany).not.toHaveBeenCalled();
+      expect(prisma.conversa.findMany).not.toHaveBeenCalled();
+    });
+
+    it('o nome do paciente chega legivel ao parametro do template', async () => {
+      manutencao.agendamento.findMany
+        .mockResolvedValueOnce([consulta()])
+        .mockResolvedValue([]);
+
+      await service.executar(AGORA);
+
+      // Template e mensagem paga e nao da para corrigir depois de enviada: o
+      // paciente receberia "Ola enc:v1:..." se a varredura lesse pelo cru.
+      const [, , template] = envio.enviarTemplate.mock.calls[0];
+      expect(template.parametros[0]).toBe('Marina');
+      expect(template.parametros[0]).not.toContain('enc:v1:');
+    });
+
+    it('o aviso interno tambem sai com o nome legivel', async () => {
+      manutencao.conversa.findMany.mockResolvedValue([conversaParada()]);
+
+      await service.executar(AGORA);
+
+      const [, , payload] = realtime.broadcastParaClinica.mock.calls[0];
+      expect(payload.paciente).toBe('Marina Alves');
+    });
+  });
+
   describe('interruptor de operacao', () => {
     it('AUTOMACOES_ATIVAS=false nao dispara nada', async () => {
       config.get.mockReturnValue('false');
-      prisma.conversa.findMany.mockResolvedValue([
+      manutencao.conversa.findMany.mockResolvedValue([
         {
           id: 'conversa-1',
           clinicaId: CLINICA,
@@ -320,7 +385,7 @@ describe('AutomacoesService', () => {
 
       expect(service.ativas).toBe(false);
       expect(resultado.AVISO_SEM_RESPOSTA).toBe(0);
-      expect(prisma.conversa.findMany).not.toHaveBeenCalled();
+      expect(manutencao.conversa.findMany).not.toHaveBeenCalled();
       expect(envio.enviarTemplate).not.toHaveBeenCalled();
     });
 
@@ -332,7 +397,7 @@ describe('AutomacoesService', () => {
   });
 
   it('usa o cliente escopado por clinica para escrever', async () => {
-    prisma.conversa.findMany.mockResolvedValue([
+    manutencao.conversa.findMany.mockResolvedValue([
       {
         id: 'conversa-1',
         clinicaId: CLINICA,

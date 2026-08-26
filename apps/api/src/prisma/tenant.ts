@@ -235,3 +235,25 @@ export function escoparPorClinica(
 }
 
 export type PrismaEscopado = ReturnType<typeof escoparPorClinica>;
+
+/**
+ * Cliente para as varreduras de manutencao, que rodam para **todas** as
+ * clinicas: cifragem sim, escopo de clinica nao.
+ *
+ * Existe porque as varreduras periodicas (auto-liberacao da fila na ETP8,
+ * automacoes da ETP14) precisam procurar em todos os tenants de uma vez, o que
+ * o cliente escopado por definicao nao faz — e ate aqui elas usavam o
+ * `PrismaClient` cru, sem nenhuma das duas extensions. Consequencia: os campos
+ * cifrados da ETP15 voltavam como `enc:v1:...`, e o `nome` do paciente lido
+ * assim ia parar em parametro de template pago e em evento de socket.
+ *
+ * O que este cliente NAO faz continua sendo responsabilidade de quem chama:
+ * ele nao filtra por `clinica_id`. Toda consulta feita por aqui tem de ser de
+ * manutencao, ler o `clinicaId` de cada linha e usar `paraClinica()` para
+ * qualquer **escrita** — e o que as varreduras ja fazem.
+ */
+export function paraManutencao(base: PrismaClient, chaveDeCripto: Buffer) {
+  return base.$extends(extensaoCripto(chaveDeCripto));
+}
+
+export type PrismaDeManutencao = ReturnType<typeof paraManutencao>;

@@ -46,6 +46,10 @@ const ZERADO = (): ResultadoDaVarredura => ({
  *   - **Fora da janela de 24h so template aprovado passa** (ETP2). Toda regra que
  *     fala com o paciente usa template; se ele ainda nao foi aprovado pela Meta,
  *     a regra e pulada e registrada, em vez de tentar um envio que seria recusado.
+ *   - **A leitura e feita pelo cliente de manutencao** (`paraManutencao()`), e
+ *     nao pelo cru: a varredura precisa olhar todas as clinicas, mas o nome do
+ *     paciente e cifrado (ETP15) e vai como parametro de template pago. Lido
+ *     sem a extension, o paciente receberia `enc:v1:...` no lugar do nome.
  *   - **Cada disparo deixa marca no banco** (`lembrete_enviado_em`,
  *     `followup_falta_em`, `pesquisa_enviada_em`, `alerta_sem_resposta_em`). E o
  *     que impede a varredura seguinte de mandar a mesma mensagem de novo.
@@ -106,7 +110,7 @@ export class AutomacoesService {
   ): Promise<void> {
     const limite = new Date(agora.getTime() - minutosEmMs(MINUTOS_SEM_RESPOSTA));
 
-    const paradas = await this.prisma.conversa.findMany({
+    const paradas = await this.prisma.paraManutencao().conversa.findMany({
       where: {
         status: StatusConversa.AGUARDANDO,
         alertaSemRespostaEm: null,
@@ -164,7 +168,7 @@ export class AutomacoesService {
       agora.getTime() + HORAS_ANTES_DO_LEMBRETE * 60 * 60 * 1000,
     );
 
-    const consultas = await this.prisma.agendamento.findMany({
+    const consultas = await this.prisma.paraManutencao().agendamento.findMany({
       where: {
         status: {
           in: [StatusAgendamento.AGENDADO, StatusAgendamento.CONFIRMADO],
@@ -211,7 +215,7 @@ export class AutomacoesService {
   ): Promise<void> {
     const limite = new Date(agora.getTime() - HORAS_APOS_FALTA * 60 * 60 * 1000);
 
-    const faltas = await this.prisma.agendamento.findMany({
+    const faltas = await this.prisma.paraManutencao().agendamento.findMany({
       where: {
         status: StatusAgendamento.FALTOU,
         followupFaltaEm: null,
@@ -255,7 +259,7 @@ export class AutomacoesService {
   ): Promise<void> {
     const limite = new Date(agora.getTime() - HORAS_ATE_PESQUISA * 60 * 60 * 1000);
 
-    const atendidas = await this.prisma.agendamento.findMany({
+    const atendidas = await this.prisma.paraManutencao().agendamento.findMany({
       where: {
         status: StatusAgendamento.ATENDIDO,
         pesquisaEnviadaEm: null,

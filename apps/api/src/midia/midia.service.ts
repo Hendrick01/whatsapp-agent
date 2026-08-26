@@ -85,8 +85,17 @@ export class MidiaService {
 
     const midia = await this.meta.baixarMidia(mensagem.arquivoId);
     // O mime que vale e o da resposta da Meta: o do webhook e declarado pelo
-    // aparelho do paciente e nem sempre bate com o que chega.
-    const mime = normalizarMime(midia.mime || mensagem.arquivoMime);
+    // aparelho do paciente e nem sempre bate com o que chega. A excecao e o
+    // download simulado (sem META_ACCESS_TOKEN), cujo `text/plain` e do
+    // arquivo de mentira, nao da midia do paciente: deixa-lo vencer apagaria o
+    // unico mime verdadeiro que existe em desenvolvimento — e era o que fazia
+    // o `simula:webhook` falhar ou passar conforme a fila de midia chegasse
+    // antes ou depois da conferencia.
+    const mime = normalizarMime(
+      (midia.simulada ? mensagem.arquivoMime : midia.mime) ||
+        midia.mime ||
+        mensagem.arquivoMime,
+    );
 
     if (!ehMimePermitido(mime)) {
       // Nao e erro de infraestrutura: repetir na fila nao mudaria o resultado.

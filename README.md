@@ -3,11 +3,19 @@
 Backend NestJS + painel React para atendimento de leads de WhatsApp, seguindo o
 plano de etapas ETP1–ETP16 documentado no Notion.
 
-> **Status:** Fases 1 (Infra & scaffolding), 2 (Auth & papéis), 3 (Schema do
-> banco — ETP4), 4 (Ingestão do webhook — ETP2/ETP5), 5 (Identificação do lead e
-> atribuição de origem — ETP5/ETP10), 6 (Triagem do chatbot e envio de mensagens
-> — ETP11), 7 (Fila multiatendente — ETP8/ETP9) e 8 (Painel de conversas —
-> ETP6) concluídas.
+> **Status:** todas as fases do plano estão concluídas — 1 (infra), 2 (auth e
+> papéis), 3 (schema — ETP4), 4 (webhook — ETP2/ETP5), 5 (identificação do lead
+> — ETP5/ETP10), 6 (triagem — ETP11), 7 (fila — ETP8/ETP9), 8 (painel — ETP6),
+> 9 (kanban — ETP7), 10 (agenda — ETP1), 11 (automações — ETP14),
+> 12 (notificações — ETP13), 13 (dashboard — ETP12), 14 (LGPD — ETP15),
+> 14.5 (buracos operacionais) e 15 (deploy — ETP16). O repositório está no
+> GitHub com CI verde.
+>
+> **O que falta é externo ao código:** a verificação do negócio na Meta (ETP2),
+> sem a qual a integração nunca foi exercida de verdade — todo envio e download
+> roda simulado, com `META_ACCESS_TOKEN` vazio — e a decisão sobre a cobrança da
+> Meta que entra em vigor em 01/10/2026. A única lacuna de código conhecida é o
+> **envio** de mídia pelo atendente, que depende de número real.
 
 ## Stack (ETP3)
 
@@ -267,6 +275,14 @@ construção: escritas aninhadas, `$queryRaw` e `$executeRaw`.
 
 `npm run verifica:tenant -w @whatsapp-agent/api` cria duas clínicas
 temporárias, tenta atravessar a fronteira nos dois sentidos e apaga tudo no fim.
+
+**Varreduras periódicas** (auto-liberação da fila, automações da ETP14) são a
+exceção: elas precisam olhar todas as clínicas de uma vez, o que o cliente
+escopado por definição não faz. Para elas existe `prisma.paraManutencao()`, que
+**decifra os campos da ETP15 mas não filtra por clínica** — quem chama lê o
+`clinicaId` de cada linha e usa `paraClinica()` para escrever. Nunca use o
+`PrismaClient` cru aí: sem a extension de cifragem, o nome do paciente volta
+como `enc:v1:...` e vai parar em parâmetro de template pago.
 
 ## Ingestão do webhook da Meta (ETP2/ETP5)
 
