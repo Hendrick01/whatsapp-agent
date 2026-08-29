@@ -26,6 +26,35 @@ export function normalizarParaBusca(texto: string): string {
     .trim();
 }
 
+/** So os digitos, para o telefone casar mesmo com a mascara digitada. */
+function apenasDigitos(texto: string): string {
+  return texto.replace(/\D/g, '');
+}
+
+/**
+ * As duas formas de um celular brasileiro: com e sem o nono digito.
+ *
+ * A Meta guarda o `wa_id` sem o nono para boa parte dos DDDs — enviamos para
+ * 5595991110295 e o webhook voltou 559591110295. Mas o atendente digita o
+ * numero como ele aparece no celular, com o nove. Sem gerar as duas formas o
+ * paciente esta cadastrado e a busca jura que nao.
+ */
+function variantesDeTelefone(digitos: string): string[] {
+  const formas = new Set([digitos]);
+
+  const comNono = /^55(\d{2})9(\d{8})$/.exec(digitos);
+  if (comNono) {
+    formas.add(`55${comNono[1]}${comNono[2]}`);
+  }
+
+  const semNono = /^55(\d{2})(\d{8})$/.exec(digitos);
+  if (semNono) {
+    formas.add(`55${semNono[1]}9${semNono[2]}`);
+  }
+
+  return [...formas];
+}
+
 /** Verdadeiro quando o termo aparece no nome (sem acento) ou no telefone. */
 export function combinaComBusca(
   termo: string,
@@ -42,5 +71,22 @@ export function combinaComBusca(
     return true;
   }
 
-  return Boolean(telefone?.includes(alvo));
+  if (!telefone) {
+    return false;
+  }
+
+  // So vale como telefone o termo sem letras: "maria 9" nao pode casar com todo
+  // mundo que tem 9 no numero.
+  if (/[a-z]/.test(alvo)) {
+    return false;
+  }
+
+  const digitosDoTermo = apenasDigitos(alvo);
+  if (!digitosDoTermo) {
+    return false;
+  }
+
+  return variantesDeTelefone(apenasDigitos(telefone)).some((forma) =>
+    forma.includes(digitosDoTermo),
+  );
 }
