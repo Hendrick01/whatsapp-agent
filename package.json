@@ -32,6 +32,9 @@
     "@rollup/rollup-linux-x64-gnu": "4.62.4",
     "@rollup/rollup-linux-x64-musl": "4.62.4"
   },
+  "overrides": {
+    "deepmerge-ts": "^8.0.0"
+  },
   "engines": {
     "node": ">=20"
   }
