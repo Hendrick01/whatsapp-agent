@@ -1,12 +1,44 @@
+/* ---------------------------------------------------------------------------
+   Tokens de design (revisão de 2026-08-31)
+
+   Três camadas de fundo: página (--bg), superfície (--card) e os campos de
+   formulário/cartões internos reutilizam --bg como "rebaixo" dentro de um
+   card. As cores de status seguem a regra da ETP12: verde bom, vermelho ruim,
+   âmbar aguardando — nunca só a cor, sempre acompanhada de texto.
+
+   Sem fonte externa de propósito: a CSP de produção é `default-src 'self'`
+   (deploy/nginx/incluir/seguranca.conf) e um @import do Google Fonts seria
+   bloqueado. O stack de sistema cobre bem um painel interno.
+   --------------------------------------------------------------------------- */
+
 :root {
-  --bg: #0f172a;
-  --card: #1e293b;
-  --border: #334155;
-  --text: #e2e8f0;
+  --bg: #0b1220;
+  --card: #16202f;
+  --border: #2d3c52;
+  --text: #e6edf5;
   --muted: #94a3b8;
   --up: #22c55e;
   --down: #ef4444;
+  --atencao: #fbbf24;
   --accent: #25d366;
+
+  /* Derivadas com transparência: tintas de status para etiquetas e faixas. */
+  --tinta-acento: rgba(37, 211, 102, 0.1);
+  --tinta-atencao: rgba(251, 191, 36, 0.08);
+  --tinta-perigo: rgba(239, 68, 68, 0.08);
+  --tinta-hover: rgba(148, 163, 184, 0.06);
+
+  --raio-s: 6px;
+  --raio-m: 10px;
+  --raio-g: 14px;
+
+  --sombra-1: 0 1px 2px rgba(2, 6, 23, 0.5);
+  --sombra-2: 0 8px 24px rgba(2, 6, 23, 0.45);
+
+  --transicao: 160ms ease;
+
+  --fonte-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo,
+    monospace;
 
   color-scheme: dark;
   font-family:
@@ -14,6 +46,8 @@
     -apple-system,
     'Segoe UI',
     sans-serif;
+  /* Checkbox, radio e date picker nativos herdam o verde do painel. */
+  accent-color: var(--accent);
 }
 
 * {
@@ -24,6 +58,50 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Barra de rolagem discreta: colunas do painel e do kanban rolam o dia todo. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::selection {
+  background: rgba(37, 211, 102, 0.28);
+}
+
+/* Um único anel de foco para tudo que é interativo. `:where` zera a
+   especificidade, então qualquer regra local ainda pode sobrescrever. */
+:where(button, a, input, select, textarea, summary, [role='button']):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Acessibilidade: quem pediu menos movimento não recebe nenhum. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 .container {
@@ -34,6 +112,8 @@ body {
 
 h1 {
   font-size: 1.5rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   margin: 0 0 0.25rem;
 }
 
@@ -46,9 +126,10 @@ h1 {
 .card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--raio-g);
   padding: 1.25rem;
   margin-bottom: 1.25rem;
+  box-shadow: var(--sombra-1);
 }
 
 .card h2 {
@@ -56,6 +137,31 @@ h1 {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
+  margin: 0 0 1rem;
+}
+
+/* Formulário empilhado: label acima do campo, um por linha. Cobre os cards
+   que renderizam label/input soltos (Senha, 2FA, manutenção da LGPD, fuso da
+   clínica) — sem isso tudo escorre como texto corrido numa linha só.
+   `.checkbox` fica de fora: é label-abraça-input e precisa continuar em linha. */
+.card > label:not(.checkbox),
+.cadastro-2fa > label,
+.acoes-2fa > label,
+.template-edicao label {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0 0 0.35rem;
+}
+
+.card > input,
+.card > textarea,
+.card > select,
+.cadastro-2fa > input,
+.acoes-2fa > input {
+  display: block;
+  width: 100%;
+  max-width: 26rem;
   margin: 0 0 1rem;
 }
 
@@ -112,11 +218,28 @@ button {
   background: var(--accent);
   color: #06281a;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--raio-s);
   padding: 0.6rem 1rem;
   font-weight: 600;
   font-size: 0.9rem;
+  font-family: inherit;
   cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition:
+    filter var(--transicao),
+    background var(--transicao),
+    border-color var(--transicao),
+    color var(--transicao),
+    transform var(--transicao);
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 button:disabled {
@@ -128,6 +251,38 @@ button.secundario {
   background: transparent;
   color: var(--muted);
   border: 1px solid var(--border);
+}
+
+button.secundario:hover:not(:disabled) {
+  filter: none;
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+/* Campos herdam a fonte do painel (o padrão do browser é outra família). */
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  transition: border-color var(--transicao);
+}
+
+/* Pele padrão de campo: vale para qualquer input que nenhuma regra local
+   vista. `:where` zera a especificidade, então todas as variantes já
+   estilizadas (busca, agenda, composer…) continuam mandando. */
+:where(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--raio-s);
+  color: var(--text);
+  padding: 0.45rem 0.6rem;
+}
+
+input:not([type='checkbox']):not([type='radio']):hover,
+select:hover,
+textarea:hover {
+  border-color: var(--muted);
 }
 
 .ao-lado {
@@ -152,18 +307,44 @@ button.secundario {
   padding: 4rem 1rem;
 }
 
+/* Indicador giratório puro-CSS: aparece em qualquer "Carregando…". */
+.carregando::before {
+  content: '';
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 0 auto 0.75rem;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  animation: girar 0.8s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .tela-login {
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 1.5rem;
+  /* Brilho discreto no alto: separa a tela de login de um fundo chapado. */
+  background: radial-gradient(
+    900px 480px at 50% -10%,
+    rgba(37, 211, 102, 0.07),
+    transparent 70%
+  );
 }
 
 .login {
   width: 100%;
   max-width: 360px;
   margin: 0;
+  box-shadow: var(--sombra-2);
 }
 
 .login h1 {
@@ -187,14 +368,9 @@ button.secundario {
   margin-bottom: 1rem;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--raio-s);
   color: var(--text);
   font-size: 0.95rem;
-}
-
-.login input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .login button {
@@ -212,7 +388,7 @@ button.secundario {
   margin: 1rem 0 0;
   padding: 0;
   list-style: none;
-  font-family: ui-monospace, 'SFMono-Regular', monospace;
+  font-family: var(--fonte-mono);
   font-size: 0.78rem;
   max-height: 220px;
   overflow-y: auto;
@@ -243,12 +419,15 @@ button.secundario {
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--border);
   align-items: center;
+  margin-bottom: 0;
+  background: var(--card);
 }
 
 .menu {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .aba {
@@ -256,28 +435,42 @@ button.secundario {
   border: 1px solid transparent;
   color: var(--muted);
   padding: 0.4rem 0.75rem;
-  border-radius: 8px;
+  border-radius: var(--raio-m);
   cursor: pointer;
   font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.aba:hover:not(.ativa) {
+  filter: none;
+  color: var(--text);
+  background: var(--tinta-hover);
 }
 
 .aba.ativa {
   color: var(--text);
   border-color: var(--border);
-  background: var(--card);
+  background: var(--bg);
 }
 
 .presenca {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  background: var(--card);
+  background: var(--bg);
   border: 1px solid var(--border);
   color: var(--muted);
   border-radius: 999px;
   padding: 0.35rem 0.8rem;
   font-size: 0.8rem;
   cursor: pointer;
+  transition:
+    color var(--transicao),
+    border-color var(--transicao);
+}
+
+.presenca:hover {
+  border-color: var(--muted);
 }
 
 .presenca .ponto {
@@ -285,10 +478,12 @@ button.secundario {
   height: 8px;
   border-radius: 50%;
   background: var(--muted);
+  transition: background var(--transicao);
 }
 
 .presenca.online {
   color: var(--text);
+  border-color: rgba(34, 197, 94, 0.45);
 }
 
 .presenca.online .ponto {
@@ -328,7 +523,7 @@ button.secundario {
   padding: 0.5rem 0.7rem;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--raio-m);
   color: var(--text);
 }
 
@@ -340,16 +535,18 @@ button.secundario {
 .item {
   padding: 0.7rem 0.9rem;
   border-bottom: 1px solid var(--border);
+  border-left: 3px solid transparent;
   cursor: pointer;
+  transition: background var(--transicao);
 }
 
 .item:hover {
-  background: var(--card);
+  background: var(--tinta-hover);
 }
 
 .item.selecionado {
   background: var(--card);
-  border-left: 3px solid var(--accent);
+  border-left-color: var(--accent);
 }
 
 .item-topo {
@@ -378,6 +575,7 @@ button.secundario {
   color: var(--muted);
   font-size: 0.72rem;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .etiqueta {
@@ -386,16 +584,19 @@ button.secundario {
   border-radius: 999px;
   border: 1px solid var(--border);
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .etiqueta.aguardando {
-  color: #fbbf24;
+  color: var(--atencao);
   border-color: #78350f;
+  background: var(--tinta-atencao);
 }
 
 .etiqueta.em_atendimento {
   color: var(--up);
   border-color: #14532d;
+  background: var(--tinta-acento);
 }
 
 .etiqueta.sugerida {
@@ -410,6 +611,7 @@ button.secundario {
   padding: 0.05rem 0.4rem;
   font-size: 0.7rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .pequeno {
@@ -424,6 +626,7 @@ button.secundario {
   gap: 1rem;
   padding: 0.8rem 1rem;
   border-bottom: 1px solid var(--border);
+  background: var(--card);
 }
 
 .conversa-topo .subtitulo {
@@ -444,20 +647,36 @@ button.secundario {
 .mensagem {
   max-width: 65%;
   padding: 0.45rem 0.65rem;
-  border-radius: 10px;
+  border-radius: var(--raio-m);
   font-size: 0.88rem;
   white-space: pre-wrap;
   word-break: break-word;
+  box-shadow: var(--sombra-1);
+}
+
+/* Só a última anima: é a que acabou de chegar pelo socket. Animar a lista
+   inteira na troca de conversa viraria um piscar de 50 bolhas. */
+.mensagem:last-child {
+  animation: surgir 180ms ease-out;
+}
+
+@keyframes surgir {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 .mensagem.recebida {
   align-self: flex-start;
   background: var(--card);
+  border-bottom-left-radius: var(--raio-s);
 }
 
 .mensagem.enviada {
   align-self: flex-end;
   background: #14532d;
+  border-bottom-right-radius: var(--raio-s);
 }
 
 .mensagem.enviada.bot {
@@ -472,6 +691,7 @@ button.secundario {
   color: var(--muted);
   font-size: 0.76rem;
   text-align: center;
+  box-shadow: none;
 }
 
 .mensagem .meta {
@@ -480,6 +700,7 @@ button.secundario {
   font-size: 0.68rem;
   color: var(--muted);
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .mensagem .falha {
@@ -491,7 +712,7 @@ button.secundario {
   display: block;
   max-width: 100%;
   margin-bottom: 0.3rem;
-  border-radius: 8px;
+  border-radius: var(--raio-s);
 }
 
 .anexo img,
@@ -501,7 +722,7 @@ button.secundario {
      conversa inteira para fora da tela. */
   max-width: 100%;
   max-height: 20rem;
-  border-radius: 8px;
+  border-radius: var(--raio-s);
 }
 
 audio.anexo {
@@ -528,6 +749,7 @@ audio.anexo {
   gap: 0.5rem;
   padding: 0.75rem;
   border-top: 1px solid var(--border);
+  background: var(--card);
 }
 
 .composer textarea {
@@ -535,7 +757,7 @@ audio.anexo {
   resize: none;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--raio-m);
   color: var(--text);
   padding: 0.5rem 0.7rem;
   font-family: inherit;
@@ -544,9 +766,9 @@ audio.anexo {
 .aviso {
   margin: 0;
   padding: 0.5rem 0.75rem;
-  background: #78350f33;
+  background: var(--tinta-atencao);
   border-top: 1px solid #78350f;
-  color: #fbbf24;
+  color: var(--atencao);
   font-size: 0.8rem;
 }
 
@@ -562,7 +784,7 @@ audio.anexo {
 .painel-dados textarea {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--raio-m);
   color: var(--text);
   padding: 0.45rem 0.6rem;
   font-family: inherit;
@@ -610,6 +832,21 @@ audio.anexo {
   }
 }
 
+/* Telas estreitas: menu quebra linha, bolhas ocupam mais da largura. */
+@media (max-width: 760px) {
+  .painel {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .mensagem {
+    max-width: 85%;
+  }
+
+  .kanban-topo .painel-busca {
+    width: 100%;
+  }
+}
+
 /* ---------------------------------------------------------------------------
    Kanban do funil (ETP7)
    --------------------------------------------------------------------------- */
@@ -648,7 +885,7 @@ audio.anexo {
   flex-direction: column;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--raio-m);
   min-height: 0;
 }
 
@@ -687,9 +924,17 @@ audio.anexo {
 .kanban-cartao {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--raio-s);
   padding: 0.55rem 0.6rem;
   cursor: grab;
+  transition:
+    border-color var(--transicao),
+    box-shadow var(--transicao);
+}
+
+.kanban-cartao:hover {
+  border-color: var(--muted);
+  box-shadow: var(--sombra-1);
 }
 
 .kanban-cartao:active {
@@ -710,7 +955,7 @@ audio.anexo {
   flex: 1;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--raio-s);
   color: var(--text);
   font-size: 0.75rem;
   padding: 0.2rem 0.3rem;
@@ -762,7 +1007,7 @@ audio.anexo {
 .agenda-topo select {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--raio-m);
   color: var(--text);
   padding: 0.35rem 0.5rem;
   font-family: inherit;
@@ -784,13 +1029,19 @@ audio.anexo {
   gap: 0.75rem;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--raio-m);
   padding: 0.6rem 0.8rem;
+  transition: border-color var(--transicao);
+}
+
+.agenda-item:hover {
+  border-color: var(--muted);
 }
 
 .agenda-hora {
   display: flex;
   flex-direction: column;
+  font-variant-numeric: tabular-nums;
 }
 
 .agenda-dados .item-previa {
@@ -806,11 +1057,13 @@ audio.anexo {
 .etiqueta.atendido {
   color: var(--up);
   border-color: #14532d;
+  background: var(--tinta-acento);
 }
 
 .etiqueta.faltou {
   color: var(--down);
   border-color: #7f1d1d;
+  background: var(--tinta-perigo);
 }
 
 .etiqueta.cancelado {
@@ -836,7 +1089,7 @@ audio.anexo {
 .agenda-dentistas input {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--raio-m);
   color: var(--text);
   padding: 0.35rem 0.5rem;
 }
@@ -894,11 +1147,15 @@ audio.anexo {
 .avisos-contador {
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--card);
+  background: var(--bg);
   color: var(--muted);
   padding: 0.35rem 0.8rem;
   font-size: 0.8rem;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background var(--transicao),
+    color var(--transicao);
 }
 
 .avisos-contador.ativo {
@@ -909,13 +1166,19 @@ audio.anexo {
 }
 
 .aviso-botao {
-  background: var(--card);
+  background: var(--bg);
   border: 1px solid var(--border);
   color: var(--muted);
   border-radius: 999px;
   padding: 0.35rem 0.7rem;
   font-size: 0.8rem;
   cursor: pointer;
+}
+
+.aviso-botao:hover:not(:disabled) {
+  filter: none;
+  color: var(--text);
+  border-color: var(--muted);
 }
 
 .aviso-botao.ligado {
@@ -940,8 +1203,10 @@ audio.anexo {
   padding: 0.6rem 0.9rem;
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
-  border-radius: 10px;
+  border-radius: var(--raio-m);
   background: var(--card);
+  box-shadow: var(--sombra-1);
+  animation: surgir 180ms ease-out;
 }
 
 .faixa-aviso.alerta {
@@ -998,7 +1263,7 @@ audio.anexo {
   gap: 0.15rem;
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--raio-m);
   background: var(--bg);
 }
 
@@ -1012,6 +1277,9 @@ audio.anexo {
 .tile-valor {
   font-size: 1.6rem;
   line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
 }
 
 .tile-valor.bom {
@@ -1048,6 +1316,7 @@ audio.anexo {
   color: var(--muted);
   font-weight: 400;
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .barra-trilho {
@@ -1063,6 +1332,8 @@ audio.anexo {
   border-radius: 4px;
   background: var(--accent);
   min-width: 3px;
+  /* O filtro de período troca os valores: a barra desliza em vez de saltar. */
+  transition: width 300ms ease;
 }
 
 .tabela {
@@ -1085,6 +1356,12 @@ audio.anexo {
 .tabela td {
   padding: 0.45rem 0.5rem;
   border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hover não cobre as linhas marcadas de auditoria: a tinta delas é o dado. */
+.tabela tr:hover:not(.manutencao):not(.ativo) td {
+  background: var(--tinta-hover);
 }
 
 .tabela tr:last-child td {
@@ -1136,7 +1413,7 @@ audio.anexo {
   /* Fundo branco fixo: o QR nasce preto sobre branco e some no tema escuro. */
   background: #fff;
   padding: 0.5rem;
-  border-radius: 8px;
+  border-radius: var(--raio-s);
   width: 180px;
   height: 180px;
   display: block;
@@ -1151,6 +1428,7 @@ audio.anexo {
   border-radius: 4px;
   padding: 0.1rem 0.35rem;
   font-size: 0.85rem;
+  font-family: var(--fonte-mono);
 }
 
 .codigos-recuperacao ul {
@@ -1186,19 +1464,21 @@ audio.anexo {
   display: block;
   font-size: 1.35rem;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .concessao {
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--raio-s);
   padding: 0.75rem;
   margin: 0.75rem 0;
   font-size: 0.85rem;
+  background: var(--tinta-acento);
 }
 
 .tabela tr.manutencao td {
   /* Linha de acesso de suporte fica marcada: e o que a auditoria quer achar. */
-  background: rgba(239, 68, 68, 0.08);
+  background: var(--tinta-perigo);
 }
 
 .tabela tr.ativo td {
@@ -1218,8 +1498,13 @@ audio.anexo {
 
 .template {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--raio-s);
   padding: 0.6rem 0.7rem;
+  transition: border-color var(--transicao);
+}
+
+.template:hover {
+  border-color: var(--muted);
 }
 
 .template-topo {
@@ -1260,12 +1545,14 @@ audio.anexo {
 .etiqueta.status-aprovado {
   border-color: var(--up);
   color: var(--up);
+  background: var(--tinta-acento);
 }
 
 .etiqueta.status-rejeitado,
 .etiqueta.status-pausado {
   border-color: var(--down);
   color: var(--down);
+  background: var(--tinta-perigo);
 }
 
 .fora-da-janela {
@@ -1287,7 +1574,7 @@ audio.anexo {
 .template-previa {
   background: var(--bg);
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--raio-s);
   padding: 0.5rem 0.6rem;
   font-size: 0.85rem;
   margin: 0.3rem 0;
