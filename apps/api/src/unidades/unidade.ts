@@ -142,3 +142,13 @@ export function kmLegivel(km: number): string {
     ? (Math.round(km * 10) / 10).toFixed(1).replace('.', ',')
     : String(Math.round(km));
 }
+
+/**
+ * Marca da unidade no texto que o link dela deixa pronto (Lote 5): "Ola!
+ * Quero atendimento. #zona-sul". Vale em qualquer ponto da mensagem.
+ */
+export function codigoNoTexto(texto: string | undefined): string | undefined {
+  const achado = texto?.match(/(?:^|\s)#([A-Za-z0-9-]{2,20})(?=$|[\s.,!?;:)])/);
+
+  return achado ? normalizarCodigo(achado[1]) : undefined;
+}

@@ -90,8 +90,9 @@ export function UnidadesCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
       <p className="subtitle">
         Para clínica com mais de um endereço. Com duas ou mais ativas, o bot
         pergunta a unidade na triagem (ou acha a mais perto pela localização que
-        o paciente manda), cada unidade ganha link e QR próprios e quem está
-        ligado a uma unidade, no card Equipe, vê só as conversas dela.
+        o paciente manda), cada unidade ganha link e QR próprios (no card QR
+        para divulgação) e quem está ligado a uma unidade, no card Equipe, vê
+        só as conversas dela.
       </p>
 
       {erro && <p className="erro">{erro}</p>}

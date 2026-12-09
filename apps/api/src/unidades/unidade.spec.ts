@@ -1,4 +1,5 @@
 import {
+  codigoNoTexto,
   distanciaEmKm,
   idDaLinha,
   kmLegivel,
@@ -72,5 +73,14 @@ describe('regras da unidade (Lote 5)', () => {
     expect(kmLegivel(0.26)).toBe('0,3');
     expect(kmLegivel(2.649)).toBe('2,6');
     expect(kmLegivel(14.6)).toBe('15');
+  });
+
+  it('acha a marca do link da unidade no texto', () => {
+    expect(codigoNoTexto('Olá! Quero atendimento. #zona-sul')).toBe('zona-sul');
+    expect(codigoNoTexto('#Centro, bom dia')).toBe('centro');
+    expect(codigoNoTexto('Oi')).toBeUndefined();
+    expect(codigoNoTexto(undefined)).toBeUndefined();
+    // Cerquilha no meio da palavra nao e marca.
+    expect(codigoNoTexto('apto#12')).toBeUndefined();
   });
 });
