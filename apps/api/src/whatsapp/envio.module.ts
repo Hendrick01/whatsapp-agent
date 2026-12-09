@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { EnvioService } from './envio.service';
+import { CredenciaisMetaService } from './credenciais-meta.service';
 import { FETCH_META, MetaApiClient } from './meta-api.client';
 
 /**
@@ -11,6 +12,7 @@ import { FETCH_META, MetaApiClient } from './meta-api.client';
 @Module({
   imports: [RealtimeModule],
   providers: [
+    CredenciaisMetaService,
     MetaApiClient,
     EnvioService,
     // O `fetch` global entra por injecao para que o teste possa substitui-lo sem

@@ -186,6 +186,7 @@ describe('EnvioService', () => {
 
     expect(resultado.waMessageId).toBe('wamid.TEMPLATE');
     expect(meta.enviarTemplate).toHaveBeenCalledWith(
+      CLINICA,
       TELEFONE,
       'lembrete_consulta',
       'pt_BR',
@@ -246,11 +247,13 @@ describe('EnvioService', () => {
         statusEntrega: StatusEntrega.PENDENTE,
       });
       expect(meta.subirMidia).toHaveBeenCalledWith(
+        CLINICA,
         foto.conteudo,
         'image/jpeg',
         'raio-x.jpg',
       );
       expect(meta.enviarMidia).toHaveBeenCalledWith(
+        CLINICA,
         TELEFONE,
         'image',
         'media-42',

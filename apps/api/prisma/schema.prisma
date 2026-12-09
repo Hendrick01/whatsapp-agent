@@ -209,6 +209,9 @@ model Clinica {
   /// WhatsApp Business Account que contem o numero. Guardado para auditoria e
   /// para a gestao de templates.
   metaWabaId String? @map("meta_waba_id")
+  /// Token da Cloud API so desta empresa (Lote 8), cifrado em repouso. Vazio,
+  /// vale o `META_ACCESS_TOKEN` da plataforma. Nenhuma rota devolve este campo.
+  metaAccessToken String? @map("meta_access_token")
 
   /// Fuso usado para decidir o que e "horario comercial" (ETP11). Sem isso o
   /// servidor em UTC atenderia a clinica tres horas adiantado.

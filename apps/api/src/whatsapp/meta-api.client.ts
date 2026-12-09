@@ -1,12 +1,16 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MetaConfig } from '../config/configuration';
+import { CredenciaisMetaService } from './credenciais-meta.service';
 
 /**
  * Cliente de envio da Meta Cloud API (ETP2).
  *
  * A Fase 4 cuidou do recebimento; enviar entra aqui, junto com a triagem que
  * precisa responder ao paciente.
+ *
+ * Cada chamada leva a empresa: o numero e o token saem do cadastro dela
+ * (`CredenciaisMetaService`, Lote 8), nunca de uma configuracao unica.
  *
  * Em desenvolvimento sem `META_ACCESS_TOKEN` o envio e **simulado**: o payload
  * vai para o log e a resposta traz um id local. Isso permite exercitar a triagem
@@ -75,10 +79,15 @@ export class MetaApiClient {
   constructor(
     private readonly config: ConfigService,
     @Inject(FETCH_META) private readonly buscar: typeof fetch,
+    private readonly credenciais: CredenciaisMetaService,
   ) {}
 
-  enviarTexto(telefone: string, texto: string): Promise<ResultadoEnvio> {
-    return this.enviar({
+  enviarTexto(
+    clinicaId: string,
+    telefone: string,
+    texto: string,
+  ): Promise<ResultadoEnvio> {
+    return this.enviar(clinicaId, {
       to: telefone,
       type: 'text',
       // A Cloud API mostra preview de link por padrao; num atendimento clinico
@@ -89,11 +98,12 @@ export class MetaApiClient {
 
   /** Ate 3 botoes — limite da propria Cloud API. */
   enviarBotoes(
+    clinicaId: string,
     telefone: string,
     texto: string,
     botoes: BotaoResposta[],
   ): Promise<ResultadoEnvio> {
-    return this.enviar({
+    return this.enviar(clinicaId, {
       to: telefone,
       type: 'interactive',
       interactive: {
@@ -111,12 +121,13 @@ export class MetaApiClient {
 
   /** Lista com ate 10 itens — limite da Cloud API para uma secao. */
   enviarLista(
+    clinicaId: string,
     telefone: string,
     texto: string,
     rotuloBotao: string,
     itens: ItemLista[],
   ): Promise<ResultadoEnvio> {
-    return this.enviar({
+    return this.enviar(clinicaId, {
       to: telefone,
       type: 'interactive',
       interactive: {
@@ -146,12 +157,13 @@ export class MetaApiClient {
    * 24h (ETP2). Usado pelas automacoes da ETP14.
    */
   enviarTemplate(
+    clinicaId: string,
     telefone: string,
     nomeTemplate: string,
     idioma: string,
     parametros: string[],
   ): Promise<ResultadoEnvio> {
-    return this.enviar({
+    return this.enviar(clinicaId, {
       to: telefone,
       type: 'template',
       template: {
@@ -183,14 +195,14 @@ export class MetaApiClient {
    * caminho: a Meta guarda o arquivo por 30 dias, so para a entrega.
    */
   async subirMidia(
+    clinicaId: string,
     conteudo: Buffer,
     mime: string,
     nome: string,
   ): Promise<MidiaSubida> {
-    const { accessToken, phoneNumberId } =
-      this.config.getOrThrow<MetaConfig>('meta');
+    const remetente = await this.remetente(clinicaId);
 
-    if (!accessToken || !phoneNumberId) {
+    if (!remetente) {
       this.logger.warn(
         `Upload simulado de ${nome} (${conteudo.byteLength} bytes, sem META_ACCESS_TOKEN)`,
       );
@@ -201,6 +213,7 @@ export class MetaApiClient {
       };
     }
 
+    const { accessToken, phoneNumberId } = remetente;
     const formulario = new FormData();
     formulario.append('messaging_product', 'whatsapp');
     formulario.append('type', mime);
@@ -240,12 +253,13 @@ export class MetaApiClient {
    * documento (audio nao tem); o nome do arquivo, so para documento.
    */
   enviarMidia(
+    clinicaId: string,
     telefone: string,
     tipo: TipoDeMidia,
     mediaId: string,
     opcoes: { legenda?: string; nomeDoArquivo?: string } = {},
   ): Promise<ResultadoEnvio> {
-    return this.enviar({
+    return this.enviar(clinicaId, {
       to: telefone,
       type: tipo,
       [tipo]: {
@@ -277,9 +291,9 @@ export class MetaApiClient {
    * nono digito, conforme o registro (armadilha do erro 131030). Sem token,
    * `null`: em desenvolvimento nao ha numero de verdade.
    */
-  async numeroRegistrado(): Promise<string | null> {
+  async numeroRegistrado(clinicaId: string): Promise<string | null> {
     const { accessToken, phoneNumberId } =
-      this.config.getOrThrow<MetaConfig>('meta');
+      await this.credenciais.daEmpresa(clinicaId);
 
     if (!accessToken || !phoneNumberId) return null;
 
@@ -304,8 +318,11 @@ export class MetaApiClient {
     return digitos || null;
   }
 
-  async baixarMidia(mediaId: string): Promise<MidiaBaixada> {
-    const { accessToken } = this.config.getOrThrow<MetaConfig>('meta');
+  async baixarMidia(
+    clinicaId: string,
+    mediaId: string,
+  ): Promise<MidiaBaixada> {
+    const { accessToken } = await this.credenciais.daEmpresa(clinicaId);
 
     if (!accessToken) {
       // Mesma escolha do envio simulado: sem isto o caminho inteiro de midia
@@ -367,15 +384,39 @@ export class MetaApiClient {
     };
   }
 
+  /**
+   * Numero e token para falar pela empresa. `null` quando nao ha token nenhum,
+   * nem dela nem da plataforma: so acontece em desenvolvimento, e o envio vira
+   * simulado. Com token mas sem numero o envio falha com o motivo escrito, em
+   * vez de sair pelo numero de outra empresa.
+   */
+  private async remetente(
+    clinicaId: string,
+  ): Promise<{ accessToken: string; phoneNumberId: string } | null> {
+    const { accessToken, phoneNumberId } =
+      await this.credenciais.daEmpresa(clinicaId);
+
+    if (!accessToken) return null;
+
+    if (!phoneNumberId) {
+      throw new ErroDaMetaApi(
+        'A empresa ainda nao tem numero do WhatsApp ligado',
+        409,
+      );
+    }
+
+    return { accessToken, phoneNumberId };
+  }
+
   private async enviar(
+    clinicaId: string,
     corpo: Record<string, unknown>,
   ): Promise<ResultadoEnvio> {
-    const { accessToken, phoneNumberId } =
-      this.config.getOrThrow<MetaConfig>('meta');
+    const remetente = await this.remetente(clinicaId);
 
     const payload = { messaging_product: 'whatsapp', ...corpo };
 
-    if (!accessToken || !phoneNumberId) {
+    if (!remetente) {
       this.logger.warn(
         `Envio simulado (sem META_ACCESS_TOKEN): ${JSON.stringify(payload)}`,
       );
@@ -388,6 +429,7 @@ export class MetaApiClient {
       };
     }
 
+    const { accessToken, phoneNumberId } = remetente;
     const { resposta, conteudo: json } = await this.chamar(
       `https://graph.facebook.com/${VERSAO_GRAPH}/${phoneNumberId}/messages`,
       {

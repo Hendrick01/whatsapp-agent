@@ -22,15 +22,15 @@ export class DivulgacaoService {
 
   constructor(private readonly meta: MetaApiClient) {}
 
-  async dados(): Promise<DadosDaDivulgacao> {
+  async dados(clinicaId: string): Promise<DadosDaDivulgacao> {
     try {
-      const numero = await this.meta.numeroRegistrado();
+      const numero = await this.meta.numeroRegistrado(clinicaId);
 
       return {
         numero,
         aviso: numero
           ? null
-          : 'Sem token da Meta neste ambiente: informe o número como está registrado.',
+          : 'Sem o WhatsApp da empresa ligado neste ambiente: informe o número como está registrado.',
       };
     } catch (erro) {
       this.logger.warn(

@@ -63,6 +63,8 @@ describe('MidiaService (Fase 15)', () => {
 
       const resultado = await criar().baixarEArmazenar(CLINICA, 'm1');
 
+      // Baixa com o token da empresa dona da mensagem.
+      expect(meta.baixarMidia).toHaveBeenCalledWith(CLINICA, expect.any(String));
       expect(resultado.baixada).toBe(true);
 
       const dados = mensagem.update.mock.calls[0][0].data as {

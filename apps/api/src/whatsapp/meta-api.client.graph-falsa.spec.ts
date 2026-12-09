@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { ERROS_DA_META, GraphFalsa, JPEG_FALSO } from '../../test/graph-falsa';
 import { MetaConfig } from '../config/configuration';
+import { CredenciaisMetaService } from './credenciais-meta.service';
 import { ErroDaMetaApi, MetaApiClient, VERSAO_GRAPH } from './meta-api.client';
 
 /**
@@ -11,6 +12,7 @@ import { ErroDaMetaApi, MetaApiClient, VERSAO_GRAPH } from './meta-api.client';
 
 const TELEFONE = '5511987654321';
 const NUMERO = '109876543210987';
+const CLINICA = 'clinica-1';
 
 describe('MetaApiClient contra a Graph falsa', () => {
   const graph = new GraphFalsa();
@@ -29,6 +31,12 @@ describe('MetaApiClient contra a Graph falsa', () => {
         }),
       } as unknown as ConfigService,
       graph.fetch,
+      {
+        daEmpresa: async () => ({
+          accessToken: 'token-de-teste',
+          phoneNumberId: NUMERO,
+        }),
+      } as unknown as CredenciaisMetaService,
     );
 
   beforeAll(() => graph.iniciar());
@@ -36,7 +44,7 @@ describe('MetaApiClient contra a Graph falsa', () => {
   beforeEach(() => graph.limpar());
 
   it('texto sai em JSON, com o token, para o endpoint do numero', async () => {
-    const resultado = await cliente().enviarTexto(TELEFONE, 'Bom dia!');
+    const resultado = await cliente().enviarTexto(CLINICA, TELEFONE, 'Bom dia!');
 
     expect(resultado.waMessageId).toMatch(/^wamid\.FALSO-/);
 
@@ -63,7 +71,7 @@ describe('MetaApiClient contra a Graph falsa', () => {
       graph.responder(erro);
 
       const falha = await cliente()
-        .enviarTexto(TELEFONE, 'Oi')
+        .enviarTexto(CLINICA, TELEFONE, 'Oi')
         .catch((e: unknown) => e);
 
       expect(falha).toBeInstanceOf(ErroDaMetaApi);
@@ -77,7 +85,7 @@ describe('MetaApiClient contra a Graph falsa', () => {
       corpoCru: '<html><h1>502 Bad Gateway</h1></html>',
     });
 
-    await expect(cliente().enviarTexto(TELEFONE, 'Oi')).rejects.toMatchObject({
+    await expect(cliente().enviarTexto(CLINICA, TELEFONE, 'Oi')).rejects.toMatchObject({
       name: 'ErroDaMetaApi',
       status: 502,
     });
@@ -86,7 +94,7 @@ describe('MetaApiClient contra a Graph falsa', () => {
   it('JSON cortado no meio com status 200 vira falha, e nao SyntaxError', async () => {
     graph.responder({ status: 200, corpoCru: '{"messages":[{"id":"wamid.' });
 
-    await expect(cliente().enviarTexto(TELEFONE, 'Oi')).rejects.toMatchObject({
+    await expect(cliente().enviarTexto(CLINICA, TELEFONE, 'Oi')).rejects.toMatchObject({
       name: 'ErroDaMetaApi',
       status: 502,
     });
@@ -101,13 +109,14 @@ describe('MetaApiClient contra a Graph falsa', () => {
     const inicio = Date.now();
 
     await expect(
-      cliente({ tempoLimiteMs: 300 }).enviarTexto(TELEFONE, 'Oi'),
+      cliente({ tempoLimiteMs: 300 }).enviarTexto(CLINICA, TELEFONE, 'Oi'),
     ).rejects.toMatchObject({ name: 'ErroDaMetaApi', status: 504 });
     expect(Date.now() - inicio).toBeLessThan(3000);
   });
 
   it('upload de midia chega em multipart com os bytes intactos', async () => {
     const subida = await cliente().subirMidia(
+      CLINICA,
       JPEG_FALSO,
       'image/jpeg',
       'raio-x.jpg',
@@ -130,12 +139,13 @@ describe('MetaApiClient contra a Graph falsa', () => {
   it('subir e mandar: a mensagem aponta o id que a Graph devolveu', async () => {
     const meta = cliente();
     const { mediaId } = await meta.subirMidia(
+      CLINICA,
       JPEG_FALSO,
       'image/jpeg',
       'a.jpg',
     );
 
-    await meta.enviarMidia(TELEFONE, 'image', mediaId, { legenda: '*Ana:*' });
+    await meta.enviarMidia(CLINICA, TELEFONE, 'image', mediaId, { legenda: '*Ana:*' });
 
     expect(JSON.parse(graph.pedidos[1].corpo.toString())).toMatchObject({
       type: 'image',
@@ -144,7 +154,7 @@ describe('MetaApiClient contra a Graph falsa', () => {
   });
 
   it('download da midia do paciente: consulta, depois o arquivo, ambos com token', async () => {
-    const midia = await cliente().baixarMidia('midia-do-paciente');
+    const midia = await cliente().baixarMidia(CLINICA, 'midia-do-paciente');
 
     expect(midia).toEqual({
       conteudo: JPEG_FALSO,
@@ -165,7 +175,7 @@ describe('MetaApiClient contra a Graph falsa', () => {
   it('token expirado na consulta da midia traz o codigo 190', async () => {
     graph.responder(ERROS_DA_META.tokenExpirado);
 
-    await expect(cliente().baixarMidia('m1')).rejects.toMatchObject({
+    await expect(cliente().baixarMidia(CLINICA, 'm1')).rejects.toMatchObject({
       status: 401,
       codigo: 190,
     });
@@ -176,7 +186,7 @@ describe('MetaApiClient contra a Graph falsa', () => {
 
     const resultados = await Promise.all(
       Array.from({ length: 50 }, (_, indice) =>
-        meta.enviarTexto(TELEFONE, `mensagem ${indice}`),
+        meta.enviarTexto(CLINICA, TELEFONE, `mensagem ${indice}`),
       ),
     );
 

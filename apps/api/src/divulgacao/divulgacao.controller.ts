@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { PapelUsuario } from '@prisma/client';
-import { Roles } from '../auth/decorators';
+import { UsuarioAutenticado } from '../auth/auth.types';
+import { Roles, UsuarioAtual } from '../auth/decorators';
 import { GerarQrDto } from './divulgacao.dto';
 import { DadosDaDivulgacao, DivulgacaoService } from './divulgacao.service';
 
@@ -11,8 +12,8 @@ export class DivulgacaoController {
   constructor(private readonly divulgacao: DivulgacaoService) {}
 
   @Get()
-  dados(): Promise<DadosDaDivulgacao> {
-    return this.divulgacao.dados();
+  dados(@UsuarioAtual() autor: UsuarioAutenticado): Promise<DadosDaDivulgacao> {
+    return this.divulgacao.dados(autor.clinicaId);
   }
 
   @Post('qr')
