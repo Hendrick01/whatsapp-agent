@@ -106,6 +106,18 @@ admin cai em **sessao restrita** ate ativar o segundo fator: a primeira tela
 util e Seguranca → verificacao em duas etapas. Guarde os codigos de recuperacao
 fora do servidor.
 
+Esse admin e tambem o **operador da plataforma** (Lote 8): e por ele, na aba
+Plataforma, que entram as outras empresas, cada uma com o primeiro admin e o
+proprio WhatsApp (numero, WABA e, se tiver, token proprio, guardado cifrado).
+Para passar a marca de operador a outra pessoa, ou tira-la:
+
+```bash
+./deploy/scripts/prod.sh run --rm migrate npm run operador -w @whatsapp-agent/api -- pessoa@empresa.com
+./deploy/scripts/prod.sh run --rm migrate npm run operador -w @whatsapp-agent/api -- pessoa@empresa.com --remover
+```
+
+So o servidor da essa marca: nenhuma rota do painel a concede.
+
 Por fim, aponte o webhook da Meta para `https://<seu-dominio>/api/webhooks/whatsapp`
 usando o mesmo `META_VERIFY_TOKEN` do `.env.production`.
 
@@ -477,7 +489,9 @@ docker compose exec api npm run meta:conferir -w @whatsapp-agent/api
 
 So le (GET), nao muda nada na Meta nem no banco. Para cada clinica ativa com
 numero da Meta — e para os ids `META_*` do ambiente, se nenhuma clinica usar o
-mesmo numero — confere:
+mesmo numero — confere, com o token proprio da empresa quando ela tem um e,
+sem ele, com o `META_ACCESS_TOKEN` da plataforma (Lote 8). Para uma empresa so,
+o operador tem o mesmo botao "Conferir na Meta" na aba Plataforma:
 
 - **token** (codigo 190 = vencido: gere um token permanente de System User);
 - **numero**: nome verificado, qualidade (fora de GREEN e aviso);

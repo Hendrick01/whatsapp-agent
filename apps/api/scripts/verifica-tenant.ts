@@ -6,13 +6,24 @@
  * argumentos — que e o que realmente importa para o SaaS.
  *
  * Cria duas clinicas temporarias, tenta atravessar a fronteira nos dois
- * sentidos e apaga tudo no fim. Uso:
+ * sentidos e apaga tudo no fim. Desde o Lote 8 confere tambem que cada uma
+ * envia pelo proprio numero e com o proprio token (ou o da plataforma), com
+ * o `MetaApiClient` de verdade e uma Graph de mentira: nada sai para a Meta.
+ * Uso:
  *
  *   docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api
  */
+import { ConfigService } from '@nestjs/config';
 import { PrismaClient, StatusFunil } from '@prisma/client';
-import { lerChave } from '../src/cripto/cripto';
-import { ErroDeEscopoDeClinica, escoparPorClinica } from '../src/prisma/tenant';
+import { cifrar, lerChave } from '../src/cripto/cripto';
+import { PrismaService } from '../src/prisma/prisma.service';
+import {
+  ErroDeEscopoDeClinica,
+  escoparPorClinica,
+  paraManutencao,
+} from '../src/prisma/tenant';
+import { CredenciaisMetaService } from '../src/whatsapp/credenciais-meta.service';
+import { MetaApiClient } from '../src/whatsapp/meta-api.client';
 
 const prisma = new PrismaClient();
 // Desde a Fase 14 o cliente escopado tambem cifra os campos sensiveis (ETP15),
@@ -208,6 +219,79 @@ async function main(): Promise<void> {
     (await b.mensagem.count()) === 0,
     'mensagens nao vazam para a clinica B',
   );
+
+  console.log('\nWhatsApp por empresa (Lote 8):');
+  const numeroA = `8${Date.now()}`.slice(0, 15);
+  const numeroB = `7${Date.now()}`.slice(0, 15);
+  const TOKEN_DA_PLATAFORMA = 'token-da-plataforma-verifica';
+  const TOKEN_DA_B = 'token-proprio-da-b-verifica';
+
+  // Pelo cliente cru, que nao cifra: o token da B entra cifrado aqui, como a
+  // extension gravaria pela area Plataforma.
+  await prisma.clinica.update({
+    where: { id: clinicaA.id },
+    data: { metaPhoneNumberId: numeroA },
+  });
+  await prisma.clinica.update({
+    where: { id: clinicaB.id },
+    data: {
+      metaPhoneNumberId: numeroB,
+      metaAccessToken: cifrar(TOKEN_DA_B, CHAVE),
+    },
+  });
+
+  const enviados: { url: string; token: string }[] = [];
+  const graphDeMentira = (async (url: string, init?: RequestInit) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    enviados.push({ url, token: headers.Authorization ?? '' });
+
+    return new Response(
+      JSON.stringify({ messages: [{ id: `wamid.verifica-${enviados.length}` }] }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+  const config = {
+    getOrThrow: () => ({ accessToken: TOKEN_DA_PLATAFORMA }),
+  } as unknown as ConfigService;
+  const meta = new MetaApiClient(
+    config,
+    graphDeMentira,
+    new CredenciaisMetaService(
+      { paraManutencao: () => paraManutencao(prisma, CHAVE) } as unknown as PrismaService,
+      config,
+    ),
+  );
+
+  await meta.enviarTexto(clinicaA.id, '5511900000001', 'da A');
+  await meta.enviarTexto(clinicaB.id, '5511900000001', 'da B');
+  conferir(
+    enviados[0]?.url.endsWith(`/${numeroA}/messages`) &&
+      enviados[0]?.token === `Bearer ${TOKEN_DA_PLATAFORMA}`,
+    'a clinica A envia pelo numero dela, com o token da plataforma',
+  );
+  conferir(
+    enviados[1]?.url.endsWith(`/${numeroB}/messages`) &&
+      enviados[1]?.token === `Bearer ${TOKEN_DA_B}`,
+    'a clinica B envia pelo numero dela, com o token proprio decifrado',
+  );
+
+  await esperaErro(
+    'o numero da clinica A nao pode ser ligado na clinica B (unico)',
+    () =>
+      prisma.clinica.update({
+        where: { id: clinicaB.id },
+        data: { metaPhoneNumberId: numeroA },
+      }),
+  );
+
+  await prisma.clinica.update({
+    where: { id: clinicaB.id },
+    data: { ativa: false },
+  });
+  await esperaErro('a clinica B desativada nao envia nada', () =>
+    meta.enviarTexto(clinicaB.id, '5511900000001', 'nao sai'),
+  );
+  conferir(enviados.length === 2, 'a recusa veio antes de chamar a Graph');
 
   // Limpeza: o cascade das FKs leva clientes, conversas e mensagens junto.
   await prisma.clinica.deleteMany({
