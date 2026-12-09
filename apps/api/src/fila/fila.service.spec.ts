@@ -9,6 +9,7 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { RecursosService } from '../recursos/recursos.service';
+import { UnidadesService } from '../unidades/unidades.service';
 import { FilaService, MINUTOS_ATE_LIBERAR } from './fila.service';
 
 const CLINICA = 'clinica-1';
@@ -83,6 +84,11 @@ describe('FilaService', () => {
   };
   const realtime = { broadcastParaClinica: jest.fn() };
   const recursos = { ligado: jest.fn() };
+  const unidades = {
+    filtroDeConversas: jest.fn(),
+    conferirConversa: jest.fn(),
+    unidadeDaConversa: jest.fn(),
+  };
 
   let service: FilaService;
 
@@ -105,7 +111,12 @@ describe('FilaService', () => {
       prisma as unknown as PrismaService,
       realtime as unknown as RealtimeGateway,
       recursos as unknown as RecursosService,
+      unidades as unknown as UnidadesService,
     );
+    // Clinica sem unidades: ninguem restrito, conversa sem unidade.
+    unidades.filtroDeConversas.mockResolvedValue(null);
+    unidades.conferirConversa.mockResolvedValue(undefined);
+    unidades.unidadeDaConversa.mockResolvedValue(null);
   });
 
   describe('assumir (ETP8)', () => {
@@ -594,6 +605,102 @@ describe('FilaService', () => {
       const minhas = await service.minhas(atendente);
 
       expect(minhas[0].minutosAteLiberar).toBe(MINUTOS_ATE_LIBERAR - 5);
+    });
+  });
+
+  describe('equipe por unidade (Lote 5)', () => {
+    it('a fila de quem atende uma unidade traz so as dela', async () => {
+      const soSul = { OR: [{ unidadeId: null }, { unidadeId: { in: ['sul'] } }] };
+      unidades.filtroDeConversas.mockResolvedValue(soSul);
+
+      await service.listar(atendente);
+
+      expect(conversa.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { status: StatusConversa.AGUARDANDO, AND: [soSul] },
+        }),
+      );
+    });
+
+    it('nao assume, libera nem transfere conversa de outra unidade', async () => {
+      unidades.conferirConversa.mockRejectedValue(
+        new NotFoundException('Conversa nao encontrada'),
+      );
+
+      await expect(service.assumir(atendente, CONVERSA)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.liberar(supervisor, CONVERSA)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(
+        service.transferir(supervisor, CONVERSA, 'usuario-3'),
+      ).rejects.toThrow(NotFoundException);
+      expect(conversa.update).not.toHaveBeenCalled();
+    });
+
+    it('so transfere para quem atende a unidade da conversa', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({ status: StatusConversa.EM_ATENDIMENTO, unidadeId: 'sul' }),
+      );
+      usuario.findFirst.mockResolvedValue({
+        id: 'usuario-3',
+        email: 'bia@clinica.local',
+        papel: PapelUsuario.ATENDENTE,
+        unidadeIds: ['norte'],
+      });
+
+      await expect(
+        service.transferir(supervisor, CONVERSA, 'usuario-3'),
+      ).rejects.toThrow('Essa pessoa não atende a unidade desta conversa');
+      expect(conversa.update).not.toHaveBeenCalled();
+    });
+
+    it('a sugestao so considera quem atende a unidade da conversa', async () => {
+      unidades.unidadeDaConversa.mockResolvedValue('sul');
+      usuario.findMany.mockResolvedValue([
+        // Primeira em ordem e sem carga: ganharia se a unidade nao contasse.
+        { id: 'a-norte', papel: PapelUsuario.ATENDENTE, unidadeIds: ['norte'] },
+        { id: 'b-sul', papel: PapelUsuario.ATENDENTE, unidadeIds: ['sul'] },
+        { id: 'c-todas', papel: PapelUsuario.ATENDENTE, unidadeIds: [] },
+      ]);
+
+      const escolhido = await service.sugerirAtendente(CLINICA, CONVERSA);
+
+      expect(escolhido).toBe('b-sul');
+      expect(conversa.count).toHaveBeenCalledTimes(4); // dois candidatos
+    });
+
+    it('paciente que volta nao vai para quem deixou de atender a unidade', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({
+          status: StatusConversa.AGUARDANDO,
+          atendenteId: null,
+          unidadeId: 'sul',
+        }),
+      );
+      mensagem.findFirst
+        .mockResolvedValueOnce({
+          usuarioId: 'ana',
+          enviadaEm: new Date('2026-08-17T12:10:00.000Z'),
+        })
+        .mockResolvedValueOnce(null);
+      usuario.findFirst.mockResolvedValue({
+        id: 'ana',
+        nome: 'Ana Paula',
+        papel: PapelUsuario.ATENDENTE,
+        unidadeIds: ['norte'],
+      });
+
+      await expect(
+        service.sugerirNoRetorno(
+          CLINICA,
+          CONVERSA,
+          'mensagem-nova',
+          new Date('2026-08-20T12:00:00.000Z'),
+        ),
+      ).resolves.toBeUndefined();
+      expect(conversa.update).not.toHaveBeenCalled();
     });
   });
 });

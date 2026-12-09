@@ -15,6 +15,7 @@ const naFila: ItemDaFila = {
   naoLidas: 2,
   esperandoDesde: new Date(Date.now() - 5 * 60000).toISOString(),
   atendenteSugeridoId: 'usuario-1',
+  unidade: null,
 };
 
 const emAtendimento: ResumoDeConversa = {
@@ -30,6 +31,7 @@ const emAtendimento: ResumoDeConversa = {
   ultimaMensagemEm: new Date().toISOString(),
   ultimaMensagem: 'Serve sim, obrigado!',
   origem: 'Orgânico',
+  unidade: null,
 };
 
 function montar(props: Partial<Parameters<typeof ListaConversas>[0]> = {}) {
@@ -63,6 +65,32 @@ describe('ListaConversas', () => {
 
     expect(screen.getByText('Marina Alves')).toBeInTheDocument();
     expect(screen.getByText(/Implante · Facebook/)).toBeInTheDocument();
+  });
+
+  it('mostra a unidade da conversa quando a clinica tem mais de uma (Lote 5)', () => {
+    montar({ fila: [{ ...naFila, unidade: 'Zona Sul' }] });
+
+    expect(screen.getByText('Zona Sul')).toHaveClass('etiqueta', 'unidade');
+  });
+
+  it('sem unidade, nenhuma etiqueta a mais', () => {
+    const { container } = render(
+      <ListaConversas
+        aba="minhas"
+        aoTrocarAba={vi.fn()}
+        busca=""
+        aoBuscar={vi.fn()}
+        fila={[]}
+        conversas={[emAtendimento]}
+        selecionada={null}
+        aoSelecionar={vi.fn()}
+        aoAssumir={vi.fn()}
+        usuarioId="usuario-1"
+        carregando={false}
+      />,
+    );
+
+    expect(container.querySelector('.etiqueta.unidade')).toBeNull();
   });
 
   it('conta a fila na aba', () => {

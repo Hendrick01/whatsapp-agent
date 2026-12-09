@@ -6,6 +6,7 @@ import {
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -158,24 +159,35 @@ export class MidiaService {
     await rm(join(this.config.pasta, relativo), { force: true });
   }
 
-  /** Localiza o arquivo de uma mensagem, ja escopado pela clinica do token. */
+  /**
+   * Localiza o arquivo de uma mensagem, ja escopado pela clinica do token. Com
+   * `porUnidade` (Lote 5), so de conversa que quem pede enxerga.
+   */
   async abrir(
     clinicaId: string,
     mensagemId: string,
+    porUnidade: Prisma.ConversaWhereInput | null = null,
   ): Promise<ArquivoParaEntrega> {
-    const mensagem = await this.prisma
-      .paraClinica(clinicaId)
-      .mensagem.findUnique({
-        where: { id: mensagemId },
-        select: {
-          id: true,
-          arquivoUrl: true,
-          arquivoMime: true,
-          arquivoNome: true,
-        },
-      });
+    const prisma = this.prisma.paraClinica(clinicaId);
+    const mensagem = await prisma.mensagem.findUnique({
+      where: { id: mensagemId },
+      select: {
+        id: true,
+        conversaId: true,
+        arquivoUrl: true,
+        arquivoMime: true,
+        arquivoNome: true,
+      },
+    });
 
-    if (!mensagem?.arquivoUrl) {
+    const visivel =
+      !mensagem ||
+      !porUnidade ||
+      (await prisma.conversa.count({
+        where: { id: mensagem.conversaId, AND: [porUnidade] },
+      })) > 0;
+
+    if (!mensagem?.arquivoUrl || !visivel) {
       // Mesma resposta para "nao existe", "ainda nao baixou" e "e de outra
       // clinica": distinguir contaria a quem perguntou o que existe do outro lado.
       throw new NotFoundException('Arquivo nao disponivel');

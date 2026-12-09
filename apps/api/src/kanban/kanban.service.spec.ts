@@ -10,6 +10,7 @@ import {
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { UnidadesService } from '../unidades/unidades.service';
 import { CARTOES_POR_COLUNA, COLUNAS, KanbanService, rotulo } from './kanban.service';
 
 const CLINICA = 'clinica-1';
@@ -44,11 +45,18 @@ function clienteBase(parcial: Record<string, unknown> = {}) {
 }
 
 describe('KanbanService', () => {
-  const cliente = { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), groupBy: jest.fn() };
+  const cliente = {
+    findMany: jest.fn(),
+    findUnique: jest.fn(),
+    update: jest.fn(),
+    groupBy: jest.fn(),
+    count: jest.fn(),
+  };
   const mensagem = { create: jest.fn() };
   const escopado = { cliente, mensagem };
   const prisma = { paraClinica: jest.fn(() => escopado) };
   const realtime = { broadcastParaClinica: jest.fn() };
+  const unidades = { filtroDeConversas: jest.fn() };
 
   let service: KanbanService;
 
@@ -80,7 +88,9 @@ describe('KanbanService', () => {
     service = new KanbanService(
       prisma as unknown as PrismaService,
       realtime as unknown as RealtimeGateway,
+      unidades as unknown as UnidadesService,
     );
+    unidades.filtroDeConversas.mockResolvedValue(null);
   });
 
   describe('quadro', () => {
@@ -380,6 +390,43 @@ describe('KanbanService', () => {
     await service.quadro(ana);
 
     expect(prisma.paraClinica).toHaveBeenCalledWith(CLINICA);
+  });
+
+  describe('equipe por unidade (Lote 5)', () => {
+    const SO_SUL = { OR: [{ unidadeId: null }, { unidadeId: { in: ['sul'] } }] };
+
+    beforeEach(() => unidades.filtroDeConversas.mockResolvedValue(SO_SUL));
+
+    it('o quadro traz so pacientes com conversa que a pessoa enxerga', async () => {
+      await service.quadro(ana);
+
+      const consulta = cliente.findMany.mock.calls[0][0];
+      expect(consulta.where).toEqual(
+        expect.objectContaining({
+          OR: [{ conversas: { none: {} } }, { conversas: { some: SO_SUL } }],
+        }),
+      );
+      expect(consulta.include.conversas.where).toEqual({
+        status: { not: StatusConversa.ENCERRADA },
+        AND: [SO_SUL],
+      });
+      expect(cliente.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [{ conversas: { none: {} } }, { conversas: { some: SO_SUL } }],
+          },
+        }),
+      );
+    });
+
+    it('nao move paciente que so tem conversa de outra unidade', async () => {
+      cliente.count.mockResolvedValue(0);
+
+      await expect(
+        service.mover(ana, 'cliente-1', StatusFunil.EM_ATENDIMENTO),
+      ).rejects.toThrow(NotFoundException);
+      expect(cliente.update).not.toHaveBeenCalled();
+    });
   });
 });
 

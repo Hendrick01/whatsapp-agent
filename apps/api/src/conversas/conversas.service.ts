@@ -32,6 +32,7 @@ import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaEscopado } from '../prisma/tenant';
 import { AssistenteService } from '../assistente/assistente.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { UnidadesService } from '../unidades/unidades.service';
 import { RecursosService } from '../recursos/recursos.service';
 import { assinar } from './assinatura';
 import {
@@ -60,6 +61,8 @@ export interface ResumoDeConversa {
   ultimaMensagemEm: Date | null;
   ultimaMensagem: string | null;
   origem: string;
+  /** Nome da unidade (Lote 5); nulo em clinica de uma so ou sem escolha. */
+  unidade: string | null;
 }
 
 export interface MensagemDoPainel {
@@ -91,6 +94,8 @@ export interface DetalheDaConversa {
   assumidaEm: Date | null;
   /** Janela de 24h da ETP2: sem ela, so template aprovado. */
   dentroDaJanela: boolean;
+  /** Unidade que atende a conversa (Lote 5). */
+  unidade: { id: string; nome: string } | null;
   cliente: {
     id: string;
     nome: string | null;
@@ -135,6 +140,7 @@ export class ConversasService {
     private readonly recursos: RecursosService,
     private readonly midia: MidiaService,
     private readonly assistente: AssistenteService,
+    private readonly unidades: UnidadesService,
   ) {}
 
   /**
@@ -147,6 +153,8 @@ export class ConversasService {
   ): Promise<ResumoDeConversa[]> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
     const busca = filtros.busca?.trim();
+    // Quem atende uma unidade so ve as conversas dela (Lote 5).
+    const porUnidade = await this.unidades.filtroDeConversas(autor);
 
     const conversas = await prisma.conversa.findMany({
       where: {
@@ -154,6 +162,7 @@ export class ConversasService {
           ? {}
           : { status: { not: StatusConversa.ENCERRADA } }),
         ...(filtros.apenasMinhas ? { atendenteId: autor.id } : {}),
+        ...(porUnidade ? { AND: [porUnidade] } : {}),
       },
       orderBy: { ultimaMensagemEm: 'desc' },
       // Com `nome` cifrado (ETP15) o filtro por nome nao cabe mais no SQL: a
@@ -162,6 +171,7 @@ export class ConversasService {
       take: busca ? JANELA_DE_BUSCA : 100,
       include: {
         cliente: true,
+        unidade: { select: { nome: true } },
         mensagens: {
           // Nota da equipe nao e previa (Lote 4, armadilha 21 do guia): o
           // "devolvida a fila" ou a nota do assistente tomaria o lugar da
@@ -195,6 +205,7 @@ export class ConversasService {
       ultimaMensagemEm: conversa.ultimaMensagemEm,
       ultimaMensagem: resumoDaUltima(conversa.mensagens[0]),
       origem: conversa.cliente.origem,
+      unidade: conversa.unidade?.nome ?? null,
     }));
   }
 
@@ -204,11 +215,13 @@ export class ConversasService {
     conversaId: string,
   ): Promise<DetalheDaConversa> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
-    const conversa = await prisma.conversa.findUnique({
-      where: { id: conversaId },
+    const porUnidade = await this.unidades.filtroDeConversas(autor);
+    const conversa = await prisma.conversa.findFirst({
+      where: { id: conversaId, ...(porUnidade ? { AND: [porUnidade] } : {}) },
       include: {
         cliente: { include: { campanha: { select: { nome: true } } } },
         campanha: { select: { nome: true } },
+        unidade: { select: { id: true, nome: true } },
       },
     });
 
@@ -229,6 +242,7 @@ export class ConversasService {
       atendenteId: conversa.atendenteId,
       assumidaEm: conversa.assumidaEm,
       dentroDaJanela: dentroDaJanela(conversa.ultimaMensagemClienteEm),
+      unidade: conversa.unidade,
       cliente: {
         id: conversa.cliente.id,
         nome: conversa.cliente.nome,
@@ -268,7 +282,7 @@ export class ConversasService {
     opcoes: { antesDe?: Date; limite?: number } = {},
   ): Promise<MensagemDoPainel[]> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
-    await this.buscar(prisma, conversaId);
+    await this.buscar(prisma, conversaId, autor);
 
     const mensagens = await prisma.mensagem.findMany({
       where: {
@@ -306,7 +320,7 @@ export class ConversasService {
     sugestaoId?: string,
   ): Promise<{ mensagemId: string; waMessageId: string }> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
-    const conversa = await this.buscar(prisma, conversaId);
+    const conversa = await this.buscar(prisma, conversaId, autor);
 
     if (conversa.atendenteId !== autor.id) {
       throw new ForbiddenException(
@@ -381,7 +395,7 @@ export class ConversasService {
     }
 
     const prisma = this.prisma.paraClinica(autor.clinicaId);
-    const conversa = await this.buscar(prisma, conversaId);
+    const conversa = await this.buscar(prisma, conversaId, autor);
 
     if (conversa.atendenteId !== autor.id) {
       throw new ForbiddenException(
@@ -535,7 +549,7 @@ export class ConversasService {
     valores: string[],
   ): Promise<{ mensagemId: string; waMessageId: string; texto: string }> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
-    const conversa = await this.buscar(prisma, conversaId);
+    const conversa = await this.buscar(prisma, conversaId, autor);
 
     if (conversa.atendenteId !== autor.id) {
       throw new ForbiddenException(
@@ -597,7 +611,7 @@ export class ConversasService {
     conversaId: string,
   ): Promise<{ naoLidas: number }> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
-    await this.buscar(prisma, conversaId);
+    await this.buscar(prisma, conversaId, autor);
 
     await prisma.conversa.update({
       where: { id: conversaId },
@@ -628,7 +642,7 @@ export class ConversasService {
     },
   ): Promise<DetalheDaConversa> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
-    const conversa = await this.buscar(prisma, conversaId);
+    const conversa = await this.buscar(prisma, conversaId, autor);
 
     const podeEditar =
       autor.papel !== PapelUsuario.ATENDENTE ||
@@ -661,9 +675,19 @@ export class ConversasService {
     return this.detalhar(autor, conversaId);
   }
 
-  private async buscar(prisma: PrismaEscopado, conversaId: string) {
-    const conversa = await prisma.conversa.findUnique({
-      where: { id: conversaId },
+  /**
+   * A conversa, se quem pede a enxerga. Conversa de unidade que a pessoa nao
+   * atende da o mesmo 404 da que nao existe (Lote 5): distinguir contaria o
+   * que ha do outro lado.
+   */
+  private async buscar(
+    prisma: PrismaEscopado,
+    conversaId: string,
+    autor: UsuarioAutenticado,
+  ) {
+    const porUnidade = await this.unidades.filtroDeConversas(autor);
+    const conversa = await prisma.conversa.findFirst({
+      where: { id: conversaId, ...(porUnidade ? { AND: [porUnidade] } : {}) },
       select: { id: true, clienteId: true, atendenteId: true, status: true },
     });
 

@@ -604,6 +604,15 @@ textarea:hover {
   border-color: #14532d;
 }
 
+/* Lote 5: em clinica com mais de uma unidade, de qual e a conversa. */
+.etiqueta.unidade {
+  color: var(--muted);
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .badge {
   background: var(--accent);
   color: #052e16;

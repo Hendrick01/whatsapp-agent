@@ -5,6 +5,7 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { conferirSenha } from '../auth/senha';
 import { TentativasDeLoginService } from '../auth/tentativas.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { UnidadesService } from '../unidades/unidades.service';
 import { UsuariosService } from './usuarios.service';
 
@@ -53,12 +54,15 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
     conferirIds: jest.fn(async (_clinica: string, ids: string[]) => ids),
   };
 
+  const realtime = { atualizarSalasDoUsuario: jest.fn() };
+
   const criar = () =>
     new UsuariosService(
       prisma as unknown as PrismaService,
       doisFatores as unknown as DoisFatoresService,
       tentativas as unknown as TentativasDeLoginService,
       unidades as unknown as UnidadesService,
+      realtime as unknown as RealtimeGateway,
     );
 
   beforeEach(() => {
@@ -166,6 +170,10 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
         unidadeIds: ['u-1'],
       });
       expect(editado.unidadeIds).toEqual(['u-1']);
+      // O painel aberto da pessoa troca de sala na hora.
+      expect(realtime.atualizarSalasDoUsuario).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'usuario-9', unidadeIds: ['u-1'] }),
+      );
     });
 
     it('sem o campo, nao mexe nas unidades', async () => {
@@ -175,6 +183,7 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
       expect(usuario.update.mock.calls[0][0].data).toEqual({
         nome: 'Ana Souza',
       });
+      expect(realtime.atualizarSalasDoUsuario).not.toHaveBeenCalled();
     });
 
     it('unidade de outra clinica barra a edicao', async () => {

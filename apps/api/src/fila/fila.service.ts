@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -17,6 +18,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { RecursosService } from '../recursos/recursos.service';
+import { atendeAUnidade } from '../unidades/unidade';
+import { UnidadesService } from '../unidades/unidades.service';
 import { escolherAtendente } from './distribuicao';
 
 /** Prazo da auto-liberacao, travado na ETP8 em 2026-08-12. */
@@ -46,7 +49,15 @@ export interface ItemDaFila {
   naoLidas: number;
   esperandoDesde: Date;
   atendenteSugeridoId: string | null;
+  /** Nome da unidade (Lote 5); nulo em clinica de uma so. */
+  unidade: string | null;
 }
+
+/** O que o item da fila precisa ler da conversa. */
+const COM_CLIENTE_E_UNIDADE = {
+  cliente: true,
+  unidade: { select: { nome: true } },
+} as const;
 
 export interface ConversaEmAtendimento extends ItemDaFila {
   assumidaEm: Date | null;
@@ -80,15 +91,21 @@ export class FilaService {
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
     private readonly recursos: RecursosService,
+    private readonly unidades: UnidadesService,
   ) {}
 
   async listar(autor: UsuarioAutenticado): Promise<ItemDaFila[]> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
+    // Quem atende uma unidade so ve a fila dela (Lote 5).
+    const porUnidade = await this.unidades.filtroDeConversas(autor);
 
     const conversas = await prisma.conversa.findMany({
-      where: { status: StatusConversa.AGUARDANDO },
+      where: {
+        status: StatusConversa.AGUARDANDO,
+        ...(porUnidade ? { AND: [porUnidade] } : {}),
+      },
       orderBy: { ultimaMensagemEm: 'asc' },
-      include: { cliente: true },
+      include: COM_CLIENTE_E_UNIDADE,
     });
 
     return conversas.map((conversa) => this.paraItem(conversa));
@@ -103,7 +120,7 @@ export class FilaService {
         atendenteId: autor.id,
       },
       orderBy: { ultimaMensagemEm: 'desc' },
-      include: { cliente: true },
+      include: COM_CLIENTE_E_UNIDADE,
     });
 
     return conversas.map((conversa) => ({
@@ -124,6 +141,7 @@ export class FilaService {
     conversaId: string,
   ): Promise<ConversaEmAtendimento> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
+    await this.unidades.conferirConversa(autor, conversaId);
     const conversa = await this.buscar(prisma, conversaId);
 
     if (conversa.status === StatusConversa.ENCERRADA) {
@@ -192,6 +210,7 @@ export class FilaService {
     motivo = 'liberada pelo atendente',
   ): Promise<ItemDaFila> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
+    await this.unidades.conferirConversa(autor, conversaId);
     const conversa = await this.buscar(prisma, conversaId);
 
     if (conversa.status !== StatusConversa.EM_ATENDIMENTO) {
@@ -233,6 +252,7 @@ export class FilaService {
     paraUsuarioId: string,
   ): Promise<ConversaEmAtendimento> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
+    await this.unidades.conferirConversa(autor, conversaId);
     const conversa = await this.buscar(prisma, conversaId);
 
     if (conversa.status === StatusConversa.ENCERRADA) {
@@ -245,12 +265,19 @@ export class FilaService {
         ativo: true,
         papel: { in: PAPEIS_DE_ATENDIMENTO },
       },
-      select: { id: true, email: true },
+      select: { id: true, email: true, papel: true, unidadeIds: true },
     });
 
     if (!destino) {
       throw new NotFoundException(
         'Atendente de destino nao encontrado nesta clinica',
+      );
+    }
+
+    // Passar para quem nao enxerga a conversa a deixaria sem dono (Lote 5).
+    if (!atendeAUnidade(destino, conversa.unidadeId)) {
+      throw new BadRequestException(
+        'Essa pessoa não atende a unidade desta conversa',
       );
     }
 
@@ -341,15 +368,22 @@ export class FilaService {
     conversaId: string,
   ): Promise<string | undefined> {
     const prisma = this.prisma.paraClinica(clinicaId);
+    const unidadeId = await this.unidades.unidadeDaConversa(
+      clinicaId,
+      conversaId,
+    );
 
-    const candidatos = await prisma.usuario.findMany({
-      where: {
-        ativo: true,
-        online: true,
-        papel: { in: PAPEIS_DE_ATENDIMENTO },
-      },
-      select: { id: true },
-    });
+    // So quem atende a unidade da conversa entra na conta (Lote 5).
+    const candidatos = (
+      await prisma.usuario.findMany({
+        where: {
+          ativo: true,
+          online: true,
+          papel: { in: PAPEIS_DE_ATENDIMENTO },
+        },
+        select: { id: true, papel: true, unidadeIds: true },
+      })
+    ).filter((candidato) => atendeAUnidade(candidato, unidadeId));
 
     if (candidatos.length === 0) {
       await prisma.conversa.update({
@@ -418,7 +452,7 @@ export class FilaService {
     const prisma = this.prisma.paraClinica(clinicaId);
     const conversa = await prisma.conversa.findUnique({
       where: { id: conversaId },
-      select: { status: true, atendenteId: true },
+      select: { status: true, atendenteId: true, unidadeId: true },
     });
 
     if (conversa?.status !== StatusConversa.AGUARDANDO || conversa.atendenteId) {
@@ -469,10 +503,11 @@ export class FilaService {
         online: true,
         papel: { in: PAPEIS_DE_ATENDIMENTO },
       },
-      select: { id: true, nome: true },
+      select: { id: true, nome: true, papel: true, unidadeIds: true },
     });
 
-    if (!atendente) {
+    // Quem atendeu antes pode ter mudado de unidade desde entao (Lote 5).
+    if (!atendente || !atendeAUnidade(atendente, conversa.unidadeId)) {
       return undefined;
     }
 
@@ -488,7 +523,7 @@ export class FilaService {
       `Paciente voltou: conversa sugerida para ${atendente.nome}, que atendeu da última vez.`,
     );
 
-    return atendente;
+    return { id: atendente.id, nome: atendente.nome };
   }
 
   /**
@@ -598,7 +633,7 @@ export class FilaService {
   private async buscar(prisma: PrismaEscopado, conversaId: string) {
     const conversa = await prisma.conversa.findUnique({
       where: { id: conversaId },
-      include: { cliente: true },
+      include: COM_CLIENTE_E_UNIDADE,
     });
 
     if (!conversa) {
@@ -628,7 +663,7 @@ export class FilaService {
   ): Promise<ItemDaFila | undefined> {
     const conversa = await prisma.conversa.findUnique({
       where: { id: conversaId },
-      include: { cliente: true },
+      include: COM_CLIENTE_E_UNIDADE,
     });
 
     return conversa ? this.paraItem(conversa) : undefined;
@@ -649,6 +684,7 @@ export class FilaService {
         conversa.ultimaMensagemEm ??
         conversa.criadoEm,
       atendenteSugeridoId: conversa.atendenteSugeridoId,
+      unidade: conversa.unidade?.nome ?? null,
     };
   }
 
@@ -667,6 +703,7 @@ interface ConversaComCliente {
   atendenteSugeridoId: string | null;
   assumidaEm?: Date | null;
   ultimaRespostaAtendenteEm?: Date | null;
+  unidade?: { nome: string } | null;
   cliente: {
     nome: string | null;
     telefone: string;

@@ -152,3 +152,29 @@ export function codigoNoTexto(texto: string | undefined): string | undefined {
 
   return achado ? normalizarCodigo(achado[1]) : undefined;
 }
+
+/**
+ * Quem ve a conversa (Lote 5). Sem unidade marcada a pessoa ve todas; com
+ * alguma, ve as dessas unidades e as que ainda nao tem unidade, para nenhum
+ * paciente ficar sem ninguem que o enxergue.
+ */
+export function vePelaUnidade(
+  unidadeIds: readonly string[],
+  unidadeId: string | null | undefined,
+): boolean {
+  if (!unidadeId) {
+    return true;
+  }
+
+  return unidadeIds.length === 0 || unidadeIds.includes(unidadeId);
+}
+
+/** Pode receber a conversa (sugestao, transferencia): admin ou quem a ve. */
+export function atendeAUnidade(
+  usuario: { papel: string; unidadeIds: readonly string[] },
+  unidadeId: string | null | undefined,
+): boolean {
+  return (
+    usuario.papel === 'ADMIN' || vePelaUnidade(usuario.unidadeIds, unidadeId)
+  );
+}

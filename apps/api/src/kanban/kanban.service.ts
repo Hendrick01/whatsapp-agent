@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  Prisma,
   MotivoPerda,
   RemetenteMensagem,
   StatusConversa,
@@ -17,6 +18,7 @@ import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { UnidadesService } from '../unidades/unidades.service';
 
 /**
  * Colunas do funil, na ordem da ETP7.
@@ -47,6 +49,31 @@ const CONVERSA_ABERTA = {
     select: { id: true, status: true, atendenteId: true },
   },
 } as const;
+
+type PorUnidade = Prisma.ConversaWhereInput | null;
+
+/**
+ * Lote 5: quem atende uma unidade ve os pacientes com alguma conversa que
+ * enxerga, e o cartao abre so conversa que ele pode abrir. Paciente sem
+ * conversa nenhuma (cadastro feito na mao) nao tem unidade: todos veem, como a
+ * conversa sem unidade.
+ */
+function clientesVisiveis(porUnidade: PorUnidade): Prisma.ClienteWhereInput {
+  return porUnidade
+    ? { OR: [{ conversas: { none: {} } }, { conversas: { some: porUnidade } }] }
+    : {};
+}
+
+function conversaAberta(porUnidade: PorUnidade) {
+  return porUnidade
+    ? {
+        conversas: {
+          ...CONVERSA_ABERTA.conversas,
+          where: { ...CONVERSA_ABERTA.conversas.where, AND: [porUnidade] },
+        },
+      }
+    : CONVERSA_ABERTA;
+}
 
 export interface CartaoDoFunil {
   clienteId: string;
@@ -107,6 +134,7 @@ export class KanbanService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
+    private readonly unidades: UnidadesService,
   ) {}
 
   async quadro(
@@ -118,7 +146,11 @@ export class KanbanService {
 
     // Com `nome` cifrado (ETP15), buscar por nome deixou de caber no SQL — os
     // dois caminhos abaixo existem por causa disso. Ver `cripto/busca.ts`.
-    return busca ? this.quadroDaBusca(prisma, busca) : this.quadroCompleto(prisma);
+    const porUnidade = await this.unidades.filtroDeConversas(autor);
+
+    return busca
+      ? this.quadroDaBusca(prisma, busca, porUnidade)
+      : this.quadroCompleto(prisma, porUnidade);
   }
 
   /**
@@ -135,15 +167,20 @@ export class KanbanService {
    */
   private async quadroCompleto(
     prisma: PrismaEscopado,
+    porUnidade: PorUnidade,
   ): Promise<ColunaDoFunil[]> {
     const [totais, ...colunas] = await Promise.all([
-      prisma.cliente.groupBy({ by: ['statusFunil'], _count: { _all: true } }),
+      prisma.cliente.groupBy({
+        by: ['statusFunil'],
+        ...(porUnidade ? { where: clientesVisiveis(porUnidade) } : {}),
+        _count: { _all: true },
+      }),
       ...COLUNAS.map((status) =>
         prisma.cliente.findMany({
-          where: { statusFunil: status },
+          where: { statusFunil: status, ...clientesVisiveis(porUnidade) },
           orderBy: { atualizadoEm: 'desc' },
           take: CARTOES_POR_COLUNA,
-          include: CONVERSA_ABERTA,
+          include: conversaAberta(porUnidade),
         }),
       ),
     ]);
@@ -166,11 +203,13 @@ export class KanbanService {
   private async quadroDaBusca(
     prisma: PrismaEscopado,
     busca: string,
+    porUnidade: PorUnidade,
   ): Promise<ColunaDoFunil[]> {
     const clientes = await prisma.cliente.findMany({
+      ...(porUnidade ? { where: clientesVisiveis(porUnidade) } : {}),
       orderBy: { atualizadoEm: 'desc' },
       take: JANELA_DE_BUSCA,
-      include: CONVERSA_ABERTA,
+      include: conversaAberta(porUnidade),
     });
 
     const encontrados = clientes.filter((cliente) =>
@@ -228,6 +267,18 @@ export class KanbanService {
     });
 
     if (!cliente) {
+      throw new NotFoundException('Cliente nao encontrado');
+    }
+
+    // Paciente so de outra unidade: o mesmo 404 (Lote 5).
+    const porUnidade = await this.unidades.filtroDeConversas(autor);
+
+    if (
+      porUnidade &&
+      (await prisma.cliente.count({
+        where: { id: clienteId, ...clientesVisiveis(porUnidade) },
+      })) === 0
+    ) {
       throw new NotFoundException('Cliente nao encontrado');
     }
 

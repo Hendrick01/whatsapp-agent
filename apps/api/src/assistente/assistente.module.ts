@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ASSISTENTE_QUEUE } from '../queue/queue.constants';
+import { UnidadesModule } from '../unidades/unidades.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { RoteiroModule } from '../roteiro/roteiro.module';
 import { EnvioModule } from '../whatsapp/envio.module';
@@ -16,6 +17,7 @@ import { ModeloClient } from './modelo.client';
     EnvioModule,
     RealtimeModule,
     RoteiroModule,
+    UnidadesModule,
   ],
   controllers: [AssistenteController],
   providers: [

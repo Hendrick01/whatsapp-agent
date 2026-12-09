@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, Unidade } from '@prisma/client';
+import { PapelUsuario, Prisma, Unidade } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -159,6 +159,79 @@ export class UnidadesService {
     }
 
     return unicos;
+  }
+
+  /**
+   * Unidades a que a pessoa esta restrita (Lote 5); vazio = ve todas. Lido do
+   * banco a cada vez, e nao do token: a troca feita pelo admin vale na hora.
+   * O admin ve todas sempre, para a clinica nunca ficar sem quem enxergue
+   * tudo.
+   */
+  async unidadesDe(autor: {
+    id: string;
+    clinicaId: string;
+    papel: PapelUsuario;
+  }): Promise<string[]> {
+    if (autor.papel === PapelUsuario.ADMIN) {
+      return [];
+    }
+
+    const usuario = await this.prisma
+      .paraClinica(autor.clinicaId)
+      .usuario.findUnique({
+        where: { id: autor.id },
+        select: { unidadeIds: true },
+      });
+
+    return usuario?.unidadeIds ?? [];
+  }
+
+  /**
+   * Filtro de conversas para quem pede, ou `null` quando ve todas. Entra
+   * sempre dentro de um AND, para nao brigar com o OR de quem chama.
+   */
+  async filtroDeConversas(
+    autor: UsuarioAutenticado,
+  ): Promise<Prisma.ConversaWhereInput | null> {
+    const ids = await this.unidadesDe(autor);
+
+    return ids.length === 0
+      ? null
+      : { OR: [{ unidadeId: null }, { unidadeId: { in: ids } }] };
+  }
+
+  /** 404 quando a conversa e de unidade que a pessoa nao atende. */
+  async conferirConversa(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+  ): Promise<void> {
+    const filtro = await this.filtroDeConversas(autor);
+
+    if (!filtro) {
+      return;
+    }
+
+    const visivel = await this.prisma
+      .paraClinica(autor.clinicaId)
+      .conversa.count({ where: { id: conversaId, AND: [filtro] } });
+
+    if (visivel === 0) {
+      throw new NotFoundException('Conversa nao encontrada');
+    }
+  }
+
+  async unidadeDaConversa(
+    clinicaId: string,
+    conversaId: string,
+  ): Promise<string | null> {
+    const conversa = await this.prisma
+      .paraClinica(clinicaId)
+      .conversa.findUnique({
+        where: { id: conversaId },
+        select: { unidadeId: true },
+      });
+
+    return conversa?.unidadeId ?? null;
   }
 
   /** O teto vem da lista do WhatsApp: 10 linhas. Conta so as ativas. */

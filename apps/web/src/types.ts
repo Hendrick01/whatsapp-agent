@@ -275,6 +275,8 @@ export interface ResumoDeConversa {
   ultimaMensagemEm: string | null;
   ultimaMensagem: string | null;
   origem: string;
+  /** Unidade da conversa (Lote 5); nula em clínica de uma unidade só. */
+  unidade: string | null;
 }
 
 export interface MensagemDoPainel {
@@ -301,6 +303,8 @@ export interface DetalheDaConversa {
   atendenteId: string | null;
   assumidaEm: string | null;
   dentroDaJanela: boolean;
+  /** Unidade que atende a conversa (Lote 5). */
+  unidade: { id: string; nome: string } | null;
   cliente: {
     id: string;
     nome: string | null;
@@ -333,6 +337,8 @@ export interface ItemDaFila {
   naoLidas: number;
   esperandoDesde: string;
   atendenteSugeridoId: string | null;
+  /** Unidade da conversa (Lote 5). */
+  unidade: string | null;
 }
 
 // ---------------------------------------------------------------------------

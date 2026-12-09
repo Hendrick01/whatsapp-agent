@@ -21,6 +21,7 @@ import { ArquivoDoUpload } from '../midia/envio-de-midia';
 import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { UnidadesService } from '../unidades/unidades.service';
 import { RecursosService } from '../recursos/recursos.service';
 import { TemplatesService } from '../templates/templates.service';
 import {
@@ -82,7 +83,7 @@ function conversaBase(parcial: Record<string, unknown> = {}) {
 }
 
 describe('ConversasService', () => {
-  const conversa = { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn() };
+  const conversa = { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() };
   const mensagem = { findMany: jest.fn(), findUnique: jest.fn() };
   const cliente = { update: jest.fn() };
   const agendamento = { findFirst: jest.fn() };
@@ -99,6 +100,7 @@ describe('ConversasService', () => {
   const recursos = { ligado: jest.fn() };
   const midia = { armazenarEnviada: jest.fn(), descartarEnviada: jest.fn() };
   const assistente = { registrarResposta: jest.fn() };
+  const unidades = { filtroDeConversas: jest.fn() };
 
   let service: ConversasService;
 
@@ -106,12 +108,14 @@ describe('ConversasService', () => {
     jest.resetAllMocks();
     prisma.paraClinica.mockReturnValue(escopado);
     conversa.findMany.mockResolvedValue([conversaBase()]);
-    conversa.findUnique.mockResolvedValue(conversaBase());
+    conversa.findFirst.mockResolvedValue(conversaBase());
     conversa.update.mockResolvedValue({});
     mensagem.findMany.mockResolvedValue([]);
     mensagem.findUnique.mockResolvedValue({ id: 'mensagem-1' });
     cliente.update.mockResolvedValue({});
     agendamento.findFirst.mockResolvedValue(null);
+    // Sem unidade marcada: ve todas, como antes do Lote 5.
+    unidades.filtroDeConversas.mockResolvedValue(null);
     envio.enviarTexto.mockResolvedValue({
       waMessageId: 'wamid.SAIU',
       simulado: true,
@@ -129,6 +133,7 @@ describe('ConversasService', () => {
       recursos as unknown as RecursosService,
       midia as unknown as MidiaService,
       assistente as unknown as AssistenteService,
+      unidades as unknown as UnidadesService,
     );
     recursos.ligado.mockResolvedValue(false);
     envio.enviarMidia.mockResolvedValue({
@@ -238,7 +243,7 @@ describe('ConversasService', () => {
     });
 
     it('a campanha da entrada tem prioridade sobre a do primeiro contato', async () => {
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({ campanha: { nome: 'Clareamento setembro' } }),
       );
 
@@ -264,7 +269,7 @@ describe('ConversasService', () => {
     it('sinaliza a janela de 24h aberta e fechada (ETP2)', async () => {
       expect((await service.detalhar(ana, CONVERSA)).dentroDaJanela).toBe(true);
 
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({
           ultimaMensagemClienteEm: new Date(Date.now() - 25 * 60 * 60 * 1000),
         }),
@@ -274,7 +279,7 @@ describe('ConversasService', () => {
     });
 
     it('conversa inexistente devolve 404', async () => {
-      conversa.findUnique.mockResolvedValue(null);
+      conversa.findFirst.mockResolvedValue(null);
 
       await expect(service.detalhar(ana, CONVERSA)).rejects.toBeInstanceOf(
         NotFoundException,
@@ -418,7 +423,7 @@ describe('ConversasService', () => {
     });
 
     it('recusa quem nao assumiu a conversa', async () => {
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({ atendenteId: 'outro-atendente' }),
       );
 
@@ -510,7 +515,7 @@ describe('ConversasService', () => {
     });
 
     it('recusa quem nao assumiu a conversa (exclusividade da ETP8)', async () => {
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({ atendenteId: 'outro-atendente' }),
       );
 
@@ -521,7 +526,7 @@ describe('ConversasService', () => {
     });
 
     it('recusa responder conversa que ninguem assumiu', async () => {
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({ atendenteId: null, status: StatusConversa.AGUARDANDO }),
       );
 
@@ -568,7 +573,7 @@ describe('ConversasService', () => {
     });
 
     it('atendente que nao assumiu nao edita o cadastro', async () => {
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({ atendenteId: 'outro-atendente' }),
       );
 
@@ -578,7 +583,7 @@ describe('ConversasService', () => {
     });
 
     it('supervisao edita mesmo sem ter assumido', async () => {
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({ atendenteId: 'outro-atendente' }),
       );
 
@@ -695,7 +700,7 @@ describe('ConversasService', () => {
     });
 
     it('so quem assumiu envia, como no texto livre', async () => {
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({ atendenteId: 'outro-atendente' }),
       );
 
@@ -707,13 +712,65 @@ describe('ConversasService', () => {
     it('nao bloqueia envio dentro da janela de 24h', async () => {
       // A Meta permite, e ha caso legitimo (reenviar confirmacao formal). Quem
       // decide mostrar o botao ou nao e a interface.
-      conversa.findUnique.mockResolvedValue(
+      conversa.findFirst.mockResolvedValue(
         conversaBase({ ultimaMensagemClienteEm: new Date() }),
       );
 
       await expect(
         service.enviarTemplate(ana, CONVERSA, 'template-1', ['a', 'b', 'c']),
       ).resolves.toMatchObject({ waMessageId: 'wamid.TEMPLATE' });
+    });
+  });
+
+  describe('equipe por unidade (Lote 5)', () => {
+    const SO_SUL = { OR: [{ unidadeId: null }, { unidadeId: { in: ['sul'] } }] };
+
+    beforeEach(() => unidades.filtroDeConversas.mockResolvedValue(SO_SUL));
+
+    it('a lista traz so as conversas das unidades de quem pede, com o nome da unidade', async () => {
+      conversa.findMany.mockResolvedValue([
+        conversaBase({ unidade: { nome: 'Zona Sul' } }),
+      ]);
+
+      const lista = await service.listar(ana);
+
+      expect(unidades.filtroDeConversas).toHaveBeenCalledWith(ana);
+      expect(conversa.findMany.mock.calls[0][0].where).toEqual({
+        status: { not: StatusConversa.ENCERRADA },
+        AND: [SO_SUL],
+      });
+      expect(lista[0].unidade).toBe('Zona Sul');
+    });
+
+    it('conversa de outra unidade da 404, no detalhe e no envio', async () => {
+      conversa.findFirst.mockResolvedValue(null);
+
+      await expect(service.detalhar(ana, CONVERSA)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(conversa.findFirst.mock.calls[0][0].where).toEqual({
+        id: CONVERSA,
+        AND: [SO_SUL],
+      });
+
+      await expect(service.responder(ana, CONVERSA, 'Oi')).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.mensagens(ana, CONVERSA)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(mensagem.findMany).not.toHaveBeenCalled();
+    });
+
+    it('o detalhe mostra a unidade', async () => {
+      conversa.findFirst.mockResolvedValue(
+        conversaBase({ unidade: { id: 'sul', nome: 'Zona Sul' } }),
+      );
+
+      const detalhe = await service.detalhar(ana, CONVERSA);
+
+      expect(detalhe.unidade).toEqual({ id: 'sul', nome: 'Zona Sul' });
     });
   });
 });

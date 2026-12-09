@@ -16,6 +16,7 @@ const detalhe: DetalheDaConversa = {
   atendenteId: 'usuario-1',
   assumidaEm: new Date().toISOString(),
   dentroDaJanela: true,
+  unidade: null,
   cliente: {
     id: 'cliente-1',
     nome: 'Rafael Lima',
