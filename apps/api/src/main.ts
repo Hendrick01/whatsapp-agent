@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { parserDoWebhook, ROTA_WEBHOOK } from './whatsapp/corpo-webhook';
 
 async function bootstrap(): Promise<void> {
   // `rawBody` preserva o corpo exato da requisicao, sem o qual nao da para
@@ -17,6 +18,9 @@ async function bootstrap(): Promise<void> {
 
   app.setGlobalPrefix('api');
   configurarProxy(app, config);
+  // Antes do parser global, que o Nest so registra no `listen`: o webhook da
+  // Meta pode trazer ate 3 MB, e o global aceita 100 kB (ver corpo-webhook.ts).
+  app.use(ROTA_WEBHOOK, parserDoWebhook());
   // Necessario desde a Fase 14: o refresh token passou a viajar em cookie
   // httpOnly (ETP15), e sem o parser ele nao chega ao controller.
   app.use(cookieParser());

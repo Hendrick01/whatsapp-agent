@@ -8,6 +8,13 @@ upstream api {
     keepalive 16;
 }
 
+# Limite por IP so no webhook da Meta. A assinatura HMAC ja recusa quem nao e a
+# Meta, mas recusa depois de ler e conferir o corpo inteiro; o limite corta uma
+# enxurrada antes disso. A folga e grande de proposito: um lote de lembretes gera
+# tres callbacks por mensagem (enviada, entregue, lida), e o que passar do
+# limite volta 429, que a Meta reenvia mais tarde.
+limit_req_zone $binary_remote_addr zone=webhook:10m rate=50r/s;
+
 # HTTP existe so para redirecionar. Com o Cloudflare na frente o trafego chega
 # em 443; esta porta cobre quem digitou o endereco na mao.
 server {
@@ -58,6 +65,18 @@ server {
     location = /healthz {
         access_log off;
         return 200 "ok\n";
+    }
+
+    # Webhook da Meta: corpo de ate 3 MB pela documentacao dela (a API aceita o
+    # mesmo, ver apps/api/src/whatsapp/corpo-webhook.ts) e limite por IP.
+    location = /api/webhooks/whatsapp {
+        limit_req zone=webhook burst=500 nodelay;
+        limit_req_status 429;
+        client_max_body_size 3m;
+        proxy_pass http://api;
+        include /etc/nginx/incluir/proxy.conf;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
     }
 
     location /api/ {
