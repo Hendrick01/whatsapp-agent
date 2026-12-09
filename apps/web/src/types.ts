@@ -94,7 +94,8 @@ export type StatusAprovacaoMeta =
   | 'PENDENTE'
   | 'APROVADO'
   | 'REJEITADO'
-  | 'PAUSADO';
+  | 'PAUSADO'
+  | 'DESATIVADO';
 
 export interface TemplateDoPainel {
   id: string;
@@ -109,6 +110,10 @@ export interface TemplateDoPainel {
   parametros: number;
   /** Usado por uma automação da ETP14: nome e formato travados. */
   usadoPorAutomacao: boolean;
+  /** Último motivo que a Meta informou pelo webhook (rejeição, pausa...). */
+  metaMotivo: string | null;
+  /** Quando a Meta mandou a última notificação aplicada. */
+  metaAtualizadoEm: string | null;
   atualizadoEm: string;
 }
 

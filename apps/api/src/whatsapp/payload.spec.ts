@@ -3,6 +3,7 @@ import {
   CorpoWebhookMeta,
   EventoMensagemRecebida,
   EventoStatusMensagem,
+  EventoTemplate,
   extrairEventos,
   momentoDoEvento,
   serializarEvento,
@@ -363,8 +364,8 @@ describe('extrairEventos: status de entrega', () => {
           id: WABA_ID,
           changes: [
             {
-              field: 'message_template_status_update',
-              value: { event: 'APPROVED', message_template_name: 'lembrete' },
+              field: 'account_update',
+              value: { event: 'VERIFIED_ACCOUNT' },
             },
           ],
         },
@@ -374,7 +375,8 @@ describe('extrairEventos: status de entrega', () => {
     expect(eventos).toHaveLength(1);
     expect(eventos[0]).toMatchObject({
       tipo: 'OUTRO',
-      campo: 'message_template_status_update',
+      campo: 'account_update',
+      wabaId: WABA_ID,
     });
   });
 
@@ -424,6 +426,187 @@ describe('statusSubstituiveis', () => {
     expect(statusSubstituiveis(StatusEntrega.FALHOU)).toContain(
       StatusEntrega.LIDA,
     );
+  });
+});
+
+/** Notificacao de template como a Meta manda: so WABA, sem numero. */
+function notificacaoDeTemplate(
+  field: string,
+  valor: Record<string, unknown>,
+  time = 1765000000,
+): CorpoWebhookMeta {
+  return {
+    object: 'whatsapp_business_account',
+    entry: [{ id: WABA_ID, time, changes: [{ field, value: valor }] }],
+  };
+}
+
+function templateDe(corpoWebhook: CorpoWebhookMeta): EventoTemplate {
+  const evento = extrairEventos(corpoWebhook)[0];
+
+  if (evento.tipo !== 'TEMPLATE') {
+    throw new Error(`esperava TEMPLATE, veio ${evento.tipo}`);
+  }
+
+  return evento;
+}
+
+describe('extrairEventos: templates (Lote 1)', () => {
+  it('le a mudanca de status com nome, idioma, motivo e horario', () => {
+    const evento = templateDe(
+      notificacaoDeTemplate('message_template_status_update', {
+        event: 'REJECTED',
+        message_template_id: 987654321,
+        message_template_name: 'lembrete_consulta',
+        message_template_language: 'pt_BR',
+        reason: 'INCORRECT_CATEGORY',
+      }),
+    );
+
+    expect(evento).toMatchObject({
+      tipo: 'TEMPLATE',
+      campo: 'message_template_status_update',
+      wabaId: WABA_ID,
+      nomeTemplate: 'lembrete_consulta',
+      idioma: 'pt_BR',
+      metaTemplateId: '987654321',
+      eventoMeta: 'REJECTED',
+      motivo: 'INCORRECT_CATEGORY',
+      ocorridoEm: 1765000000 * 1000,
+    });
+    // Sem numero: a ingestao resolve a clinica pela WABA.
+    expect(evento.phoneNumberId).toBeUndefined();
+  });
+
+  it('descarta o "NONE" que a Meta manda quando nao ha motivo', () => {
+    const evento = templateDe(
+      notificacaoDeTemplate('message_template_status_update', {
+        event: 'APPROVED',
+        message_template_name: 'lembrete_consulta',
+        reason: 'NONE',
+      }),
+    );
+
+    expect(evento.motivo).toBeUndefined();
+  });
+
+  it('junta titulo e descricao que vem com a pausa', () => {
+    const evento = templateDe(
+      notificacaoDeTemplate('message_template_status_update', {
+        event: 'PAUSED',
+        message_template_name: 'pesquisa',
+        other_info: {
+          title: 'FIRST_PAUSE',
+          description: 'Pausado por 3 horas por qualidade baixa',
+        },
+      }),
+    );
+
+    expect(evento.detalhe).toBe(
+      'FIRST_PAUSE: Pausado por 3 horas por qualidade baixa',
+    );
+  });
+
+  it('le a reclassificacao feita e o aviso antecipado', () => {
+    const feita = templateDe(
+      notificacaoDeTemplate('template_category_update', {
+        message_template_name: 'retorno_falta',
+        message_template_language: 'pt_BR',
+        previous_category: 'UTILITY',
+        new_category: 'MARKETING',
+      }),
+    );
+    const aviso = templateDe(
+      notificacaoDeTemplate('template_category_update', {
+        message_template_name: 'retorno_falta',
+        new_category: 'UTILITY',
+        correct_category: 'MARKETING',
+      }),
+    );
+
+    expect(feita).toMatchObject({
+      categoriaAnterior: 'UTILITY',
+      categoriaNova: 'MARKETING',
+    });
+    expect(feita.categoriaPrevista).toBeUndefined();
+    expect(aviso).toMatchObject({
+      categoriaNova: 'UTILITY',
+      categoriaPrevista: 'MARKETING',
+    });
+  });
+
+  it('a mesma notificacao reenviada gera a mesma chave', () => {
+    const valor = { event: 'APPROVED', message_template_name: 'lembrete' };
+    const gerar = () =>
+      templateDe(notificacaoDeTemplate('message_template_status_update', valor))
+        .chaveDedup;
+
+    expect(gerar()).toBe(gerar());
+  });
+
+  it('a segunda aprovacao do mesmo template, em outro horario, nao vira duplicata', () => {
+    const valor = { event: 'APPROVED', message_template_name: 'lembrete' };
+    const primeira = templateDe(
+      notificacaoDeTemplate(
+        'message_template_status_update',
+        valor,
+        1765000000,
+      ),
+    );
+    const segunda = templateDe(
+      notificacaoDeTemplate(
+        'message_template_status_update',
+        valor,
+        1765090000,
+      ),
+    );
+
+    expect(primeira.chaveDedup).not.toBe(segunda.chaveDedup);
+  });
+
+  it('sem horario na notificacao usa o momento da ingestao', () => {
+    const antes = Date.now();
+    const evento = templateDe({
+      entry: [
+        {
+          id: WABA_ID,
+          changes: [
+            {
+              field: 'message_template_status_update',
+              value: { event: 'APPROVED', message_template_name: 'lembrete' },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(evento.ocorridoEm).toBeGreaterThanOrEqual(antes);
+  });
+
+  it('notificacao de template sem nome fica como OUTRO, para auditoria', () => {
+    const evento = extrairEventos(
+      notificacaoDeTemplate('message_template_status_update', {
+        event: 'APPROVED',
+      }),
+    )[0];
+
+    expect(evento).toMatchObject({
+      tipo: 'OUTRO',
+      campo: 'message_template_status_update',
+    });
+  });
+
+  it('atravessa a fila sem perder o horario', () => {
+    const evento = templateDe(
+      notificacaoDeTemplate('message_template_status_update', {
+        event: 'APPROVED',
+        message_template_name: 'lembrete',
+      }),
+    );
+    const viaRedis = JSON.parse(JSON.stringify(serializarEvento(evento)));
+
+    expect(viaRedis).toEqual(evento);
+    expect(momentoDoEvento(viaRedis).getTime()).toBe(1765000000 * 1000);
   });
 });
 

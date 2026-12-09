@@ -9,6 +9,7 @@ import {
   WhatsappEventoPayload,
 } from '../queue/queue.constants';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { TemplatesService } from '../templates/templates.service';
 import {
   EventoMensagemRecebida,
   EventoWebhookSerializado,
@@ -30,6 +31,7 @@ export interface ResultadoProcessamento {
  * Responsabilidades:
  *   - grava o evento cru, de forma idempotente (`chave_dedup` unica);
  *   - aplica callbacks de entrega/leitura nas mensagens que nos enviamos;
+ *   - aplica notificacoes de status e categoria de template (Lote 1);
  *   - entrega mensagem recebida para o IdentificacaoService (Fase 5), que cria
  *     cliente, conversa e mensagem e marca o evento como processado;
  *   - avisa o painel pelo socket da clinica.
@@ -46,6 +48,7 @@ export class WhatsappProcessor extends WorkerHost {
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
     private readonly entrada: EntradaService,
+    private readonly templates: TemplatesService,
   ) {
     super();
   }
@@ -74,6 +77,13 @@ export class WhatsappProcessor extends WorkerHost {
         ? await this.aplicarStatus(prisma, evento)
         : undefined;
 
+    // Mesma ordem para template: a aplicacao e idempotente (reaplicar a mesma
+    // notificacao grava os mesmos valores).
+    const efeitoNoTemplate =
+      evento.tipo === 'TEMPLATE'
+        ? await this.templates.aplicarEventoDaMeta(clinicaId, evento)
+        : undefined;
+
     // Status e notificacoes avulsas terminam na ingestao; mensagem recebida so e
     // concluida pela identificacao do lead, logo abaixo.
     const concluido = evento.tipo !== 'MENSAGEM_RECEBIDA';
@@ -94,6 +104,18 @@ export class WhatsappProcessor extends WorkerHost {
       });
 
       this.notificar(clinicaId, registro.id, evento, mensagensAtualizadas);
+
+      if (evento.tipo === 'TEMPLATE' && efeitoNoTemplate?.atualizados) {
+        this.realtime.broadcastParaClinica(clinicaId, 'templates:meta', {
+          eventoId: registro.id,
+          nome: evento.nomeTemplate,
+          idioma: evento.idioma,
+          status: efeitoNoTemplate.mudanca?.status,
+          categoria: efeitoNoTemplate.mudanca?.categoria,
+          motivo: efeitoNoTemplate.mudanca?.motivo,
+          alerta: efeitoNoTemplate.mudanca?.alerta ?? false,
+        });
+      }
 
       const conversaId =
         evento.tipo === 'MENSAGEM_RECEBIDA'

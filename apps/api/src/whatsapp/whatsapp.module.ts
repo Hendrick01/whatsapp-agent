@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AtendimentoModule } from '../atendimento/atendimento.module';
 import { WHATSAPP_QUEUE } from '../queue/queue.constants';
 import { RealtimeModule } from '../realtime/realtime.module';
+import { TemplatesModule } from '../templates/templates.module';
 import { AssinaturaMetaGuard } from './assinatura.guard';
 import { WebhookController } from './webhook.controller';
 import { WebhookService } from './webhook.service';
@@ -21,6 +22,8 @@ import { WhatsappProcessor } from './whatsapp.processor';
     BullModule.registerQueue({ name: WHATSAPP_QUEUE }),
     RealtimeModule,
     AtendimentoModule,
+    // Notificacao de template do webhook atualiza o cadastro (Lote 1).
+    TemplatesModule,
   ],
   controllers: [WebhookController],
   providers: [

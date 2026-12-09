@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CorpoWebhookMeta, extrairEventos } from './payload';
+import { CorpoWebhookMeta, EventoWebhook, extrairEventos } from './payload';
 import { WhatsappQueueService } from './whatsapp-queue.service';
 
 export interface ResultadoIngestao {
@@ -38,19 +38,24 @@ export class WebhookService {
     };
 
     for (const evento of eventos) {
-      const clinicaId = await this.resolverClinica(evento.phoneNumberId);
+      const destinos = await this.destinosDoEvento(evento);
 
-      if (!clinicaId) {
+      if (destinos.length === 0) {
         resultado.ignorados += 1;
         continue;
       }
 
-      const { duplicado } = await this.fila.enfileirarEvento(clinicaId, evento);
+      for (const destino of destinos) {
+        const { duplicado } = await this.fila.enfileirarEvento(
+          destino.clinicaId,
+          destino.evento,
+        );
 
-      if (duplicado) {
-        resultado.duplicados += 1;
-      } else {
-        resultado.enfileirados += 1;
+        if (duplicado) {
+          resultado.duplicados += 1;
+        } else {
+          resultado.enfileirados += 1;
+        }
       }
     }
 
@@ -59,6 +64,51 @@ export class WebhookService {
     );
 
     return resultado;
+  }
+
+  /**
+   * Para quais clinicas o evento vai.
+   *
+   * Mensagem e status sao de um numero, e o numero e de uma clinica so: a
+   * resolucao e pelo `phone_number_id`, sem alternativa. Notificacao de template
+   * e de conta e da WABA inteira e chega sem numero nenhum; antes do Lote 1 ela
+   * era descartada aqui, e por isso a aprovacao de template nunca chegava ao
+   * banco. Agora ela vai para cada clinica ativa daquela WABA, com a clinica na
+   * chave de dedup, porque a chave e unica no banco inteiro.
+   */
+  private async destinosDoEvento(
+    evento: EventoWebhook,
+  ): Promise<{ clinicaId: string; evento: EventoWebhook }[]> {
+    const daWaba =
+      (evento.tipo === 'TEMPLATE' || evento.tipo === 'OUTRO') &&
+      !evento.phoneNumberId;
+
+    if (!daWaba) {
+      const clinicaId = await this.resolverClinica(evento.phoneNumberId);
+
+      return clinicaId ? [{ clinicaId, evento }] : [];
+    }
+
+    if (!evento.wabaId) {
+      this.logger.warn('Notificacao sem numero e sem WABA: descartada');
+      return [];
+    }
+
+    const clinicas = await this.prisma.clinica.findMany({
+      where: { metaWabaId: evento.wabaId, ativa: true },
+      select: { id: true },
+    });
+
+    if (clinicas.length === 0) {
+      this.logger.warn(
+        `Nenhuma clinica ativa com a WABA ${evento.wabaId}: notificacao descartada`,
+      );
+    }
+
+    return clinicas.map(({ id }) => ({
+      clinicaId: id,
+      evento: { ...evento, chaveDedup: `${evento.chaveDedup}:${id}` },
+    }));
   }
 
   /**

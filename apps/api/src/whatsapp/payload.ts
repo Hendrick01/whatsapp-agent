@@ -23,6 +23,8 @@ export interface CorpoWebhookMeta {
 
 interface EntradaMeta {
   id?: string;
+  /** Unix em segundos. Vem nas notificacoes de conta e de template. */
+  time?: number;
   changes?: MudancaMeta[];
 }
 
@@ -162,10 +164,53 @@ export interface EventoOutro extends EventoBase {
   campo: string;
 }
 
+/** Campos do webhook que falam de template, e nao de mensagem. */
+export const CAMPOS_DE_TEMPLATE = [
+  'message_template_status_update',
+  'template_category_update',
+] as const;
+
+export type CampoDeTemplate = (typeof CAMPOS_DE_TEMPLATE)[number];
+
+/**
+ * Mudanca de um template na Meta: aprovacao, rejeicao, pausa, reclassificacao.
+ *
+ * Diferente de mensagem e status, este evento e da WABA inteira e nao de um
+ * numero: chega sem `metadata.phone_number_id`, so com o id da WABA em
+ * `entry[].id`. A ingestao resolve a clinica por ai.
+ */
+export interface EventoTemplate extends EventoBase {
+  tipo: 'TEMPLATE';
+  campo: CampoDeTemplate;
+  /** `message_template_name`, o nome registrado na Meta. */
+  nomeTemplate: string;
+  /** `message_template_language`, no formato da Meta (`pt_BR`). */
+  idioma?: string;
+  metaTemplateId?: string;
+  /** Status novo: APPROVED, REJECTED, PAUSED, DISABLED, REINSTATED... */
+  eventoMeta?: string;
+  /** `reason` da Meta, ja sem o "NONE" que ela manda quando nao ha motivo. */
+  motivo?: string;
+  /** Titulo e descricao que a Meta manda junto de uma pausa. */
+  detalhe?: string;
+  /** Categoria depois da mudanca (`new_category`). */
+  categoriaNova?: string;
+  categoriaAnterior?: string;
+  /**
+   * `correct_category`: aviso antecipado. A Meta avisa um dia antes de
+   * reclassificar um template de utilidade que ela entende ser marketing; neste
+   * aviso, `new_category` ainda e a categoria atual.
+   */
+  categoriaPrevista?: string;
+  /** `entry.time` em milissegundos; sem ele, o momento da ingestao. */
+  ocorridoEm: number;
+}
+
 export type EventoWebhook =
   | EventoMensagemRecebida
   | EventoStatusMensagem
-  | EventoOutro;
+  | EventoOutro
+  | EventoTemplate;
 
 /** `type` da mensagem na Meta -> tipo do nosso enum. */
 const TIPOS: Record<string, TipoMensagem> = {
@@ -384,6 +429,72 @@ function converterStatus(
   };
 }
 
+function textoOuUndefined(valor: unknown): string | undefined {
+  if (typeof valor === 'number') {
+    return String(valor);
+  }
+
+  if (typeof valor !== 'string') {
+    return undefined;
+  }
+
+  const limpo = valor.trim();
+
+  return limpo === '' || limpo.toUpperCase() === 'NONE' ? undefined : limpo;
+}
+
+function ehCampoDeTemplate(campo: string): campo is CampoDeTemplate {
+  return (CAMPOS_DE_TEMPLATE as readonly string[]).includes(campo);
+}
+
+function converterTemplate(
+  campo: CampoDeTemplate,
+  valor: ValorMeta,
+  entrada: EntradaMeta,
+): EventoTemplate | undefined {
+  const nomeTemplate = textoOuUndefined(valor.message_template_name);
+
+  // Sem nome nao ha o que atualizar; o evento segue como OUTRO, para auditoria.
+  if (!nomeTemplate) {
+    return undefined;
+  }
+
+  const outros = (valor.other_info ?? {}) as {
+    title?: unknown;
+    description?: unknown;
+  };
+  const detalhe = [
+    textoOuUndefined(outros.title),
+    textoOuUndefined(outros.description),
+  ]
+    .filter(Boolean)
+    .join(': ');
+  const segundos = Number(entrada.time);
+  const ocorridoEm =
+    Number.isFinite(segundos) && segundos > 0 ? segundos * 1000 : Date.now();
+
+  return {
+    tipo: 'TEMPLATE',
+    campo,
+    // O mesmo template passa varias vezes pelo mesmo estado (aprovado, editado,
+    // aprovado de novo), entao o horario da notificacao entra na chave: sem ele,
+    // a segunda aprovacao seria descartada como reenvio da primeira.
+    chaveDedup: `tpl:${campo}:${hashCurto({ time: entrada.time, valor })}`,
+    wabaId: entrada.id,
+    payload: { campo, time: entrada.time, valor },
+    nomeTemplate,
+    idioma: textoOuUndefined(valor.message_template_language),
+    metaTemplateId: textoOuUndefined(valor.message_template_id),
+    eventoMeta: textoOuUndefined(valor.event)?.toUpperCase(),
+    motivo: textoOuUndefined(valor.reason),
+    ...(detalhe ? { detalhe } : {}),
+    categoriaNova: textoOuUndefined(valor.new_category)?.toUpperCase(),
+    categoriaAnterior: textoOuUndefined(valor.previous_category)?.toUpperCase(),
+    categoriaPrevista: textoOuUndefined(valor.correct_category)?.toUpperCase(),
+    ocorridoEm,
+  };
+}
+
 /**
  * Achata o webhook em uma lista de eventos. Um unico POST pode trazer varias
  * entradas, varias mudancas e varias mensagens.
@@ -412,18 +523,29 @@ export function extrairEventos(corpo: CorpoWebhookMeta): EventoWebhook[] {
         eventos.push(converterStatus(status, valor, wabaId));
       }
 
-      // Notificacoes que nao sao mensagem nem status (aprovacao de template,
-      // alertas da conta) ficam registradas para auditoria.
-      if (mensagens.length === 0 && statuses.length === 0) {
-        eventos.push({
-          tipo: 'OUTRO',
-          campo,
-          chaveDedup: `outro:${campo}:${hashCurto(valor)}`,
-          phoneNumberId: valor.metadata?.phone_number_id,
-          wabaId,
-          payload: valor as Record<string, unknown>,
-        });
+      if (mensagens.length > 0 || statuses.length > 0) {
+        continue;
       }
+
+      const template = ehCampoDeTemplate(campo)
+        ? converterTemplate(campo, valor, entrada)
+        : undefined;
+
+      if (template) {
+        eventos.push(template);
+        continue;
+      }
+
+      // Notificacoes que nao sao mensagem, status nem template (alertas da
+      // conta, qualidade do numero) ficam registradas para auditoria.
+      eventos.push({
+        tipo: 'OUTRO',
+        campo,
+        chaveDedup: `outro:${campo}:${hashCurto(valor)}`,
+        phoneNumberId: valor.metadata?.phone_number_id,
+        wabaId,
+        payload: valor as Record<string, unknown>,
+      });
     }
   }
 
@@ -438,7 +560,9 @@ export function extrairEventos(corpo: CorpoWebhookMeta): EventoWebhook[] {
 export type EventoWebhookSerializado =
   | (Omit<EventoMensagemRecebida, 'enviadaEm'> & { enviadaEm: string })
   | (Omit<EventoStatusMensagem, 'ocorridoEm'> & { ocorridoEm: string })
-  | EventoOutro;
+  | EventoOutro
+  // `ocorridoEm` do template ja e numero, que atravessa o JSON sem perda.
+  | EventoTemplate;
 
 export function serializarEvento(
   evento: EventoWebhook,
@@ -461,6 +585,10 @@ export function momentoDoEvento(evento: EventoWebhookSerializado): Date {
   }
 
   if (evento.tipo === 'STATUS_MENSAGEM') {
+    return new Date(evento.ocorridoEm);
+  }
+
+  if (evento.tipo === 'TEMPLATE') {
     return new Date(evento.ocorridoEm);
   }
 

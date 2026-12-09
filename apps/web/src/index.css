@@ -1549,7 +1549,8 @@ audio.anexo {
 }
 
 .etiqueta.status-rejeitado,
-.etiqueta.status-pausado {
+.etiqueta.status-pausado,
+.etiqueta.status-desativado {
   border-color: var(--down);
   color: var(--down);
   background: var(--tinta-perigo);
