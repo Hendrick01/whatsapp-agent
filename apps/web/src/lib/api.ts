@@ -25,6 +25,7 @@ import type {
   ConcessaoDeManutencao,
   EmpresaCriada,
   EmpresaDaPlataforma,
+  UsoDoMes,
   ItemDaConferencia,
   LigacaoDoWhatsapp,
   NovaEmpresa,
@@ -349,6 +350,20 @@ export const ligarWhatsappDaEmpresa = (
   apiFetch(`/api/plataforma/empresas/${id}/whatsapp`, {
     method: 'PUT',
     body: JSON.stringify(dados),
+  });
+
+/** Uso e custo de todas as empresas no mês (Lote 9); sem mês, o corrente. */
+export const obterUsoDoMes = (mes?: string): Promise<UsoDoMes> =>
+  apiFetch(`/api/plataforma/uso${mes ? `?mes=${mes}` : ''}`);
+
+/** `null` volta ao teto padrão da plataforma; 0 tira o aviso da empresa. */
+export const definirTetoDaEmpresa = (
+  id: string,
+  teto: number | null,
+): Promise<EmpresaDaPlataforma> =>
+  apiFetch(`/api/plataforma/empresas/${id}/teto`, {
+    method: 'PUT',
+    body: JSON.stringify({ teto }),
   });
 
 export const conferirWhatsappDaEmpresa = (

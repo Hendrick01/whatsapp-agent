@@ -48,6 +48,8 @@ export interface UsoDoMes {
   mes: string;
   /** Preco por categoria usado na estimativa (do `.env`). */
   precos: Record<string, number>;
+  /** Teto de quem nao tem um proprio (`META_ALERTA_CUSTO_MES`); `null` = sem aviso. */
+  tetoPadrao: number | null;
   empresas: UsoDaEmpresa[];
   total: ContagemDeMensagens & {
     conversas: number;
@@ -110,7 +112,13 @@ export class UsoDaPlataformaService {
       }),
     );
 
-    return { mes: mesPedido, precos, empresas, total: totalizar(empresas) };
+    return {
+      mes: mesPedido,
+      precos,
+      tetoPadrao: alertaMensal,
+      empresas,
+      total: totalizar(empresas),
+    };
   }
 
   private async daEmpresa(

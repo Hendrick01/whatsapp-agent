@@ -54,6 +54,55 @@ export interface EmpresaDaPlataforma {
     /** Se a empresa tem token proprio; o valor nunca chega ao painel. */
     tokenProprio: boolean;
   };
+  /**
+   * Teto do custo da Meta no mês só desta empresa (Lote 9). Nulo = vale o
+   * padrão da plataforma; 0 = sem aviso.
+   */
+  tetoCustoMetaMes: number | null;
+}
+
+/** Uso e custo de uma empresa num mês (Lote 9). */
+export interface UsoDaEmpresa {
+  id: string;
+  nome: string;
+  slug: string;
+  ativa: boolean;
+  fusoHorario: string;
+  /** O mês no relógio da empresa: `[de, ate)`. */
+  periodo: { de: string; ate: string };
+  conversas: number;
+  mensagens: { recebidas: number; enviadas: number; falharam: number };
+  custo: {
+    cobradas: number;
+    gratuitas: number;
+    porCategoria: LinhaDeCusto[];
+    total: number;
+    incompleto: boolean;
+    /** Aceitas pela Meta e ainda sem a informação de cobrança. */
+    aguardandoMeta: number;
+  };
+  teto: { valor: number | null; proprio: boolean; acima: boolean };
+}
+
+export interface UsoDoMes {
+  /** AAAA-MM */
+  mes: string;
+  precos: Record<string, number>;
+  /** Teto de quem não tem um próprio; null = sem aviso. */
+  tetoPadrao: number | null;
+  empresas: UsoDaEmpresa[];
+  total: {
+    conversas: number;
+    recebidas: number;
+    enviadas: number;
+    falharam: number;
+    cobradas: number;
+    gratuitas: number;
+    aguardandoMeta: number;
+    custo: number;
+    incompleto: boolean;
+    acimaDoTeto: number;
+  };
 }
 
 export interface NovaEmpresa {

@@ -29,6 +29,7 @@ const empresa = (
   criadoEm: '2026-12-09T12:00:00.000Z',
   usuariosAtivos: 1,
   whatsapp: { phoneNumberId: null, wabaId: null, tokenProprio: false, ...whatsapp },
+  tetoCustoMetaMes: null,
 });
 
 const TOKEN = 'EAAG-token-da-padaria-1234567890';

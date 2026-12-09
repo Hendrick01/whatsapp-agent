@@ -14,6 +14,8 @@ vi.mock('../../lib/api', async () => {
     listarEmpresas: vi.fn(),
     criarEmpresa: vi.fn(),
     alterarSituacaoDaEmpresa: vi.fn(),
+    // Uso e custo (Lote 9) tem os proprios testes; aqui fica carregando.
+    obterUsoDoMes: vi.fn(() => new Promise(() => {})),
   };
 });
 
@@ -28,6 +30,7 @@ const empresa = (extra: Partial<EmpresaDaPlataforma> = {}): EmpresaDaPlataforma 
   criadoEm: '2026-12-01T12:00:00.000Z',
   usuariosAtivos: 4,
   whatsapp: { phoneNumberId: '109876', wabaId: '2001', tokenProprio: false },
+  tetoCustoMetaMes: null,
   ...extra,
 });
 

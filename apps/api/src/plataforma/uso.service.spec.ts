@@ -113,6 +113,7 @@ describe('UsoDaPlataformaService (Lote 9)', () => {
       acimaDoTeto: 1,
     });
     expect(uso.precos).toEqual(PRECOS);
+    expect(uso.tetoPadrao).toBe(50);
   });
 
   it('categoria sem preco marca o total como incompleto', async () => {
