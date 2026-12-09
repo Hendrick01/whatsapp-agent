@@ -495,8 +495,9 @@ o operador tem o mesmo botao "Conferir na Meta" na aba Plataforma:
 
 - **token** (codigo 190 = vencido: gere um token permanente de System User);
 - **numero**: nome verificado, qualidade (fora de GREEN e aviso);
-- **WABA e moeda**: os precos `META_PRECO_*` do custo no dashboard sao em
-  reais; WABA cobrada em outra moeda gera aviso;
+- **WABA e moeda**: os precos `META_PRECO_*` do custo no dashboard e em
+  Plataforma > Uso e custo sao em reais; WABA cobrada em outra moeda gera
+  aviso;
 - **numero dentro da WABA** e **app inscrito** no webhook da WABA;
 - **templates**: o que esta no painel e nao existe na Meta (erro se ja estiver
   como aprovado) e status divergente.
