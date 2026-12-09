@@ -157,6 +157,8 @@ enum EtapaBot {
   AGUARDANDO_NOME
   AGUARDANDO_IDADE
   AGUARDANDO_TRATAMENTO
+  /// Clinica com duas ou mais unidades: qual delas atende (Lote 5).
+  AGUARDANDO_UNIDADE
   /// Triagem terminada; a conversa foi escalada para a fila humana.
   CONCLUIDA
   /// Fora do horario comercial: o bot informou o retorno e encerrou (ETP11).

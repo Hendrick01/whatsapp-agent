@@ -119,3 +119,26 @@ export function maisPerto<
 
   return melhor;
 }
+
+/** Botao que abre a lista de unidades (ate 20 caracteres na Cloud API). */
+export const ROTULO_LISTA_DE_UNIDADES = 'Ver unidades';
+
+const PREFIXO_DA_LINHA = 'unid_';
+
+/** Id da linha da lista: o uuid da unidade, estavel mesmo se o codigo mudar. */
+export const idDaLinha = (unidadeId: string): string =>
+  `${PREFIXO_DA_LINHA}${unidadeId}`;
+
+export const unidadeDaLinha = (
+  respostaId: string | undefined,
+): string | undefined =>
+  respostaId?.startsWith(PREFIXO_DA_LINHA)
+    ? respostaId.slice(PREFIXO_DA_LINHA.length)
+    : undefined;
+
+/** "2,6" perto, "14" longe: precisao de sobra para "a uns N km". */
+export function kmLegivel(km: number): string {
+  return km < 10
+    ? (Math.round(km * 10) / 10).toFixed(1).replace('.', ',')
+    : String(Math.round(km));
+}

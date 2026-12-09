@@ -29,7 +29,10 @@ export type VariavelDoTexto =
   | 'retorno'
   | 'rotuloLista'
   | 'idadeMinima'
-  | 'idadeMaxima';
+  | 'idadeMaxima'
+  | 'unidade'
+  | 'endereco'
+  | 'km';
 
 export interface DefinicaoDeTexto {
   rotulo: string;
@@ -104,6 +107,33 @@ export const TEXTOS_EDITAVEIS = {
     padrao:
       'Não consegui identificar o serviço. Toque em "{rotuloLista}" e escolha uma opção, ou escreva só o nome dele (por exemplo: implante).',
     variaveis: ['rotuloLista'],
+    maximo: AVISO_MAXIMO,
+  },
+  perguntaUnidade: {
+    rotulo: 'Pergunta da unidade',
+    quando:
+      'Só em clínica com duas ou mais unidades ativas, depois do serviço, e quando a conversa ainda não tem unidade (link da unidade ou atendimento anterior). Vai junto com o botão "Ver unidades".',
+    padrao:
+      '[{nome}, ]em qual unidade você prefere ser atendido(a)? Toque em "Ver unidades" ou, se preferir, mande sua localização que eu indico a mais perto.',
+    variaveis: ['nome'],
+    maximo: PERGUNTA_MAXIMA,
+  },
+  unidadeInvalida: {
+    rotulo: 'Unidade não entendida',
+    quando:
+      'Quando a resposta não casa com nenhuma unidade; a lista vai de novo logo depois.',
+    padrao:
+      'Não consegui identificar a unidade. Toque em "Ver unidades" e escolha uma, escreva o nome dela ou mande sua localização.',
+    variaveis: [],
+    maximo: AVISO_MAXIMO,
+  },
+  unidadePelaLocalizacao: {
+    rotulo: 'Unidade pela localização',
+    quando:
+      'Quando o paciente manda a localização: a unidade mais perto em linha reta, no mesmo balão da passagem para a equipe. O trecho entre colchetes some quando a unidade não tem endereço.',
+    padrao:
+      'A unidade mais perto de você é a {unidade}[ ({endereco})], a uns {km} km.',
+    variaveis: ['unidade', 'endereco', 'km'],
     maximo: AVISO_MAXIMO,
   },
   handoff: {
@@ -202,6 +232,9 @@ const PIOR_CASO: Record<VariavelDoTexto, string> = {
   rotuloLista: 'L'.repeat(20),
   idadeMinima: String(IDADE_MINIMA),
   idadeMaxima: String(IDADE_MAXIMA),
+  unidade: 'U'.repeat(24),
+  endereco: 'E'.repeat(72),
+  km: '9999',
 };
 
 const VARIAVEL = /\{([A-Za-z]+)\}/g;

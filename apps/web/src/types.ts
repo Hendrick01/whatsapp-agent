@@ -582,7 +582,10 @@ export type VariavelDoTexto =
   | 'retorno'
   | 'rotuloLista'
   | 'idadeMinima'
-  | 'idadeMaxima';
+  | 'idadeMaxima'
+  | 'unidade'
+  | 'endereco'
+  | 'km';
 
 export type ChaveDeTexto =
   | 'saudacao'
@@ -592,6 +595,9 @@ export type ChaveDeTexto =
   | 'nomeInvalido'
   | 'idadeInvalida'
   | 'servicoInvalido'
+  | 'perguntaUnidade'
+  | 'unidadeInvalida'
+  | 'unidadePelaLocalizacao'
   | 'handoff'
   | 'handoffSemTriagem'
   | 'handoffForaDeHorario'

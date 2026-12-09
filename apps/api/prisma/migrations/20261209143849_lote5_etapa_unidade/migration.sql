@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "EtapaBot" ADD VALUE 'AGUARDANDO_UNIDADE';

@@ -1,11 +1,12 @@
 import { formatarComoWhatsapp, textoDoBot } from '../../lib/roteiro';
 import type { RoteiroDoBot, RoteiroPublico } from '../../types';
 
-export type Cena = 'triagem' | 'foraDeHorario' | 'avisos';
+export type Cena = 'triagem' | 'foraDeHorario' | 'unidades' | 'avisos';
 
 export const CENAS: { valor: Cena; rotulo: string }[] = [
   { valor: 'triagem', rotulo: 'Triagem completa' },
   { valor: 'foraDeHorario', rotulo: 'Fora do horário' },
+  { valor: 'unidades', rotulo: 'Clínica com unidades' },
   { valor: 'avisos', rotulo: 'Respostas que o bot não entende' },
 ];
 
@@ -77,6 +78,44 @@ function montarCena(
       },
       { de: 'nota', texto: 'Quando o horário não permite calcular a volta:' },
       { de: 'clinica', texto: t('handoffForaDeHorario', { nome: NOME }) },
+    ];
+  }
+
+  // Unidades de exemplo: a previa nao depende do cadastro (Lote 5).
+  if (cena === 'unidades') {
+    const sul = { titulo: 'Unidade Zona Sul', descricao: 'Av. Santo Amaro, 2000' };
+
+    return [
+      {
+        de: 'nota',
+        texto:
+          'Só com duas ou mais unidades ativas, depois do serviço, quando a conversa ainda não tem unidade:',
+      },
+      {
+        de: 'clinica',
+        texto: t('perguntaUnidade', { nome: NOME }),
+        lista: 'Ver unidades',
+      },
+      {
+        de: 'lista',
+        itens: [
+          { titulo: 'Unidade Centro', descricao: 'Rua Augusta, 100' },
+          sul,
+        ],
+      },
+      { de: 'nota', texto: 'Quem manda a localização em vez de escolher:' },
+      { de: 'paciente', texto: '📍 Localização' },
+      {
+        de: 'clinica',
+        texto: `${t('unidadePelaLocalizacao', {
+          unidade: sul.titulo,
+          endereco: sul.descricao,
+          km: '1,3',
+        })}\n\n${t('handoff', { nome: NOME })}`,
+      },
+      { de: 'nota', texto: 'Resposta que não casa com nenhuma unidade:' },
+      { de: 'paciente', texto: 'tanto faz' },
+      { de: 'clinica', texto: t('unidadeInvalida') },
     ];
   }
 

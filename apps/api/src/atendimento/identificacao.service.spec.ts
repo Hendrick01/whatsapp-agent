@@ -320,6 +320,35 @@ describe('IdentificacaoService', () => {
 
       expect(resultado.statusConversa).toBe(StatusConversa.BOT);
     });
+
+    it('fica na unidade ativa da conversa anterior (Lote 5)', async () => {
+      cliente.findUnique.mockResolvedValue(cadastrado);
+      conversa.findFirst
+        .mockResolvedValueOnce(null) // nenhuma aberta
+        .mockResolvedValueOnce({ unidadeId: 'unidade-sul' });
+
+      await service.processarMensagem(CLINICA, evento());
+
+      expect(conversa.findFirst).toHaveBeenLastCalledWith({
+        where: { clienteId: 'cliente-9', unidade: { is: { ativa: true } } },
+        orderBy: { criadoEm: 'desc' },
+        select: { unidadeId: true },
+      });
+      expect(conversa.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ unidadeId: 'unidade-sul' }),
+        }),
+      );
+    });
+
+    it('paciente novo nao procura unidade anterior', async () => {
+      await service.processarMensagem(CLINICA, evento());
+
+      expect(conversa.findFirst).toHaveBeenCalledTimes(1);
+      expect(conversa.create.mock.calls[0][0].data).not.toHaveProperty(
+        'unidadeId',
+      );
+    });
   });
 
   describe('conversa em andamento', () => {

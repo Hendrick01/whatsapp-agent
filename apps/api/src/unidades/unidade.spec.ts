@@ -1,11 +1,14 @@
 import {
   distanciaEmKm,
+  idDaLinha,
+  kmLegivel,
   maisPerto,
   normalizarCodigo,
   problemaNoCodigo,
   problemaNoEndereco,
   problemaNoNome,
   problemaNoPonto,
+  unidadeDaLinha,
 } from './unidade';
 
 describe('regras da unidade (Lote 5)', () => {
@@ -57,5 +60,17 @@ describe('regras da unidade (Lote 5)', () => {
     expect(perto?.unidade.nome).toBe('Santo Amaro');
     expect(perto?.km).toBeLessThan(2);
     expect(maisPerto([unidades[0]], { latitude: 0, longitude: 0 })).toBeNull();
+  });
+
+  it('a linha da lista leva o id da unidade e so ele volta', () => {
+    expect(unidadeDaLinha(idDaLinha('abc'))).toBe('abc');
+    expect(unidadeDaLinha('trat_implante')).toBeUndefined();
+    expect(unidadeDaLinha(undefined)).toBeUndefined();
+  });
+
+  it('distancia legivel: uma casa perto, inteiro longe', () => {
+    expect(kmLegivel(0.26)).toBe('0,3');
+    expect(kmLegivel(2.649)).toBe('2,6');
+    expect(kmLegivel(14.6)).toBe('15');
   });
 });

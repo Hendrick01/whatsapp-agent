@@ -2,6 +2,7 @@ import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ROTEIRO_PADRAO, RoteiroDoBot, textoDoBot } from '../roteiro/roteiro';
 import { RoteiroService } from '../roteiro/roteiro.service';
+import { UnidadePublica, UnidadesService } from '../unidades/unidades.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { HORARIO_PADRAO } from './horario';
@@ -50,6 +51,7 @@ describe('TriagemService', () => {
     enviarBotoes: jest.fn(),
   };
   const roteiro = { doBot: jest.fn() };
+  const unidades = { ativas: jest.fn() };
 
   let service: TriagemService;
 
@@ -63,12 +65,14 @@ describe('TriagemService', () => {
       consentimentoEm: Date | null;
     }> = {},
     tentativasBot = 0,
+    unidadeId: string | null = null,
   ): void {
     conversa.findUnique.mockResolvedValue({
       id: CONVERSA,
       status: StatusConversa.BOT,
       etapaBot,
       tentativasBot,
+      unidadeId,
       cliente: {
         id: CLIENTE,
         nome: 'Maria',
@@ -97,12 +101,253 @@ describe('TriagemService', () => {
     });
 
     roteiro.doBot.mockResolvedValue(ROTEIRO_PADRAO);
+    // Clinica de uma unidade so, como quase todas: o bot nao pergunta.
+    unidades.ativas.mockResolvedValue([]);
 
     service = new TriagemService(
       prisma as unknown as PrismaService,
       envio as unknown as EnvioService,
       roteiro as unknown as RoteiroService,
+      unidades as unknown as UnidadesService,
     );
+  });
+
+  describe('unidade da conversa (Lote 5)', () => {
+    const unidade = (
+      id: string,
+      nome: string,
+      codigo: string,
+      ponto: [number, number] | null,
+      endereco: string | null = null,
+    ): UnidadePublica => ({
+      id,
+      nome,
+      codigo,
+      endereco,
+      latitude: ponto?.[0] ?? null,
+      longitude: ponto?.[1] ?? null,
+      ativa: true,
+      ordem: 0,
+    });
+    const CENTRO = unidade('u-centro', 'Centro', 'centro', [-23.5505, -46.6333]);
+    const SANTO_AMARO = unidade(
+      'u-sa',
+      'Santo Amaro',
+      'santo-amaro',
+      [-23.6543, -46.7101],
+      'Av. Santo Amaro, 100',
+    );
+    const escolheImplante = () =>
+      evento({
+        tipoMensagem: TipoMensagem.INTERATIVO,
+        respostaId: 'trat_implante',
+        texto: 'Implante',
+      });
+    const gravouUnidade = (id: string) =>
+      expect(conversa.update).toHaveBeenCalledWith({
+        where: { id: CONVERSA },
+        data: { unidadeId: id },
+      });
+
+    beforeEach(() => unidades.ativas.mockResolvedValue([CENTRO, SANTO_AMARO]));
+
+    it('depois do servico pergunta a unidade pela lista', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        escolheImplante(),
+        NO_HORARIO,
+      );
+
+      expect(resultado).toEqual({
+        acao: 'PERGUNTOU_UNIDADE',
+        etapa: EtapaBot.AGUARDANDO_UNIDADE,
+      });
+      expect(envio.enviarLista).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        textoDoBot(ROTEIRO_PADRAO, 'perguntaUnidade', { nome: 'Maria' }),
+        'Ver unidades',
+        [
+          { id: 'unid_u-centro', titulo: 'Centro' },
+          {
+            id: 'unid_u-sa',
+            titulo: 'Santo Amaro',
+            descricao: 'Av. Santo Amaro, 100',
+          },
+        ],
+      );
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(conversa.update).toHaveBeenCalledWith({
+        where: { id: CONVERSA },
+        data: { etapaBot: EtapaBot.AGUARDANDO_UNIDADE, tentativasBot: 0 },
+      });
+    });
+
+    it('conversa que ja chegou com unidade nao pergunta', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO, {}, 0, 'u-centro');
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        escolheImplante(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('ESCALOU');
+      expect(unidades.ativas).not.toHaveBeenCalled();
+      expect(envio.enviarLista).not.toHaveBeenCalled();
+    });
+
+    it('com uma unidade ativa so, ela fica na conversa sem perguntar', async () => {
+      unidades.ativas.mockResolvedValue([CENTRO]);
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        escolheImplante(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('ESCALOU');
+      gravouUnidade('u-centro');
+    });
+
+    it('toque na lista grava a unidade e passa para a equipe', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_UNIDADE);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({
+          tipoMensagem: TipoMensagem.INTERATIVO,
+          respostaId: 'unid_u-sa',
+          texto: 'Santo Amaro',
+        }),
+        NO_HORARIO,
+      );
+
+      expect(resultado).toEqual({
+        acao: 'ESCALOU',
+        etapa: EtapaBot.CONCLUIDA,
+        semTriagem: false,
+      });
+      gravouUnidade('u-sa');
+      expect(envio.enviarTexto).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        textoDoBot(ROTEIRO_PADRAO, 'handoff', { nome: 'Maria' }),
+      );
+    });
+
+    it('a localizacao escolhe a mais perto e diz qual, no balao da passagem', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_UNIDADE);
+
+      await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({
+          tipoMensagem: TipoMensagem.LOCALIZACAO,
+          texto: undefined,
+          // Perto do Largo Treze, em Santo Amaro.
+          localizacao: { latitude: -23.6466, longitude: -46.7005 },
+        }),
+        NO_HORARIO,
+      );
+
+      gravouUnidade('u-sa');
+      expect(envio.enviarTexto).toHaveBeenCalledTimes(1);
+      const texto = envio.enviarTexto.mock.calls[0][2] as string;
+      expect(texto).toMatch(
+        /^A unidade mais perto de você é a Santo Amaro \(Av\. Santo Amaro, 100\), a uns 1,3 km\.\n\n/,
+      );
+      expect(texto).toContain('transferindo você');
+    });
+
+    it('o nome ou o codigo digitado tambem valem', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_UNIDADE);
+      await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'santo amaro' }),
+        NO_HORARIO,
+      );
+      gravouUnidade('u-sa');
+
+      conversa.update.mockClear();
+      conversaNoBot(EtapaBot.AGUARDANDO_UNIDADE);
+      await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'Centro!' }),
+        NO_HORARIO,
+      );
+      gravouUnidade('u-centro');
+    });
+
+    it('nao entendeu: avisa e manda a lista de novo, contando a tentativa', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_UNIDADE, {}, 1);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'tanto faz' }),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_UNIDADE');
+      expect(envio.enviarTexto).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        textoDoBot(ROTEIRO_PADRAO, 'unidadeInvalida'),
+      );
+      expect(envio.enviarLista).toHaveBeenCalledTimes(1);
+      expect(conversa.update).toHaveBeenCalledWith({
+        where: { id: CONVERSA },
+        data: { etapaBot: EtapaBot.AGUARDANDO_UNIDADE, tentativasBot: 2 },
+      });
+    });
+
+    it('localizacao sem nenhuma unidade no mapa conta como nao entendida', async () => {
+      unidades.ativas.mockResolvedValue([
+        unidade('u1', 'Centro', 'centro', null),
+        unidade('u2', 'Sul', 'sul', null),
+      ]);
+      conversaNoBot(EtapaBot.AGUARDANDO_UNIDADE);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({
+          tipoMensagem: TipoMensagem.LOCALIZACAO,
+          localizacao: { latitude: -23.6, longitude: -46.7 },
+        }),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_UNIDADE');
+    });
+
+    it('depois de tres tentativas passa para a equipe sem unidade', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_UNIDADE, {}, MAX_TENTATIVAS - 1);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'qualquer uma' }),
+        NO_HORARIO,
+      );
+
+      expect(resultado).toMatchObject({ acao: 'ESCALOU', semTriagem: true });
+      expect(conversa.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ unidadeId: expect.anything() }),
+        }),
+      );
+    });
   });
 
   describe('fora do horario: triagem e fila para a abertura (Lote 5)', () => {

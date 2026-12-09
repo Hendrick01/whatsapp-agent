@@ -24,6 +24,9 @@ const padrao: RoteiroDoBot = {
     nomeInvalido: 'Não entendi o nome.',
     idadeInvalida: 'Responda entre {idadeMinima} e {idadeMaxima}.',
     servicoInvalido: 'Toque em "{rotuloLista}".',
+    perguntaUnidade: '[{nome}, ]qual unidade?',
+    unidadeInvalida: 'Não achei a unidade.',
+    unidadePelaLocalizacao: 'A mais perto é a {unidade}.',
     handoff: 'Pronto[, {nome}]! Já vou te passar.',
     handoffSemTriagem: 'Vou te passar para a equipe.',
     handoffForaDeHorario: 'Pronto[, {nome}]! A {clinica} volta[ {retorno}].',
@@ -121,6 +124,20 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
     expect(
       within(previa()).getByText('Pronto, Maria! A Clínica Sorriso volta.'),
     ).toBeInTheDocument();
+  });
+
+  it('a cena de unidades mostra a pergunta, a lista e a escolha pela localizacao (Lote 5)', async () => {
+    render(<RoteiroDoBotCard />);
+    await screen.findByLabelText('Prévia no celular');
+
+    await userEvent.selectOptions(screen.getByLabelText('Prévia'), 'unidades');
+
+    expect(within(previa()).getByText('Maria, qual unidade?')).toBeInTheDocument();
+    expect(within(previa()).getByText('Unidade Centro')).toBeInTheDocument();
+    expect(
+      within(previa()).getByText(/A mais perto é a Unidade Zona Sul./),
+    ).toBeInTheDocument();
+    expect(within(previa()).getByText('Não achei a unidade.')).toBeInTheDocument();
   });
 
   it('salva o rascunho dizendo sobre qual versao editou', async () => {

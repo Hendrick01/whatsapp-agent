@@ -197,12 +197,18 @@ export class IdentificacaoService {
       orderBy: { ultimaMensagemEm: 'desc' },
     });
 
+    // Paciente que volta fica na unidade de antes (Lote 5), se ela segue
+    // ativa: o bot nao pergunta de novo e a conversa cai na equipe certa.
+    const unidadeId =
+      aberta || !recorrente ? null : await this.unidadeAnterior(tx, cliente.id);
+
     const conversa = aberta
       ? await this.atualizarConversa(tx, aberta, evento, campanhaId)
       : await tx.conversa.create({
           data: {
             clinicaId,
             clienteId: cliente.id,
+            ...(unidadeId ? { unidadeId } : {}),
             status: precisaTriagem
               ? StatusConversa.BOT
               : StatusConversa.AGUARDANDO,
@@ -249,6 +255,20 @@ export class IdentificacaoService {
       origem,
       campanhaId: campanhaId ?? undefined,
     };
+  }
+
+  /** Unidade ativa da conversa mais recente do paciente que tinha uma. */
+  private async unidadeAnterior(
+    tx: Tx,
+    clienteId: string,
+  ): Promise<string | null> {
+    const anterior = await tx.conversa.findFirst({
+      where: { clienteId, unidade: { is: { ativa: true } } },
+      orderBy: { criadoEm: 'desc' },
+      select: { unidadeId: true },
+    });
+
+    return anterior?.unidadeId ?? null;
   }
 
   /**
