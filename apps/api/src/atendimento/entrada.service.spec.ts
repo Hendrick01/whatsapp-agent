@@ -1,7 +1,10 @@
+import { AssistenteFilaService } from '../assistente/assistente-fila.service';
 import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { FilaService } from '../fila/fila.service';
 import { MidiaQueueService } from '../midia/midia-queue.service';
+import { ROTEIRO_PADRAO } from '../roteiro/roteiro';
+import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EntradaService } from './entrada.service';
 import { IdentificacaoService } from './identificacao.service';
@@ -24,6 +27,7 @@ function identificacaoCom(
   parcial: Partial<{
     duplicada: boolean;
     statusConversa: StatusConversa;
+    novaConversa: boolean;
   }> = {},
 ) {
   return {
@@ -46,6 +50,8 @@ describe('EntradaService', () => {
   const fila = { sugerirAtendente: jest.fn(), sugerirNoRetorno: jest.fn() };
   const midia = { enfileirar: jest.fn() };
   const envio = { enviarTexto: jest.fn() };
+  const roteiro = { doBot: jest.fn() };
+  const assistente = { enfileirarSeLigado: jest.fn() };
 
   const service = new EntradaService(
     identificacao as unknown as IdentificacaoService,
@@ -53,10 +59,13 @@ describe('EntradaService', () => {
     fila as unknown as FilaService,
     midia as unknown as MidiaQueueService,
     envio as unknown as EnvioService,
+    roteiro as unknown as RoteiroService,
+    assistente as unknown as AssistenteFilaService,
   );
 
   beforeEach(() => {
     jest.resetAllMocks();
+    roteiro.doBot.mockResolvedValue(ROTEIRO_PADRAO);
     identificacao.processarMensagem.mockResolvedValue(identificacaoCom());
     triagem.processar.mockResolvedValue({
       acao: 'PERGUNTOU_SERVICO',
@@ -89,6 +98,27 @@ describe('EntradaService', () => {
         expect.stringContaining('já foi para Ana, que te atendeu'),
       );
       expect(triagem.processar).not.toHaveBeenCalled();
+    });
+
+    it('usa o texto que a clinica editou (Lote 3)', async () => {
+      voltou();
+      fila.sugerirNoRetorno.mockResolvedValue({ id: 'ana', nome: 'Ana Paula' });
+      roteiro.doBot.mockResolvedValue({
+        ...ROTEIRO_PADRAO,
+        textos: {
+          ...ROTEIRO_PADRAO.textos,
+          retornoAoAtendente: 'Que bom te ver! A {atendente} já vem.',
+        },
+      });
+
+      await service.processarMensagem(CLINICA, evento);
+
+      expect(roteiro.doBot).toHaveBeenCalledWith(CLINICA);
+      expect(envio.enviarTexto).toHaveBeenCalledWith(
+        CLINICA,
+        'conversa-1',
+        'Que bom te ver! A Ana já vem.',
+      );
     });
 
     it('sem retorno valido, nada e enviado', async () => {
@@ -207,6 +237,47 @@ describe('EntradaService', () => {
     await service.processarMensagem(CLINICA, evento);
 
     expect(triagem.processar).not.toHaveBeenCalled();
+  });
+
+  describe('assistente de IA (Lote 3)', () => {
+    it.each([StatusConversa.AGUARDANDO, StatusConversa.EM_ATENDIMENTO])(
+      'texto do paciente em conversa %s vai para o assistente',
+      async (statusConversa) => {
+        identificacao.processarMensagem.mockResolvedValue(
+          identificacaoCom({ statusConversa, novaConversa: false }),
+        );
+
+        await service.processarMensagem(CLINICA, evento);
+
+        expect(assistente.enfileirarSeLigado).toHaveBeenCalledWith({
+          clinicaId: CLINICA,
+          conversaId: 'conversa-1',
+          mensagemId: 'mensagem-1',
+        });
+      },
+    );
+
+    it('nem durante a triagem, nem em reentrega, nem com midia', async () => {
+      await service.processarMensagem(CLINICA, evento);
+
+      identificacao.processarMensagem.mockResolvedValue(
+        identificacaoCom({
+          statusConversa: StatusConversa.AGUARDANDO,
+          duplicada: true,
+        }),
+      );
+      await service.processarMensagem(CLINICA, evento);
+
+      identificacao.processarMensagem.mockResolvedValue(
+        identificacaoCom({ statusConversa: StatusConversa.AGUARDANDO }),
+      );
+      await service.processarMensagem(CLINICA, {
+        ...evento,
+        tipoMensagem: TipoMensagem.AUDIO,
+      });
+
+      expect(assistente.enfileirarSeLigado).not.toHaveBeenCalled();
+    });
   });
 
   describe('midia (Fase 15)', () => {

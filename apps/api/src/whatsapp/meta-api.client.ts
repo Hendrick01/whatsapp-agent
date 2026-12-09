@@ -271,6 +271,39 @@ export class MetaApiClient {
    * O download da segunda etapa tambem vai com o token: e um endereco do
    * `lookaside.fbsbx.com`, nao um link publico.
    */
+  /**
+   * O numero como esta registrado na Meta, so digitos (Lote 3, QR da
+   * divulgacao). E o formato que vale no link wa.me impresso: com ou sem o
+   * nono digito, conforme o registro (armadilha do erro 131030). Sem token,
+   * `null`: em desenvolvimento nao ha numero de verdade.
+   */
+  async numeroRegistrado(): Promise<string | null> {
+    const { accessToken, phoneNumberId } =
+      this.config.getOrThrow<MetaConfig>('meta');
+
+    if (!accessToken || !phoneNumberId) return null;
+
+    const { resposta, conteudo } = await this.chamar(
+      `https://graph.facebook.com/${VERSAO_GRAPH}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+      lerJson,
+    );
+
+    if (!resposta.ok) {
+      throw new ErroDaMetaApi(
+        'Nao foi possivel consultar o numero na Meta',
+        resposta.status,
+        erroDaResposta(resposta, conteudo).codigo,
+      );
+    }
+
+    const exibido = conteudo.display_phone_number;
+    const digitos =
+      typeof exibido === 'string' ? exibido.replace(/\D/g, '') : '';
+
+    return digitos || null;
+  }
+
   async baixarMidia(mediaId: string): Promise<MidiaBaixada> {
     const { accessToken } = this.config.getOrThrow<MetaConfig>('meta');
 

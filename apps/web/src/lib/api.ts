@@ -7,6 +7,14 @@ import type {
   FeriadosDaClinica,
   RecursosDaClinica,
   RespostaRapida,
+  RoteiroDoBot,
+  RoteiroPublico,
+  PainelDoAssistente,
+  SugestaoDoAssistente,
+  ComparacaoDoAssistente,
+  ModoDoAssistente,
+  AssuntoDoAssistente,
+  VersaoDoRoteiro,
   HorarioAtendimento,
   ConcessaoDeManutencao,
   DesafioDeSegundoFator,
@@ -52,6 +60,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     mensagem: string,
+    /** Corpo da resposta, para quem precisa de mais que a mensagem (Lote 3). */
+    readonly corpo?: unknown,
   ) {
     super(mensagem);
   }
@@ -141,6 +151,7 @@ export async function apiFetch<T>(
     throw new ApiError(
       resposta.status,
       Array.isArray(mensagem) ? mensagem.join(', ') : mensagem,
+      corpo,
     );
   }
 
@@ -331,13 +342,15 @@ export const listarMensagens = (
     `/api/conversas/${id}/mensagens${antesDe ? `?antesDe=${encodeURIComponent(antesDe)}` : ''}`,
   );
 
+/** `sugestaoId`: o atendente tocou "Usar esta resposta" do assistente (Lote 3). */
 export const responderConversa = (
   id: string,
   texto: string,
+  sugestaoId?: string,
 ): Promise<{ mensagemId: string; waMessageId: string }> =>
   apiFetch(`/api/conversas/${id}/mensagens`, {
     method: 'POST',
-    body: JSON.stringify({ texto }),
+    body: JSON.stringify(sugestaoId ? { texto, sugestaoId } : { texto }),
   });
 
 /**
@@ -494,6 +507,77 @@ export const atualizarRespostaRapida = (
 
 export const removerRespostaRapida = (id: string): Promise<void> =>
   apiFetch(`/api/respostas-rapidas/${id}`, { method: 'DELETE' });
+
+// ---------------------------------------------------------------------------
+// Roteiro do bot (Lote 3)
+// ---------------------------------------------------------------------------
+
+export const obterRoteiro = (): Promise<RoteiroPublico> =>
+  apiFetch<RoteiroPublico>('/api/roteiro');
+
+/** `base` é a versão aberta para editar; `null` quando era o padrão. */
+export const salvarRoteiro = (
+  roteiro: RoteiroDoBot,
+  base: number | null,
+): Promise<RoteiroPublico> =>
+  apiFetch('/api/roteiro', {
+    method: 'PUT',
+    body: JSON.stringify({ roteiro, base }),
+  });
+
+export const historicoDoRoteiro = (): Promise<VersaoDoRoteiro[]> =>
+  apiFetch<VersaoDoRoteiro[]>('/api/roteiro/historico');
+
+export const versaoDoRoteiro = (
+  numero: number,
+): Promise<{ numero: number; roteiro: RoteiroDoBot }> =>
+  apiFetch(`/api/roteiro/historico/${numero}`);
+
+export const restaurarRoteiro = (
+  numero: number,
+  base: number | null,
+): Promise<RoteiroPublico> =>
+  apiFetch(`/api/roteiro/historico/${numero}/restaurar`, {
+    method: 'POST',
+    body: JSON.stringify({ base }),
+  });
+
+// ---------------------------------------------------------------------------
+// Assistente de IA (Lote 3)
+// ---------------------------------------------------------------------------
+
+export const obterAssistente = (): Promise<PainelDoAssistente> =>
+  apiFetch<PainelDoAssistente>('/api/assistente');
+
+export const alterarAssistente = (dados: {
+  modo?: ModoDoAssistente;
+  fatos?: Partial<Record<AssuntoDoAssistente, string>>;
+  confirmacoes?: string[];
+}): Promise<PainelDoAssistente> =>
+  apiFetch('/api/assistente', { method: 'PUT', body: JSON.stringify(dados) });
+
+export const comparacaoDoAssistente = (): Promise<ComparacaoDoAssistente> =>
+  apiFetch<ComparacaoDoAssistente>('/api/assistente/comparacao');
+
+export const sugestoesDaConversa = (
+  conversaId: string,
+): Promise<SugestaoDoAssistente[]> =>
+  apiFetch(`/api/assistente/conversas/${conversaId}/sugestoes`);
+
+// ---------------------------------------------------------------------------
+// Divulgação: QR do número e do canal (Lote 3)
+// ---------------------------------------------------------------------------
+
+export const obterDivulgacao = (): Promise<{
+  numero: string | null;
+  aviso: string | null;
+}> => apiFetch('/api/divulgacao');
+
+export const gerarQr = (url: string): Promise<{ url: string; svg: string }> =>
+  apiFetch('/api/divulgacao/qr', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  });
 
 export const listarFila = (): Promise<ItemDaFila[]> =>
   apiFetch<ItemDaFila[]>('/api/fila');

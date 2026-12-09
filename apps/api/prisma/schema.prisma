@@ -210,6 +210,9 @@ model Clinica {
   /// Chaves liga/desliga por clinica (Lote 2): `{ "automacoes": false, ... }`.
   /// Chave ausente vale o padrao do codigo (`src/recursos/recursos.ts`).
   recursos Json?
+  /// Assistente de IA (Lote 3): `{ modo, fatos, confirmacao }`. Nulo =
+  /// desligado. Leitura e validacao em `src/assistente/assistente.ts`.
+  assistente Json?
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
@@ -228,6 +231,8 @@ model Clinica {
   logsAuditoria      LogAuditoria[]
   acessosManutencao  AcessoManutencao[]
   respostasRapidas   RespostaRapida[]
+  roteiroVersoes     RoteiroVersao[]
+  sugestoesDoAssistente SugestaoDoAssistente[]
 
   @@map("clinicas")
 }
@@ -480,9 +485,67 @@ model RespostaRapida {
   @@map("respostas_rapidas")
 }
 
+/// Roteiro do bot editado pela clinica (Lote 3): textos da triagem, lista de
+/// servicos e rotulo da lista. Vale a versao de maior numero; sem nenhuma, o
+/// padrao do codigo. Voltar a uma versao antiga grava uma nova copiada dela, e
+/// o historico nunca e reescrito.
+model RoteiroVersao {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  numero       Int
+  conteudo     Json
+  /// Numero da versao de onde esta foi restaurada.
+  restauradaDe Int?     @map("restaurada_de")
+  /// Sem chave estrangeira: o historico fica mesmo se o usuario sair.
+  autorId      String?  @map("autor_id") @db.Uuid
+  criadoEm     DateTime @default(now()) @map("criado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicaId, numero])
+  @@map("roteiro_versoes")
+}
+
 /// Join explicito em vez de implicito para carregar `clinica_id` (a extension de
 /// tenant nao alcanca tabelas implicitas do Prisma) e para saber quando a tag
 /// foi aplicada.
+/// O que o assistente de IA responderia a uma mensagem do paciente (Lote 3).
+/// Guardada para comparar com o que o atendente respondeu de fato; a
+/// anonimizacao da LGPD apaga as linhas do paciente junto com o texto dele.
+model SugestaoDoAssistente {
+  id         String @id @default(uuid()) @db.Uuid
+  clinicaId  String @map("clinica_id") @db.Uuid
+  conversaId String @map("conversa_id") @db.Uuid
+  /// Mensagem do paciente que pediu a sugestao. Unica: reprocessar nao duplica.
+  mensagemId String @unique @map("mensagem_id") @db.Uuid
+
+  /// Modo da clinica no momento: SOMBRA, COPILOTO ou SOZINHA.
+  modo  String
+  texto String
+  /// Fato fixo que a mensagem pergunta (endereco, horario...), se for um so.
+  assunto String?
+  /// Fato que saiu sozinho, montado do arquivo de fatos (so no modo SOZINHA).
+  enviadaSozinha Boolean @default(false) @map("enviada_sozinha")
+  /// Por que nao saiu sozinha, nas palavras do painel.
+  motivo String?
+  /// Atendente tocou "Usar esta resposta" e enviou (talvez editada).
+  usada Boolean @default(false)
+  /// Primeira resposta do atendente depois da sugestao.
+  respostaDoAtendente String?   @map("resposta_do_atendente")
+  respondidaEm        DateTime? @map("respondida_em")
+  duracaoMs           Int       @map("duracao_ms")
+  criadoEm            DateTime  @default(now()) @map("criado_em")
+
+  clinica  Clinica  @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  conversa Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+  mensagem Mensagem @relation(fields: [mensagemId], references: [id], onDelete: Cascade)
+
+  @@index([conversaId, criadoEm])
+  @@index([clinicaId, criadoEm])
+  @@map("sugestoes_do_assistente")
+}
+
 model ClienteTag {
   clienteId String @map("cliente_id") @db.Uuid
   tagId     String @map("tag_id") @db.Uuid
@@ -571,6 +634,7 @@ model Conversa {
   campanha     Campanha?     @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
   mensagens    Mensagem[]
   agendamentos Agendamento[]
+  sugestoesDoAssistente SugestaoDoAssistente[]
 
   @@index([clinicaId, status, ultimaMensagemEm])
   @@index([clinicaId, atendenteId])
@@ -606,6 +670,9 @@ model Mensagem {
   arquivoUrl  String? @map("arquivo_url")
   arquivoNome String? @map("arquivo_nome")
   arquivoMime String? @map("arquivo_mime")
+  /// Transcricao do audio do paciente (Lote 3), so para a equipe: nunca vai
+  /// ao paciente nem ao assistente de IA. A anonimizacao apaga junto do texto.
+  transcricao String?
 
   /// `id` da mensagem na Cloud API. Unico global porque a Meta ja garante isso,
   /// e e o que torna o webhook da ETP5 idempotente contra reentrega.
@@ -627,6 +694,7 @@ model Mensagem {
   clinica  Clinica  @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
   conversa Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
   usuario  Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  sugestaoDoAssistente SugestaoDoAssistente?
 
   @@index([conversaId, enviadaEm])
   // Serve tambem o custo da Meta por periodo (Lote 1).

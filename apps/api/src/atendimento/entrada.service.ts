@@ -1,15 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { StatusConversa } from '@prisma/client';
+import { StatusConversa, TipoMensagem } from '@prisma/client';
+import { AssistenteFilaService } from '../assistente/assistente-fila.service';
 import { primeiroNomeDoAtendente } from '../conversas/assinatura';
 import { FilaService } from '../fila/fila.service';
 import { MidiaQueueService } from '../midia/midia-queue.service';
+import { textoDoBot } from '../roteiro/roteiro';
+import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import {
   IdentificacaoService,
   ResultadoIdentificacao,
 } from './identificacao.service';
-import { Textos } from './triagem.mensagens';
 import { ResultadoTriagem, TriagemService } from './triagem.service';
 
 export interface ResultadoEntrada {
@@ -39,6 +41,8 @@ export class EntradaService {
     private readonly fila: FilaService,
     private readonly midia: MidiaQueueService,
     private readonly envio: EnvioService,
+    private readonly roteiro: RoteiroService,
+    private readonly assistente: AssistenteFilaService,
   ) {}
 
   async processarMensagem(
@@ -93,6 +97,21 @@ export class EntradaService {
         await this.avisarRetorno(clinicaId, identificacao);
       }
 
+      // Assistente de IA (Lote 3): so texto, e so depois da triagem. Liga
+      // por clinica; desligado, nem enfileira.
+      if (
+        identificacao.mensagemId &&
+        evento.tipoMensagem === TipoMensagem.TEXTO &&
+        (identificacao.statusConversa === StatusConversa.AGUARDANDO ||
+          identificacao.statusConversa === StatusConversa.EM_ATENDIMENTO)
+      ) {
+        await this.assistente.enfileirarSeLigado({
+          clinicaId,
+          conversaId: identificacao.conversaId,
+          mensagemId: identificacao.mensagemId,
+        });
+      }
+
       return { identificacao };
     }
 
@@ -134,7 +153,11 @@ export class EntradaService {
         await this.envio.enviarTexto(
           clinicaId,
           identificacao.conversaId,
-          Textos.retornoAoAtendente(primeiroNomeDoAtendente(atendente.nome)),
+          textoDoBot(
+            await this.roteiro.doBot(clinicaId),
+            'retornoAoAtendente',
+            { atendente: primeiroNomeDoAtendente(atendente.nome) },
+          ),
         );
       }
     } catch (erro) {

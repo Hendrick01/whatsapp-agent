@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { HttpException, Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { MIDIA_QUEUE, MidiaPayload } from '../queue/queue.constants';
+import { TranscricaoService } from '../transcricao/transcricao.service';
 import { MidiaService } from './midia.service';
 
 /**
@@ -19,7 +20,10 @@ import { MidiaService } from './midia.service';
 export class MidiaProcessor extends WorkerHost {
   private readonly logger = new Logger(MidiaProcessor.name);
 
-  constructor(private readonly midia: MidiaService) {
+  constructor(
+    private readonly midia: MidiaService,
+    private readonly transcricao: TranscricaoService,
+  ) {
     super();
   }
 
@@ -36,6 +40,9 @@ export class MidiaProcessor extends WorkerHost {
         this.logger.log(
           `Midia da mensagem ${mensagemId} ignorada: ${resultado.motivo}`,
         );
+      } else {
+        // Audio de paciente com a chave ligada vai para a transcricao (Lote 3).
+        await this.transcricao.aoBaixar(clinicaId, mensagemId);
       }
 
       return { baixada: resultado.baixada };

@@ -33,6 +33,11 @@ export const RECURSOS = {
     descricao:
       'Nome do atendente no começo de cada mensagem, em negrito (*Ana:*)',
   },
+  transcricaoDeAudio: {
+    padrao: false,
+    descricao:
+      'Transcrição dos áudios do paciente, visível só para a equipe. O áudio vai para o servidor de transcrição configurado (TRANSCRICAO_URL)',
+  },
 } as const satisfies Record<string, DefinicaoDeRecurso>;
 
 export type NomeDoRecurso = keyof typeof RECURSOS;

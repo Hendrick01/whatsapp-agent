@@ -1,3 +1,4 @@
+import { AssistenteService } from '../assistente/assistente.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -96,6 +97,7 @@ describe('ConversasService', () => {
   const templates = { buscar: jest.fn() };
   const recursos = { ligado: jest.fn() };
   const midia = { armazenarEnviada: jest.fn(), descartarEnviada: jest.fn() };
+  const assistente = { registrarResposta: jest.fn() };
 
   let service: ConversasService;
 
@@ -125,6 +127,7 @@ describe('ConversasService', () => {
       templates as unknown as TemplatesService,
       recursos as unknown as RecursosService,
       midia as unknown as MidiaService,
+      assistente as unknown as AssistenteService,
     );
     recursos.ligado.mockResolvedValue(false);
     envio.enviarMidia.mockResolvedValue({
@@ -470,6 +473,19 @@ describe('ConversasService', () => {
         CONVERSA,
         '*Ana:*\nBom dia!',
         { remetente: RemetenteMensagem.ATENDENTE, usuarioId: ana.id },
+      );
+    });
+
+    it('liga a resposta a sugestao do assistente, sem a assinatura (Lote 3)', async () => {
+      recursos.ligado.mockResolvedValue(true);
+
+      await service.responder(ana, CONVERSA, 'Bom dia!', 'sugestao-1');
+
+      expect(assistente.registrarResposta).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        'Bom dia!',
+        'sugestao-1',
       );
     });
 

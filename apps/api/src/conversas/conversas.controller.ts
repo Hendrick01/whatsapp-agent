@@ -80,7 +80,7 @@ export class ConversasController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ResponderDto,
   ): Promise<{ mensagemId: string; waMessageId: string }> {
-    return this.conversas.responder(autor, id, dto.texto);
+    return this.conversas.responder(autor, id, dto.texto, dto.sugestaoId);
   }
 
   /**

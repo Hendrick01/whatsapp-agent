@@ -50,6 +50,8 @@ export const MODELOS_POR_CLINICA = [
   'logAuditoria',
   'acessoManutencao',
   'respostaRapida',
+  'roteiroVersao',
+  'sugestaoDoAssistente',
 ] as const;
 
 const MODELOS = new Set<string>(MODELOS_POR_CLINICA);

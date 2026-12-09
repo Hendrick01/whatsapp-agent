@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      Manual da recepção (Lote 3, item 26 do comparativo). Fonte do PDF:
+      edite aqui e gere de novo com `node docs/manual-da-recepcao/gerar-pdf.mjs`.
+      Cada botão citado existe no painel com o mesmo nome; se mudar lá, mude aqui.
+    -->
+    <title>Manual da recepção: atendimento pelo WhatsApp</title>
+    <style>
+      @page {
+        size: A4;
+        margin: 16mm 16mm 18mm;
+      }
+
+      :root {
+        --verde: #128c4a;
+        --verde-claro: #e8f6ee;
+        --texto: #1b2330;
+        --suave: #5b6676;
+        --linha: #d9dee6;
+        --alerta: #fff4e0;
+        --alerta-borda: #e3a33b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        color: var(--texto);
+        font-family: 'Segoe UI', Arial, sans-serif;
+        font-size: 10.5pt;
+        line-height: 1.45;
+      }
+
+      h1 {
+        margin: 0 0 2mm;
+        font-size: 21pt;
+        line-height: 1.15;
+      }
+
+      h2 {
+        margin: 7mm 0 2mm;
+        padding-bottom: 1mm;
+        border-bottom: 2px solid var(--verde);
+        font-size: 13.5pt;
+        break-after: avoid;
+      }
+
+      h3 {
+        margin: 4mm 0 1mm;
+        font-size: 11pt;
+        break-after: avoid;
+      }
+
+      p,
+      ul,
+      ol {
+        margin: 0 0 2.2mm;
+      }
+
+      ul,
+      ol {
+        padding-left: 5.5mm;
+      }
+
+      li {
+        margin-bottom: 1mm;
+      }
+
+      .capa-sub {
+        margin: 0 0 5mm;
+        color: var(--suave);
+        font-size: 11.5pt;
+      }
+
+      .botao {
+        display: inline-block;
+        padding: 0 1.6mm;
+        border: 1px solid var(--linha);
+        border-radius: 1.2mm;
+        background: #f4f6f9;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .tecla {
+        display: inline-block;
+        padding: 0 1.4mm;
+        border: 1px solid #b9c1cc;
+        border-bottom-width: 2px;
+        border-radius: 1mm;
+        font-family: Consolas, monospace;
+        font-size: 9.5pt;
+      }
+
+      .essencial {
+        padding: 3.5mm 5mm;
+        border-radius: 2mm;
+        background: var(--verde-claro);
+        break-inside: avoid;
+      }
+
+      .essencial h2 {
+        margin-top: 0;
+        border: 0;
+      }
+
+      .essencial ol {
+        margin: 0;
+      }
+
+      .alerta {
+        margin: 2.5mm 0;
+        padding: 2.5mm 4mm;
+        border-left: 3px solid var(--alerta-borda);
+        background: var(--alerta);
+        break-inside: avoid;
+      }
+
+      table {
+        width: 100%;
+        margin: 1.5mm 0 3mm;
+        border-collapse: collapse;
+        break-inside: avoid;
+      }
+
+      th,
+      td {
+        padding: 1.4mm 2mm;
+        border: 1px solid var(--linha);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        background: #f4f6f9;
+      }
+
+      td:first-child {
+        width: 30%;
+      }
+
+      .colunas {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5mm;
+      }
+
+      .rodape {
+        margin-top: 8mm;
+        color: var(--suave);
+        font-size: 9pt;
+      }
+
+      section {
+        break-inside: avoid-page;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Manual da recepção</h1>
+    <p class="capa-sub">
+      Atendimento pelo WhatsApp no painel da clínica: o dia a dia, as regras da
+      Meta e o que fazer nos casos delicados.
+    </p>
+
+    <div class="essencial">
+      <h2>O essencial em uma página</h2>
+      <ol>
+        <li>
+          Ao chegar, entre no painel e deixe o seu status em
+          <span class="botao">Disponível</span>. Ligue o som
+          <span class="botao">🔔</span> e, na primeira vez,
+          <span class="botao">Ativar avisos</span>.
+        </li>
+        <li>
+          Olhe a aba <span class="botao">Fila</span>: são os pacientes esperando
+          alguém. Abra a conversa e clique em <span class="botao">Assumir</span>
+          antes de responder.
+        </li>
+        <li>
+          Responda em até 15 minutos. Depois disso a conversa volta sozinha para
+          a fila, para outra pessoa pegar.
+        </li>
+        <li>
+          Digite <span class="tecla">/</span> para usar as respostas rápidas.
+          <span class="tecla">Enter</span> envia;
+          <span class="tecla">Shift</span> + <span class="tecla">Enter</span>
+          pula linha.
+        </li>
+        <li>
+          Passou de 24 horas desde a última mensagem do paciente? Só dá para
+          responder com um modelo aprovado, em
+          <span class="botao">Enviar template</span>. Esse envio é pago.
+        </li>
+        <li>
+          Saúde se resolve com o dentista, não com a recepção: dor forte,
+          sangramento, inchaço ou febre vão para o dentista responsável ou para
+          o telefone da clínica na hora.
+        </li>
+        <li>
+          Vai sair? Use <span class="botao">Devolver à fila</span> nas conversas
+          que ainda estão com você e mude o status para
+          <span class="botao">Indisponível</span>.
+        </li>
+      </ol>
+    </div>
+
+    <section>
+      <h2>1. Entrar e se preparar</h2>
+      <p>
+        Entre com o seu e-mail e a sua senha. Se a sua conta usa verificação em
+        duas etapas, o painel pede também o <strong>Código</strong> do
+        aplicativo autenticador do seu celular. A senha é pessoal: cada pessoa
+        tem a sua, e o painel registra quem respondeu cada mensagem.
+      </p>
+      <ul>
+        <li>
+          <strong>Status:</strong> o botão
+          <span class="botao">Disponível</span> /
+          <span class="botao">Indisponível</span> no alto da tela avisa a equipe
+          se você está atendendo.
+        </li>
+        <li>
+          <strong>Avisos:</strong> o sino <span class="botao">🔔</span> liga e
+          desliga o som de mensagem nova. Em
+          <span class="botao">Ativar avisos</span> o navegador passa a avisar
+          mesmo com o painel em outra aba; aceite quando ele perguntar.
+        </li>
+      </ul>
+
+      <h3>No celular</h3>
+      <p>
+        O painel pode ser instalado como aplicativo. No Android, abra o endereço
+        do painel no Chrome e toque em <strong>Instalar app</strong> (ou no menu
+        ⋮ → <strong>Adicionar à tela inicial</strong>). No iPhone, abra no
+        Safari e toque em <strong>Compartilhar</strong> →
+        <strong>Adicionar à Tela de Início</strong>. No celular o painel mostra
+        uma coisa por vez: a lista ou a conversa. A seta
+        <span class="botao">←</span> volta para a lista.
+      </p>
+      <div class="alerta">
+        O aplicativo não guarda conversa no aparelho: sem internet, ele abre mas
+        não mostra mensagens. Não use celular de outra pessoa e não deixe o
+        painel aberto em aparelho compartilhado.
+      </div>
+    </section>
+
+    <section>
+      <h2>2. A tela de conversas</h2>
+      <p>
+        No computador são três colunas: a <strong>lista</strong> à esquerda, a
+        <strong>conversa</strong> no meio e os
+        <strong>dados do paciente</strong>
+        à direita. A lista tem três abas:
+      </p>
+      <table>
+        <tr>
+          <th>Aba</th>
+          <th>O que mostra</th>
+        </tr>
+        <tr>
+          <td><span class="botao">Fila</span></td>
+          <td>
+            Pacientes esperando alguém da equipe, na ordem de chegada. É por
+            aqui que o dia começa.
+          </td>
+        </tr>
+        <tr>
+          <td><span class="botao">Minhas</span></td>
+          <td>Conversas que você assumiu.</td>
+        </tr>
+        <tr>
+          <td><span class="botao">Todas</span></td>
+          <td>
+            Tudo, inclusive o que está com o robô ("em triagem com o bot") e o
+            que já foi encerrado.
+          </td>
+        </tr>
+      </table>
+      <p>
+        O campo <strong>Buscar por nome ou telefone</strong> encontra qualquer
+        paciente. O robô atende primeiro: ele cumprimenta, pergunta o que a
+        pessoa precisa e passa para a fila quando é assunto da equipe.
+      </p>
+    </section>
+
+    <section>
+      <h2>3. Atender</h2>
+      <ol>
+        <li>
+          Abra a conversa e clique em <span class="botao">Assumir</span>. Antes
+          disso o campo de texto fica bloqueado, para duas pessoas não
+          responderem o mesmo paciente.
+        </li>
+        <li>
+          Escreva e envie com <span class="tecla">Enter</span>. Para usar uma
+          resposta pronta, comece com <span class="tecla">/</span> e o atalho
+          (por exemplo, <span class="tecla">/endereco</span>), escolha com as
+          setas e confirme com <span class="tecla">Enter</span>.
+        </li>
+        <li>
+          Para mandar foto, áudio, vídeo ou documento, use o clipe
+          <span class="botao">📎</span>. O limite é de 16 MB por arquivo.
+        </li>
+        <li>
+          Se outra pessoa da equipe vai continuar, use
+          <span class="botao">Devolver à fila</span>. O botão
+          <span class="botao">Assumir de outro</span> tira a conversa de quem
+          está com ela: use só quando combinado.
+        </li>
+      </ol>
+
+      <h3>O que as marcas da mensagem querem dizer</h3>
+      <table>
+        <tr>
+          <th>Marca</th>
+          <th>Significado</th>
+        </tr>
+        <tr>
+          <td>⏳</td>
+          <td>Saindo do painel.</td>
+        </tr>
+        <tr>
+          <td>✓ e ✓✓</td>
+          <td>Enviada; entregue ou lida no celular do paciente.</td>
+        </tr>
+        <tr>
+          <td>⚠</td>
+          <td>
+            Não chegou. Confira se o paciente ainda está dentro das 24 horas
+            (seção 4) e tente de novo; se repetir, avise o administrador.
+          </td>
+        </tr>
+      </table>
+    </section>
+
+    <section>
+      <h2>4. A regra das 24 horas</h2>
+      <p>
+        A Meta, dona do WhatsApp, só deixa a clínica escrever livremente até 24
+        horas depois da <strong>última mensagem do paciente</strong>. Passado
+        esse prazo, o painel mostra o aviso "Fora da janela de 24 h" e o campo
+        de texto trava. Para retomar o contato:
+      </p>
+      <ul>
+        <li>
+          use <span class="botao">Enviar template</span> e escolha um modelo
+          aprovado pela Meta. Cada envio desses é cobrado da clínica;
+        </li>
+        <li>
+          assim que o paciente responder, a janela abre de novo por 24 horas e o
+          texto livre volta a ser gratuito.
+        </li>
+      </ul>
+      <p>
+        Um modelo marcado como <strong>Pausado pela Meta</strong> não pode ser
+        usado por enquanto: escolha outro ou avise o administrador.
+      </p>
+    </section>
+
+    <section>
+      <h2>5. Dados do paciente, agenda e funil</h2>
+      <div class="colunas">
+        <div>
+          <h3>Dados do paciente</h3>
+          <p>
+            Na coluna da direita: nome, cidade e <strong>Observações</strong>,
+            que só a equipe vê. Clique em <span class="botao">Salvar</span>
+            depois de mudar.
+          </p>
+          <p>
+            Quando o paciente concordar com o uso dos dados dele, clique em
+            <span class="botao">Registrar consentimento do paciente</span>.
+          </p>
+          <h3>Agendar</h3>
+          <p>
+            <span class="botao">Agendar consulta</span>, ainda na coluna da
+            direita, marca direto na agenda do dentista.
+          </p>
+        </div>
+        <div>
+          <h3>Agenda</h3>
+          <p>
+            Na aba <span class="botao">Agenda</span>, atualize cada consulta:
+            Agendado, Confirmado, Compareceu, Faltou ou Cancelado. É isso que
+            alimenta os lembretes e os números do mês.
+          </p>
+          <h3>Kanban</h3>
+          <p>
+            A aba <span class="botao">Kanban</span> mostra em que etapa cada
+            paciente está: Novos Leads, Em Atendimento, Orçamento, Agendado e
+            Concluído. Ao marcar <strong>Perdido</strong>, escolha o motivo: é
+            com ele que a clínica descobre por que perde pacientes.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>6. Ajudas automáticas (quando a clínica liga)</h2>
+      <h3>Transcrição de áudio</h3>
+      <p>
+        Embaixo do áudio aparece o texto do que o paciente falou, para ler em
+        vez de ouvir. A transcrição pode errar nome, número e remédio: na
+        dúvida, ouça o áudio antes de responder.
+      </p>
+      <h3>Sugestão do assistente</h3>
+      <p>
+        Uma nota marcada como <strong>Sugestão do assistente</strong> mostra o
+        que a inteligência artificial responderia. O paciente não vê essa nota.
+        Quando aparece <span class="botao">Usar esta resposta</span>, o texto
+        vai para o campo de mensagem: leia, corrija se for preciso e só então
+        envie. Quem responde pela mensagem é você.
+      </p>
+      <p>
+        Se a clínica liberou respostas automáticas, o assistente responde
+        sozinho apenas endereço, horário, convênios e formas de pagamento, com o
+        texto que a clínica cadastrou, e deixa uma nota avisando. Qualquer outro
+        assunto fica para a equipe.
+      </p>
+    </section>
+
+    <section>
+      <h2>7. Casos delicados</h2>
+      <table>
+        <tr>
+          <th>Situação</th>
+          <th>O que fazer</th>
+        </tr>
+        <tr>
+          <td>Dor forte, sangramento, inchaço, febre, trauma</td>
+          <td>
+            Não oriente remédio nem procedimento pelo WhatsApp. Passe para o
+            dentista na hora ou peça para o paciente ligar para a clínica. Em
+            emergência fora do horário, oriente procurar um pronto-socorro.
+          </td>
+        </tr>
+        <tr>
+          <td>Paciente pede para apagar os dados</td>
+          <td>
+            Responda que o pedido foi registrado e avise o administrador, que
+            faz isso na aba LGPD. Não apague nada por conta própria.
+          </td>
+        </tr>
+        <tr>
+          <td>Pergunta sobre outra pessoa</td>
+          <td>
+            Não passe dado de um paciente para outro, nem para parente, sem a
+            autorização dele. Na dúvida, peça para o próprio paciente falar com
+            a clínica.
+          </td>
+        </tr>
+        <tr>
+          <td>Pedido de senha, código ou dados de cartão</td>
+          <td>
+            A clínica nunca pede isso por mensagem, e a recepção também não. Se
+            alguém pedir em nome da clínica, é golpe: avise o administrador.
+          </td>
+        </tr>
+        <tr>
+          <td>Reclamação ou paciente nervoso</td>
+          <td>
+            Responda com calma, sem discutir por escrito, e chame a supervisão
+            ou o dentista responsável.
+          </td>
+        </tr>
+      </table>
+    </section>
+
+    <section>
+      <h2>8. Quando algo não funciona</h2>
+      <table>
+        <tr>
+          <th>O que aparece</th>
+          <th>O que fazer</th>
+        </tr>
+        <tr>
+          <td>"Assuma a conversa para poder responder"</td>
+          <td>Clique em <span class="botao">Assumir</span>.</td>
+        </tr>
+        <tr>
+          <td>"Fora da janela de 24 h"</td>
+          <td>Use <span class="botao">Enviar template</span> (seção 4).</td>
+        </tr>
+        <tr>
+          <td>A conversa sumiu de "Minhas"</td>
+          <td>
+            Ficou 15 minutos sem resposta e voltou para a fila. Assuma de novo.
+          </td>
+        </tr>
+        <tr>
+          <td>Mensagem nova não toca</td>
+          <td>
+            Confira o sino <span class="botao">🔔</span> e o volume do
+            computador; clique em <span class="botao">Ativar avisos</span>.
+          </td>
+        </tr>
+        <tr>
+          <td>Nada carrega</td>
+          <td>
+            Recarregue a página. Se continuar, a aba
+            <span class="botao">Diagnóstico</span> mostra o que está fora do ar:
+            avise o administrador com uma foto da tela.
+          </td>
+        </tr>
+      </table>
+    </section>
+
+    <p class="rodape">
+      Ao terminar o expediente: devolva à fila o que ficou com você, mude para
+      Indisponível e clique em <span class="botao">Sair</span>.
+    </p>
+  </body>
+</html>

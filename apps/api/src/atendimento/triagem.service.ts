@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EtapaBot, StatusConversa } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { RoteiroDoBot, textoDoBot } from '../roteiro/roteiro';
+import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { escolhaPorTexto } from './escolha-digitada';
@@ -16,9 +18,6 @@ import {
   ID_CONSENTIMENTO_RECUSADO,
   IDADE_MAXIMA,
   IDADE_MINIMA,
-  ROTULO_LISTA,
-  SERVICOS,
-  servicoPorId,
   Textos,
 } from './triagem.mensagens';
 
@@ -56,6 +55,8 @@ export const MAX_TENTATIVAS = 3;
  *     expediente — e ai a Fase 5 abre uma conversa nova.
  *   - **Sempre escala para humano** logo depois da triagem. O bot nao tenta
  *     responder endereco, preco ou convenio na v1.
+ *   - Textos, lista de servicos e rotulo da lista vem do roteiro da clinica
+ *     (Lote 3), lido a cada mensagem: a edicao no painel vale na seguinte.
  *   - Lead organico passa pela mesma triagem do lead pago (ETP1).
  *
  * A maquina de estados vive em `conversas.etapa_bot`, e nao em memoria: cada
@@ -68,6 +69,7 @@ export class TriagemService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly envio: EnvioService,
+    private readonly roteiro: RoteiroService,
   ) {}
 
   async processar(
@@ -116,6 +118,7 @@ export class TriagemService {
       },
     });
 
+    const roteiro = await this.roteiro.doBot(clinicaId);
     const horario = horarioDaClinica(clinica.horarioAtendimento);
     const feriados = feriadosDaClinica(clinica.feriados);
 
@@ -130,6 +133,7 @@ export class TriagemService {
       return this.encerrarForaDeHorario(
         clinicaId,
         conversaId,
+        roteiro,
         clinica.nome,
         proximaAbertura(agora, horario, clinica.fusoHorario, feriados),
       );
@@ -145,9 +149,10 @@ export class TriagemService {
         return this.perguntarProximo(
           clinicaId,
           conversaId,
+          roteiro,
           cliente,
           clinica.nome,
-          Textos.saudacao(clinica.nome),
+          textoDoBot(roteiro, 'saudacao', { clinica: clinica.nome }),
         );
 
       case EtapaBot.AGUARDANDO_CONSENTIMENTO:
@@ -155,22 +160,29 @@ export class TriagemService {
           clinicaId,
           conversa,
           evento,
+          roteiro,
           clinica.nome,
         );
 
       case EtapaBot.AGUARDANDO_NOME:
-        return this.receberNome(clinicaId, conversa, evento, clinica.nome);
+        return this.receberNome(
+          clinicaId,
+          conversa,
+          evento,
+          roteiro,
+          clinica.nome,
+        );
 
       case EtapaBot.AGUARDANDO_IDADE:
-        return this.receberIdade(clinicaId, conversa, evento);
+        return this.receberIdade(clinicaId, conversa, evento, roteiro);
 
       case EtapaBot.AGUARDANDO_TRATAMENTO:
-        return this.receberServico(clinicaId, conversa, evento);
+        return this.receberServico(clinicaId, conversa, evento, roteiro);
 
       default:
         // Estado inesperado (triagem ja concluida com a conversa ainda no bot):
         // escalar e mais seguro do que reiniciar a conversa do zero.
-        return this.escalar(clinicaId, conversaId, cliente.nome, true);
+        return this.escalar(clinicaId, conversaId, roteiro, cliente.nome, true);
     }
   }
 
@@ -181,6 +193,7 @@ export class TriagemService {
   private async perguntarProximo(
     clinicaId: string,
     conversaId: string,
+    roteiro: RoteiroDoBot,
     cliente: {
       nome: string | null;
       idade: number | null;
@@ -219,7 +232,7 @@ export class TriagemService {
       await this.envio.enviarTexto(
         clinicaId,
         conversaId,
-        comAbertura(abertura, Textos.perguntaNome()),
+        comAbertura(abertura, textoDoBot(roteiro, 'perguntaNome')),
       );
       await prisma.conversa.update({
         where: { id: conversaId },
@@ -233,7 +246,10 @@ export class TriagemService {
       await this.envio.enviarTexto(
         clinicaId,
         conversaId,
-        comAbertura(abertura, Textos.perguntaIdade(cliente.nome)),
+        comAbertura(
+          abertura,
+          textoDoBot(roteiro, 'perguntaIdade', { nome: cliente.nome }),
+        ),
       );
       await prisma.conversa.update({
         where: { id: conversaId },
@@ -246,6 +262,7 @@ export class TriagemService {
     return this.perguntarServico(
       clinicaId,
       conversaId,
+      roteiro,
       cliente.nome,
       abertura,
     );
@@ -254,15 +271,19 @@ export class TriagemService {
   private async perguntarServico(
     clinicaId: string,
     conversaId: string,
+    roteiro: RoteiroDoBot,
     nome: string | null,
     abertura?: string,
   ): Promise<ResultadoTriagem> {
     await this.envio.enviarLista(
       clinicaId,
       conversaId,
-      comAbertura(abertura, Textos.perguntaServico(nome ?? undefined)),
-      ROTULO_LISTA,
-      SERVICOS,
+      comAbertura(
+        abertura,
+        textoDoBot(roteiro, 'perguntaServico', { nome: nome ?? undefined }),
+      ),
+      roteiro.rotuloLista,
+      roteiro.servicos,
     );
 
     await this.prisma.paraClinica(clinicaId).conversa.update({
@@ -287,6 +308,7 @@ export class TriagemService {
     clinicaId: string,
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
+    roteiro: RoteiroDoBot,
     nomeClinica: string,
   ): Promise<ResultadoTriagem> {
     const prisma = this.prisma.paraClinica(clinicaId);
@@ -300,6 +322,7 @@ export class TriagemService {
       return this.perguntarProximo(
         clinicaId,
         conversa.id,
+        roteiro,
         { ...conversa.cliente, consentimentoEm: new Date() },
         nomeClinica,
       );
@@ -334,7 +357,13 @@ export class TriagemService {
     }
 
     if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
-      return this.escalar(clinicaId, conversa.id, conversa.cliente.nome, true);
+      return this.escalar(
+        clinicaId,
+        conversa.id,
+        roteiro,
+        conversa.cliente.nome,
+        true,
+      );
     }
 
     await this.envio.enviarBotoes(
@@ -359,6 +388,7 @@ export class TriagemService {
     clinicaId: string,
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
+    roteiro: RoteiroDoBot,
     nomeClinica: string,
   ): Promise<ResultadoTriagem> {
     const nome = normalizarNome(evento.texto);
@@ -367,7 +397,8 @@ export class TriagemService {
       return this.insistir(
         clinicaId,
         conversa,
-        Textos.nomeInvalido(),
+        roteiro,
+        textoDoBot(roteiro, 'nomeInvalido'),
         'PERGUNTOU_NOME',
       );
     }
@@ -382,6 +413,7 @@ export class TriagemService {
     return this.perguntarProximo(
       clinicaId,
       conversa.id,
+      roteiro,
       { ...conversa.cliente, nome },
       nomeClinica,
     );
@@ -391,6 +423,7 @@ export class TriagemService {
     clinicaId: string,
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
+    roteiro: RoteiroDoBot,
   ): Promise<ResultadoTriagem> {
     const idade = interpretarIdade(evento.texto);
 
@@ -398,7 +431,8 @@ export class TriagemService {
       return this.insistir(
         clinicaId,
         conversa,
-        Textos.idadeInvalida(),
+        roteiro,
+        textoDoBot(roteiro, 'idadeInvalida'),
         'PERGUNTOU_IDADE',
       );
     }
@@ -410,32 +444,46 @@ export class TriagemService {
       data: { idade },
     });
 
-    return this.perguntarServico(clinicaId, conversa.id, conversa.cliente.nome);
+    return this.perguntarServico(
+      clinicaId,
+      conversa.id,
+      roteiro,
+      conversa.cliente.nome,
+    );
   }
 
   private async receberServico(
     clinicaId: string,
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
+    roteiro: RoteiroDoBot,
   ): Promise<ResultadoTriagem> {
     // Toque na lista vale pelo id. Texto digitado vale quando casa com uma
     // unica opcao (Lote 2); frase livre e texto ambiguo continuam recusados.
+    // Toque numa lista antiga, de um servico que a clinica tirou, cai no
+    // "nao entendi" e recebe a lista nova.
     const servico = evento.respostaId
-      ? servicoPorId(evento.respostaId)
-      : escolhaPorTexto(evento.texto, SERVICOS);
+      ? roteiro.servicos.find((item) => item.id === evento.respostaId)
+      : escolhaPorTexto(evento.texto, roteiro.servicos);
 
     if (!servico) {
       if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
-        return this.escalar(clinicaId, conversa.id, conversa.cliente.nome, true);
+        return this.escalar(
+          clinicaId,
+          conversa.id,
+          roteiro,
+          conversa.cliente.nome,
+          true,
+        );
       }
 
       await this.envio.enviarTexto(
         clinicaId,
         conversa.id,
-        Textos.servicoInvalido(),
+        textoDoBot(roteiro, 'servicoInvalido'),
       );
 
-      return this.perguntarServicoDeNovo(clinicaId, conversa);
+      return this.perguntarServicoDeNovo(clinicaId, conversa, roteiro);
     }
 
     await this.prisma.paraClinica(clinicaId).cliente.update({
@@ -443,20 +491,29 @@ export class TriagemService {
       data: { tratamento: servico.titulo },
     });
 
-    return this.escalar(clinicaId, conversa.id, conversa.cliente.nome, false);
+    return this.escalar(
+      clinicaId,
+      conversa.id,
+      roteiro,
+      conversa.cliente.nome,
+      false,
+    );
   }
 
   /** Reenvia a lista mantendo a contagem de tentativas. */
   private async perguntarServicoDeNovo(
     clinicaId: string,
     conversa: ConversaEmTriagem,
+    roteiro: RoteiroDoBot,
   ): Promise<ResultadoTriagem> {
     await this.envio.enviarLista(
       clinicaId,
       conversa.id,
-      Textos.perguntaServico(conversa.cliente.nome ?? undefined),
-      ROTULO_LISTA,
-      SERVICOS,
+      textoDoBot(roteiro, 'perguntaServico', {
+        nome: conversa.cliente.nome ?? undefined,
+      }),
+      roteiro.rotuloLista,
+      roteiro.servicos,
     );
 
     await this.prisma.paraClinica(clinicaId).conversa.update({
@@ -474,11 +531,18 @@ export class TriagemService {
   private async insistir(
     clinicaId: string,
     conversa: ConversaEmTriagem,
+    roteiro: RoteiroDoBot,
     texto: string,
     acao: AcaoTriagem,
   ): Promise<ResultadoTriagem> {
     if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
-      return this.escalar(clinicaId, conversa.id, conversa.cliente.nome, true);
+      return this.escalar(
+        clinicaId,
+        conversa.id,
+        roteiro,
+        conversa.cliente.nome,
+        true,
+      );
     }
 
     await this.envio.enviarTexto(clinicaId, conversa.id, texto);
@@ -497,6 +561,7 @@ export class TriagemService {
   private async escalar(
     clinicaId: string,
     conversaId: string,
+    roteiro: RoteiroDoBot,
     nome: string | null,
     semTriagem: boolean,
   ): Promise<ResultadoTriagem> {
@@ -505,7 +570,9 @@ export class TriagemService {
     await this.envio.enviarTexto(
       clinicaId,
       conversaId,
-      semTriagem ? Textos.handoffSemTriagem() : Textos.handoff(nome ?? undefined),
+      semTriagem
+        ? textoDoBot(roteiro, 'handoffSemTriagem')
+        : textoDoBot(roteiro, 'handoff', { nome: nome ?? undefined }),
     );
 
     await this.prisma.paraClinica(clinicaId).conversa.update({
@@ -534,13 +601,21 @@ export class TriagemService {
   private async encerrarForaDeHorario(
     clinicaId: string,
     conversaId: string,
+    roteiro: RoteiroDoBot,
     nomeClinica: string,
     retorno: string | undefined,
   ): Promise<ResultadoTriagem> {
     await this.envio.enviarTexto(
       clinicaId,
       conversaId,
-      Textos.foraDeHorario(nomeClinica, retorno),
+      retorno
+        ? textoDoBot(roteiro, 'foraDeHorario', {
+            clinica: nomeClinica,
+            retorno,
+          })
+        : textoDoBot(roteiro, 'foraDeHorarioSemRetorno', {
+            clinica: nomeClinica,
+          }),
     );
 
     await this.prisma.paraClinica(clinicaId).conversa.update({

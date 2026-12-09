@@ -81,3 +81,34 @@ export interface MidiaPayload {
   clinicaId: string;
   mensagemId: string;
 }
+
+/**
+ * Fila do assistente de IA (Lote 3). Separada porque o modelo pode levar
+ * segundos para responder, e a ingestao nao pode esperar por ele.
+ */
+export const ASSISTENTE_QUEUE = 'assistente';
+
+export const AssistenteJob = {
+  SUGERIR: 'sugerir',
+} as const;
+
+export interface AssistentePayload {
+  clinicaId: string;
+  conversaId: string;
+  mensagemId: string;
+}
+
+/**
+ * Fila da transcricao de audio (Lote 3). Um audio de minutos leva segundos
+ * para transcrever: nao pode segurar a fila de midia.
+ */
+export const TRANSCRICAO_QUEUE = 'transcricao';
+
+export const TranscricaoJob = {
+  TRANSCREVER: 'transcrever',
+} as const;
+
+export interface TranscricaoPayload {
+  clinicaId: string;
+  mensagemId: string;
+}

@@ -185,6 +185,38 @@ describe('MetaApiClient', () => {
     expect(resultado.waMessageId).toContain('SIMULADO');
   });
 
+  describe('numero registrado (Lote 3)', () => {
+    it('le o display_phone_number e devolve so os digitos', async () => {
+      const buscar = jest
+        .fn()
+        .mockResolvedValue(resposta({ display_phone_number: '+55 11 8765-4321' }));
+
+      await expect(
+        cliente(CONFIGURADO, buscar).numeroRegistrado(),
+      ).resolves.toBe('551187654321');
+      expect(buscar.mock.calls[0][0]).toBe(
+        `https://graph.facebook.com/${VERSAO_GRAPH}/109876543210987?fields=display_phone_number`,
+      );
+    });
+
+    it('sem token nem chama a Graph', async () => {
+      const buscar = jest.fn();
+
+      await expect(cliente({}, buscar).numeroRegistrado()).resolves.toBeNull();
+      expect(buscar).not.toHaveBeenCalled();
+    });
+
+    it('erro da Graph sobe como ErroDaMetaApi', async () => {
+      const buscar = jest
+        .fn()
+        .mockResolvedValue(resposta({ error: { code: 100 } }, false, 400));
+
+      await expect(
+        cliente(CONFIGURADO, buscar).numeroRegistrado(),
+      ).rejects.toBeInstanceOf(ErroDaMetaApi);
+    });
+  });
+
   describe('midia do atendente (Lote 2)', () => {
     it('sobe o arquivo em multipart para /{numero}/media e devolve o id', async () => {
       const buscar = jest.fn().mockResolvedValue(resposta({ id: 'media-42' }));

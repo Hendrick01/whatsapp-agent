@@ -20,6 +20,8 @@ const RECURSOS: Record<string, string> = {
     'Paciente que volta em até 7 dias é sugerido a quem o atendeu da última vez, se estiver online, e recebe um aviso',
   nomeDoAtendente:
     'Nome do atendente no começo de cada mensagem, em negrito (*Ana:*)',
+  transcricaoDeAudio:
+    'Transcrição dos áudios do paciente, visível só para a equipe. O áudio vai para o servidor de transcrição configurado (TRANSCRICAO_URL)',
 };
 
 const DIAS: Array<{ chave: string; nome: string }> = [

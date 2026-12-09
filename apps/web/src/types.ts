@@ -268,6 +268,8 @@ export interface MensagemDoPainel {
   arquivoMime: string | null;
   /** O arquivo já está no servidor; falso enquanto o download não terminou. */
   arquivoDisponivel: boolean;
+  /** Transcrição do áudio do paciente, só para a equipe (Lote 3). */
+  transcricao?: string | null;
   statusEntrega: StatusEntrega;
   erro: string | null;
   usuarioId: string | null;
@@ -551,4 +553,129 @@ export interface CampanhaPublica {
   ativa: boolean;
   investimento: number | null;
   leads: number;
+}
+
+// Roteiro do bot (Lote 3)
+
+export type VariavelDoTexto =
+  | 'clinica'
+  | 'nome'
+  | 'atendente'
+  | 'retorno'
+  | 'rotuloLista'
+  | 'idadeMinima'
+  | 'idadeMaxima';
+
+export type ChaveDeTexto =
+  | 'saudacao'
+  | 'perguntaNome'
+  | 'perguntaIdade'
+  | 'perguntaServico'
+  | 'nomeInvalido'
+  | 'idadeInvalida'
+  | 'servicoInvalido'
+  | 'handoff'
+  | 'handoffSemTriagem'
+  | 'retornoAoAtendente'
+  | 'foraDeHorario'
+  | 'foraDeHorarioSemRetorno';
+
+export interface ServicoDoRoteiro {
+  id?: string;
+  titulo: string;
+  descricao?: string;
+}
+
+export interface RoteiroDoBot {
+  textos: Record<ChaveDeTexto, string>;
+  servicos: ServicoDoRoteiro[];
+  rotuloLista: string;
+}
+
+export interface DefinicaoDeTexto {
+  chave: ChaveDeTexto;
+  rotulo: string;
+  quando: string;
+  variaveis: VariavelDoTexto[];
+  maximo: number;
+}
+
+export interface RoteiroPublico {
+  numero: number | null;
+  roteiro: RoteiroDoBot;
+  padrao: RoteiroDoBot;
+  definicoes: DefinicaoDeTexto[];
+  limites: {
+    servicosMaximos: number;
+    tituloMaximo: number;
+    descricaoMaxima: number;
+    rotuloListaMaximo: number;
+  };
+  fixos: {
+    nomeDaClinica: string;
+    consentimento: string;
+    botoesConsentimento: string[];
+  };
+}
+
+export interface VersaoDoRoteiro {
+  numero: number;
+  criadoEm: string;
+  autor: string | null;
+  restauradaDe: number | null;
+  mudancas: string[];
+}
+
+export interface ProblemaDoRoteiro {
+  campo: string;
+  mensagem: string;
+}
+
+// Assistente de IA (Lote 3)
+
+export type ModoDoAssistente = 'DESLIGADO' | 'SOMBRA' | 'COPILOTO' | 'SOZINHA';
+
+export type AssuntoDoAssistente =
+  | 'endereco'
+  | 'horario'
+  | 'convenios'
+  | 'pagamento';
+
+export interface PainelDoAssistente {
+  modo: ModoDoAssistente;
+  fatos: Record<AssuntoDoAssistente, string>;
+  confirmacao: { por: string | null; em: string } | null;
+  servidor: { configurado: boolean; modelo: string | null };
+  podeMudarModo: boolean;
+  assuntos: { chave: AssuntoDoAssistente; rotulo: string }[];
+  confirmacoes: { chave: string; texto: string }[];
+}
+
+export interface SugestaoDoAssistente {
+  id: string;
+  mensagemId: string;
+  modo: Exclude<ModoDoAssistente, 'DESLIGADO'>;
+  texto: string;
+  assunto: AssuntoDoAssistente | null;
+  enviadaSozinha: boolean;
+  /** Por que não saiu sozinha (só no modo SOZINHA). */
+  motivo: string | null;
+  usada: boolean;
+  respondida: boolean;
+  criadoEm: string;
+}
+
+export interface ComparacaoDoAssistente {
+  dias: number;
+  resumo: {
+    sugestoes: number;
+    enviadasSozinha: number;
+    respondidas: number;
+    usadas: number;
+  };
+  itens: (SugestaoDoAssistente & {
+    perguntaDoPaciente: string | null;
+    respostaDoAtendente: string | null;
+    duracaoMs: number;
+  })[];
 }

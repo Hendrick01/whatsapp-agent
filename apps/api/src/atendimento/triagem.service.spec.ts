@@ -1,5 +1,7 @@
 import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ROTEIRO_PADRAO, RoteiroDoBot, textoDoBot } from '../roteiro/roteiro';
+import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { HORARIO_PADRAO } from './horario';
@@ -47,6 +49,7 @@ describe('TriagemService', () => {
     enviarLista: jest.fn(),
     enviarBotoes: jest.fn(),
   };
+  const roteiro = { doBot: jest.fn() };
 
   let service: TriagemService;
 
@@ -93,9 +96,12 @@ describe('TriagemService', () => {
       horarioAtendimento: HORARIO_PADRAO,
     });
 
+    roteiro.doBot.mockResolvedValue(ROTEIRO_PADRAO);
+
     service = new TriagemService(
       prisma as unknown as PrismaService,
       envio as unknown as EnvioService,
+      roteiro as unknown as RoteiroService,
     );
   });
 
@@ -177,12 +183,17 @@ describe('TriagemService', () => {
     it('sem horario calculavel, a mensagem nao promete um retorno inventado', () => {
       // A promessa e omitida no texto; a decisao de quando ela existe esta em
       // proximaAbertura (coberta em horario.spec.ts).
-      expect(Textos.foraDeHorario('Clinica Modelo', undefined)).toContain(
-        'horário comercial',
-      );
-      expect(Textos.foraDeHorario('Clinica Modelo', 'amanhã às 08:00')).toContain(
-        'amanhã às 08:00',
-      );
+      expect(
+        textoDoBot(ROTEIRO_PADRAO, 'foraDeHorarioSemRetorno', {
+          clinica: 'Clinica Modelo',
+        }),
+      ).toContain('horário comercial');
+      expect(
+        textoDoBot(ROTEIRO_PADRAO, 'foraDeHorario', {
+          clinica: 'Clinica Modelo',
+          retorno: 'amanhã às 08:00',
+        }),
+      ).toContain('amanhã às 08:00');
     });
   });
 
@@ -200,9 +211,9 @@ describe('TriagemService', () => {
       // Lote 2, item 13: a saudacao vai no topo da lista, nao num texto antes.
       expect(envio.enviarTexto).not.toHaveBeenCalled();
       expect(envio.enviarLista.mock.calls[0][2]).toBe(
-        `${Textos.saudacao('Clinica Modelo')}
+        `${textoDoBot(ROTEIRO_PADRAO, 'saudacao', { clinica: 'Clinica Modelo' })}
 
-${Textos.perguntaServico('Maria')}`,
+${textoDoBot(ROTEIRO_PADRAO, 'perguntaServico', { nome: 'Maria' })}`,
       );
       expect(resultado).toEqual({
         acao: 'PERGUNTOU_SERVICO',
@@ -272,7 +283,7 @@ ${Textos.perguntaServico('Maria')}`,
       expect(envio.enviarBotoes).toHaveBeenCalledWith(
         CLINICA,
         CONVERSA,
-        `${Textos.saudacao('Clinica Modelo')}
+        `${textoDoBot(ROTEIRO_PADRAO, 'saudacao', { clinica: 'Clinica Modelo' })}
 
 ${Textos.consentimento('Clinica Modelo')}`,
         expect.arrayContaining([
@@ -452,6 +463,81 @@ ${Textos.consentimento('Clinica Modelo')}`,
 
       expect(cliente.update).not.toHaveBeenCalled();
       expect(resultado.acao).toBe('PERGUNTOU_IDADE');
+    });
+  });
+
+  describe('roteiro editado pela clinica (Lote 3)', () => {
+    const editado: RoteiroDoBot = {
+      ...ROTEIRO_PADRAO,
+      textos: {
+        ...ROTEIRO_PADRAO.textos,
+        saudacao: 'Oi! Aqui é a {clinica}.',
+        perguntaServico: '[{nome}, ]o que te traz aqui?',
+        handoff: 'Valeu[, {nome}]! Já chamo alguém.',
+      },
+      servicos: [
+        { id: 'trat_harmonizacao', titulo: 'Harmonização facial' },
+        { id: 'trat_limpeza', titulo: 'Limpeza' },
+      ],
+      rotuloLista: 'Escolher',
+    };
+
+    beforeEach(() => roteiro.doBot.mockResolvedValue(editado));
+
+    it('usa os textos, a lista e o rotulo da clinica', async () => {
+      conversaNoBot(EtapaBot.NAO_INICIADA);
+
+      await service.processar(CLINICA, CONVERSA, evento(), NO_HORARIO);
+
+      expect(roteiro.doBot).toHaveBeenCalledWith(CLINICA);
+      expect(envio.enviarLista).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        'Oi! Aqui é a Clinica Modelo.\n\nMaria, o que te traz aqui?',
+        'Escolher',
+        editado.servicos,
+      );
+    });
+
+    it('toque e texto digitado valem pelos servicos da clinica', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'harmonização' }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: CLIENTE },
+        data: { tratamento: 'Harmonização facial' },
+      });
+      expect(envio.enviarTexto).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        'Valeu, Maria! Já chamo alguém.',
+      );
+    });
+
+    it('toque numa lista antiga, de servico que saiu, recebe a lista nova', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({
+          tipoMensagem: TipoMensagem.INTERATIVO,
+          respostaId: 'trat_implante',
+          texto: 'Implante',
+        }),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_SERVICO');
+      expect(cliente.update).not.toHaveBeenCalled();
+      expect(envio.enviarTexto.mock.calls[0][2]).toContain('"Escolher"');
+      expect(envio.enviarLista.mock.calls[0][4]).toEqual(editado.servicos);
     });
   });
 
