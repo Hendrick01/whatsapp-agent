@@ -15,6 +15,7 @@ import {
   OrigemResolvida,
   resolverOrigem,
 } from './origem';
+import { mascararTelefone } from '../logs/mascarar';
 
 export interface ResultadoIdentificacao {
   clienteId: string;
@@ -425,9 +426,9 @@ export class IdentificacaoService {
     resultado: ResultadoIdentificacao,
   ): void {
     this.logger.log(
-      `${resultado.novoCliente ? 'Lead novo' : 'Cliente recorrente'} ${
-        evento.telefone
-      }: conversa ${resultado.conversaId} (${resultado.statusConversa}), origem ${
+      `${resultado.novoCliente ? 'Lead novo' : 'Cliente recorrente'} ${mascararTelefone(
+        evento.telefone,
+      )}: conversa ${resultado.conversaId} (${resultado.statusConversa}), origem ${
         resultado.origem.rotulo
       } via ${resultado.origem.fonte}`,
     );

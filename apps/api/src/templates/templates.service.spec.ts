@@ -97,6 +97,22 @@ describe('TemplatesService (ETP2/ETP14)', () => {
       expect(template.usadoPorAutomacao).toBe(false);
       expect(template.parametros).toBe(1);
     });
+
+    it('utilidade com cara de oferta vem com aviso (Lote 4)', async () => {
+      templateMensagem.findMany.mockResolvedValue([
+        templateFake(),
+        templateFake({
+          id: 'template-2',
+          nome: 'clareamento',
+          texto: 'Olá, {{1}}! Clareamento com desconto só hoje.',
+        }),
+      ]);
+
+      const [lembrete, oferta] = await criar().listar(CLINICA);
+
+      expect(lembrete.avisoDeCategoria).toBeNull();
+      expect(oferta.avisoDeCategoria).toContain('"desconto"');
+    });
   });
 
   describe('criacao', () => {

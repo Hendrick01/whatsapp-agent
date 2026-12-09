@@ -12,6 +12,7 @@ import {
   RemetenteMensagem,
   StatusAprovacaoMeta,
   StatusConversa,
+  StatusEntrega,
   StatusFunil,
   TipoMensagem,
 } from '@prisma/client';
@@ -200,6 +201,19 @@ describe('ConversasService', () => {
       const [item] = await service.listar(ana);
 
       expect(item.ultimaMensagem).toContain('Áudio');
+    });
+
+    it('nota interna nao entra na previa da lista (Lote 4)', async () => {
+      await service.listar(ana);
+
+      const { mensagens } = conversa.findMany.mock.calls[0][0].include;
+      expect(mensagens.where).toEqual({
+        statusEntrega: { not: StatusEntrega.INTERNA },
+      });
+      expect(mensagens).toMatchObject({
+        orderBy: { enviadaEm: 'desc' },
+        take: 1,
+      });
     });
 
     it('conversa sem mensagem nenhuma nao quebra a lista', async () => {

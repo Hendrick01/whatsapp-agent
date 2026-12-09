@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { LoggerMascarado } from './logs/logger-mascarado';
 import { parserDoWebhook, ROTA_WEBHOOK } from './whatsapp/corpo-webhook';
 
 async function bootstrap(): Promise<void> {
@@ -13,6 +14,10 @@ async function bootstrap(): Promise<void> {
   // bytes e quebra o hash).
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
+    // Mascara de telefone em todo log da API (Lote 4), desde a primeira
+    // linha do boot. Na opcao do create, e nao com bufferLogs + useLogger:
+    // assim nenhum log se perde se o boot cair antes do useLogger.
+    logger: new LoggerMascarado(),
   });
   const config = app.get(ConfigService);
 

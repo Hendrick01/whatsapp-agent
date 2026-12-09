@@ -79,6 +79,23 @@ server {
         proxy_read_timeout 60s;
     }
 
+    # Paginas publicas que a Meta pede para publicar o app (Lote 4): a API
+    # monta o HTML com o operador e os prazos de retencao configurados. Os
+    # cabecalhos de seguranca do painel valem para elas tambem.
+    location = /privacidade {
+        proxy_pass http://api/api/publico/privacidade;
+        include /etc/nginx/incluir/proxy.conf;
+        include /etc/nginx/incluir/seguranca.conf;
+        proxy_read_timeout 10s;
+    }
+
+    location = /exclusao-de-dados {
+        proxy_pass http://api/api/publico/exclusao-de-dados;
+        include /etc/nginx/incluir/proxy.conf;
+        include /etc/nginx/incluir/seguranca.conf;
+        proxy_read_timeout 10s;
+    }
+
     location /api/ {
         proxy_pass http://api;
         include /etc/nginx/incluir/proxy.conf;

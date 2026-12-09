@@ -25,6 +25,7 @@ import { RespostasRapidasModule } from './respostas-rapidas/respostas-rapidas.mo
 import { RoteiroModule } from './roteiro/roteiro.module';
 import { AssistenteModule } from './assistente/assistente.module';
 import { DivulgacaoModule } from './divulgacao/divulgacao.module';
+import { PublicoModule } from './publico/publico.module';
 import { RedisModule } from './redis/redis.module';
 import { SystemModule } from './system/system.module';
 import { TemplatesModule } from './templates/templates.module';
@@ -49,6 +50,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     RoteiroModule,
     AssistenteModule,
     DivulgacaoModule,
+    PublicoModule,
     AuthModule,
     AuditoriaModule,
     UsuariosModule,

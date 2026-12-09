@@ -1,6 +1,12 @@
-import { ArgumentsHost, Catch, HttpException } from '@nestjs/common';
+import { ArgumentsHost, Catch, HttpException, Logger } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import {
+  bancoForaDoAr,
+  ESPERA_SUGERIDA_S,
+  motivoDaQueda,
+  respostaDeBancoFora,
+} from '../prisma/banco-fora';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import {
   detalhesDaRequisicao,
@@ -24,19 +30,53 @@ import { AuditoriaService } from './auditoria.service';
  * Ao contrario do interceptor, o filtro nao filtra por metodo: falha e rara e
  * cada uma diz alguma coisa, entao GET negado tambem entra. Requisicao sem
  * usuario (rota publica, token invalido) fica de fora — nao ha quem registrar.
+ *
+ * Como e o filtro global, e tambem aqui que o Postgres fora do ar vira 503
+ * com `Retry-After` (Lote 4, ver `prisma/banco-fora.ts`). Esse caso nao vai
+ * para a trilha: ela mora no mesmo banco que acabou de cair.
  */
 @Catch()
 export class AuditoriaExceptionFilter extends BaseExceptionFilter {
+  private readonly logger = new Logger(AuditoriaExceptionFilter.name);
+
+  /** Uma linha de log por queda, nao uma por pedido. */
+  private avisouQuedaEm = 0;
+
   constructor(private readonly auditoria: AuditoriaService) {
     super();
   }
 
   catch(excecao: unknown, host: ArgumentsHost): void {
+    if (bancoForaDoAr(excecao)) {
+      this.avisarQueda(excecao);
+
+      if (host.getType() === 'http') {
+        host
+          .switchToHttp()
+          .getResponse<Response>()
+          .setHeader('Retry-After', String(ESPERA_SUGERIDA_S));
+      }
+
+      super.catch(respostaDeBancoFora(), host);
+      return;
+    }
+
     if (host.getType() === 'http') {
       this.registrar(excecao, host);
     }
 
     super.catch(excecao, host);
+  }
+
+  private avisarQueda(excecao: unknown): void {
+    const agora = Date.now();
+
+    if (agora - this.avisouQuedaEm < ESPERA_SUGERIDA_S * 1000) return;
+
+    this.avisouQuedaEm = agora;
+    this.logger.warn(
+      `Postgres indisponivel, respondendo 503: ${motivoDaQueda(excecao)}`,
+    );
   }
 
   private registrar(excecao: unknown, host: ArgumentsHost): void {
@@ -57,8 +97,7 @@ export class AuditoriaExceptionFilter extends BaseExceptionFilter {
       acao: `${requisicao.method} ${rotaDaRequisicao(requisicao)}`,
       recurso: recursoDaRota(requisicao),
       recursoId: null,
-      statusHttp:
-        excecao instanceof HttpException ? excecao.getStatus() : 500,
+      statusHttp: excecao instanceof HttpException ? excecao.getStatus() : 500,
       manutencao: usuario.manutencao === true,
       detalhes: detalhesDaRequisicao(requisicao),
       ip: requisicao.ip ?? null,

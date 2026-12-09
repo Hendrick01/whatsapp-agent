@@ -112,6 +112,11 @@ jobs:
             -H 'Content-Type: application/json' \
             -d '{"email":"admin@clinica.local","senha":"admin12345"}')
           test "$codigo" = "200" || { echo "login pelo Nginx respondeu $codigo"; exit 1; }
+          # Paginas que a Meta pede para publicar o app (Lote 4).
+          for pagina in privacidade exclusao-de-dados; do
+            curl -fsSk "https://localhost:8443/$pagina" | grep -q '<h1>' \
+              || { echo "/$pagina nao respondeu a pagina"; exit 1; }
+          done
 
       - name: Backup e teste de restauracao
         run: |

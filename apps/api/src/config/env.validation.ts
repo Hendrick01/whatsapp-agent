@@ -142,6 +142,14 @@ export const envSchema = z.object({
     .positive()
     .default(60000),
 
+  // Paginas publicas de privacidade e de exclusao de dados (Lote 4): quem
+  // opera o sistema, o documento (CNPJ), o e-mail para pedidos do titular e
+  // o encarregado (DPO). Vazios deixam a pagina com aviso de incompleta.
+  OPERADOR_NOME: z.string().default(''),
+  OPERADOR_DOCUMENTO: z.string().default(''),
+  PRIVACIDADE_CONTATO: z.union([z.literal(''), z.string().email()]).default(''),
+  ENCARREGADO_NOME: z.string().default(''),
+
   // Proxies confiaveis (`1`, `loopback`, uma lista de IPs...). Vazio significa
   // "ninguem": o Express ignora o X-Forwarded-For e usa o IP da conexao. Sem
   // proxy na frente e o unico valor seguro — confiar no cabecalho deixaria
