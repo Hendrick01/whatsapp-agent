@@ -84,6 +84,12 @@ export interface FeriadosDaClinica {
   abre: string[];
 }
 
+/**
+ * Chaves liga/desliga por clínica (Lote 2). As chaves vêm da API; a tela só
+ * conhece os rótulos.
+ */
+export type RecursosDaClinica = Record<string, boolean>;
+
 export interface ConfiguracaoDaClinica {
   id: string;
   nome: string;
@@ -94,6 +100,7 @@ export interface ConfiguracaoDaClinica {
   feriados: FeriadosDaClinica;
   /** Próximos dias fechados por feriado, `AAAA-MM-DD`. */
   proximosFeriados: Array<{ data: string; nome: string }>;
+  recursos: RecursosDaClinica;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
 }

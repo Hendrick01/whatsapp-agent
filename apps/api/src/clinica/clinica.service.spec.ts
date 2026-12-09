@@ -178,6 +178,44 @@ describe('ClinicaService (Fase 14.5)', () => {
     });
   });
 
+  describe('recursos por clinica (Lote 2)', () => {
+    it('clinica que nunca configurou ve os padroes', async () => {
+      const configuracao = await criar().configuracao(CLINICA);
+
+      expect(configuracao.recursos).toEqual({ automacoes: true });
+    });
+
+    it('admin desliga uma chave sem mexer nas outras', async () => {
+      clinica.findUniqueOrThrow.mockResolvedValue(
+        clinicaFake({ recursos: { automacoes: true } }),
+      );
+
+      await criar().atualizar(admin, { recursos: { automacoes: false } });
+
+      expect(clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { recursos: { automacoes: false } },
+        }),
+      );
+    });
+
+    it('supervisor nao liga nem desliga recurso', async () => {
+      await expect(
+        criar().atualizar(supervisor, { recursos: { automacoes: false } }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(clinica.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa chave desconhecida e valor que nao e booleano', async () => {
+      await expect(
+        criar().atualizar(admin, { recursos: { teletransporte: true } }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        criar().atualizar(admin, { recursos: { automacoes: 'nao' } }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
   describe('fuso', () => {
     it('aceita fuso conhecido pelo runtime', async () => {
       await criar().atualizar(admin, { fusoHorario: 'America/Manaus' });

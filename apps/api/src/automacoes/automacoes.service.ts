@@ -11,6 +11,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RecursosService } from '../recursos/recursos.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import {
   HORAS_APOS_FALTA,
@@ -63,7 +64,20 @@ export class AutomacoesService {
     private readonly envio: EnvioService,
     private readonly realtime: RealtimeGateway,
     private readonly config: ConfigService,
+    private readonly recursos: RecursosService,
   ) {}
+
+  /**
+   * Clinicas fora desta varredura pela chave por clinica (Lote 2). Vazio vira
+   * filtro nenhum, para nao mexer na consulta de quem nao desligou nada.
+   */
+  private foraDaVarredura: string[] = [];
+
+  private semAsDesligadas(): { clinicaId?: { notIn: string[] } } {
+    return this.foraDaVarredura.length > 0
+      ? { clinicaId: { notIn: this.foraDaVarredura } }
+      : {};
+  }
 
   /** Interruptor de operacao: permite pausar os envios sem deploy. */
   get ativas(): boolean {
@@ -77,6 +91,9 @@ export class AutomacoesService {
     }
 
     const resultado = ZERADO();
+
+    // Lido a cada varredura: desligar numa clinica vale ja na proxima.
+    this.foraDaVarredura = await this.recursos.clinicasSem('automacoes');
 
     await this.avisarConversasSemResposta(agora, resultado);
     await this.lembrarConsultas(agora, resultado);
@@ -112,6 +129,7 @@ export class AutomacoesService {
 
     const paradas = await this.prisma.paraManutencao().conversa.findMany({
       where: {
+        ...this.semAsDesligadas(),
         status: StatusConversa.AGUARDANDO,
         alertaSemRespostaEm: null,
         ultimaMensagemClienteEm: { not: null, lt: limite },
@@ -170,6 +188,7 @@ export class AutomacoesService {
 
     const consultas = await this.prisma.paraManutencao().agendamento.findMany({
       where: {
+        ...this.semAsDesligadas(),
         status: {
           in: [StatusAgendamento.AGENDADO, StatusAgendamento.CONFIRMADO],
         },
@@ -217,6 +236,7 @@ export class AutomacoesService {
 
     const faltas = await this.prisma.paraManutencao().agendamento.findMany({
       where: {
+        ...this.semAsDesligadas(),
         status: StatusAgendamento.FALTOU,
         followupFaltaEm: null,
         inicioEm: { lt: limite },
@@ -261,6 +281,7 @@ export class AutomacoesService {
 
     const atendidas = await this.prisma.paraManutencao().agendamento.findMany({
       where: {
+        ...this.semAsDesligadas(),
         status: StatusAgendamento.ATENDIDO,
         pesquisaEnviadaEm: null,
         inicioEm: { lt: limite },

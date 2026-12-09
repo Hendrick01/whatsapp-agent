@@ -5,6 +5,7 @@ import type {
   CampanhaPublica,
   ConfiguracaoDaClinica,
   FeriadosDaClinica,
+  RecursosDaClinica,
   HorarioAtendimento,
   ConcessaoDeManutencao,
   DesafioDeSegundoFator,
@@ -376,6 +377,7 @@ export const salvarConfiguracaoDaClinica = (dados: {
   fusoHorario?: string;
   horarioAtendimento?: HorarioAtendimento;
   feriados?: FeriadosDaClinica;
+  recursos?: Partial<RecursosDaClinica>;
   metaPhoneNumberId?: string;
   metaWabaId?: string;
 }): Promise<ConfiguracaoDaClinica> =>
@@ -552,6 +554,8 @@ export const criarDentista = (dados: {
 
 export const listarAutomacoes = (): Promise<{
   ativas: boolean;
+  /** Chave da clínica (Lote 2); só vale com `ativas` também ligado. */
+  ativasNaClinica: boolean;
   regras: RegraDeAutomacao[];
 }> => apiFetch('/api/automacoes');
 

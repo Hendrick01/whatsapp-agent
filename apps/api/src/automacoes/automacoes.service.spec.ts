@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RecursosService } from '../recursos/recursos.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { AutomacoesService } from './automacoes.service';
 import { primeiroNome, REGRAS } from './regras';
@@ -88,6 +89,7 @@ describe('AutomacoesService', () => {
   const envio = { enviarTemplate: jest.fn() };
   const realtime = { broadcastParaClinica: jest.fn() };
   const config = { get: jest.fn() };
+  const recursos = { clinicasSem: jest.fn() };
 
   let service: AutomacoesService;
 
@@ -112,12 +114,14 @@ describe('AutomacoesService', () => {
       simulado: true,
     });
     config.get.mockReturnValue('true');
+    recursos.clinicasSem.mockResolvedValue([]);
 
     service = new AutomacoesService(
       prisma as unknown as PrismaService,
       envio as unknown as EnvioService,
       realtime as unknown as RealtimeGateway,
       config as unknown as ConfigService,
+      recursos as unknown as RecursosService,
     );
   });
 
@@ -387,6 +391,35 @@ describe('AutomacoesService', () => {
       expect(resultado.AVISO_SEM_RESPOSTA).toBe(0);
       expect(manutencao.conversa.findMany).not.toHaveBeenCalled();
       expect(envio.enviarTemplate).not.toHaveBeenCalled();
+    });
+
+    it('clinica com a chave desligada sai de todas as regras (Lote 2)', async () => {
+      recursos.clinicasSem.mockResolvedValue(['clinica-desligada']);
+
+      await service.executar(AGORA);
+
+      expect(recursos.clinicasSem).toHaveBeenCalledWith('automacoes');
+      for (const chamada of [
+        ...manutencao.conversa.findMany.mock.calls,
+        ...manutencao.agendamento.findMany.mock.calls,
+      ]) {
+        expect(chamada[0].where.clinicaId).toEqual({
+          notIn: ['clinica-desligada'],
+        });
+      }
+      // Conversa sem resposta + lembrete + falta + pesquisa.
+      expect(
+        manutencao.conversa.findMany.mock.calls.length +
+          manutencao.agendamento.findMany.mock.calls.length,
+      ).toBe(4);
+    });
+
+    it('sem clinica desligada, a consulta fica como antes', async () => {
+      await service.executar(AGORA);
+
+      expect(
+        manutencao.conversa.findMany.mock.calls[0][0].where,
+      ).not.toHaveProperty('clinicaId');
     });
 
     it('sem a variavel definida, as automacoes ficam ligadas', async () => {

@@ -35,6 +35,7 @@ function configuracao(parcial: Partial<Configuracao> = {}): Configuracao {
       fechada: ['01-25', '2026-12-24'],
       abre: [],
     },
+    recursos: { automacoes: true },
     proximosFeriados: [
       { data: '2026-12-24', nome: 'Feriado da clínica' },
       { data: '2026-12-25', nome: 'Natal' },
@@ -138,6 +139,35 @@ describe('ConfiguracaoDaClinica (Fase 14.5)', () => {
       await screen.findByText('As janelas do dia 1 se sobrepoem'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Segunda')).toBeChecked();
+  });
+
+  describe('recursos (Lote 2)', () => {
+    it('admin desliga as automações só desta clínica', async () => {
+      render(<ConfiguracaoDaClinica ehAdmin />);
+
+      await userEvent.click(await screen.findByLabelText(/^Automações:/));
+      await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+      await waitFor(() =>
+        expect(
+          vi.mocked(api.salvarConfiguracaoDaClinica).mock.calls[0][0].recursos,
+        ).toEqual({ automacoes: false }),
+      );
+    });
+
+    it('supervisor não vê nem manda as chaves', async () => {
+      render(<ConfiguracaoDaClinica ehAdmin={false} />);
+
+      await screen.findByLabelText('Segunda');
+      expect(screen.queryByText('Recursos')).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+      await waitFor(() =>
+        expect(
+          vi.mocked(api.salvarConfiguracaoDaClinica).mock.calls[0][0].recursos,
+        ).toBeUndefined(),
+      );
+    });
   });
 
   describe('feriados (Lote 1)', () => {

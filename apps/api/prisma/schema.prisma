@@ -196,6 +196,9 @@ model Clinica {
   /// Nulo = fecha nos feriados nacionais. Feriado fecha o dia inteiro, por
   /// cima do horario da semana.
   feriados Json?
+  /// Chaves liga/desliga por clinica (Lote 2): `{ "automacoes": false, ... }`.
+  /// Chave ausente vale o padrao do codigo (`src/recursos/recursos.ts`).
+  recursos Json?
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
