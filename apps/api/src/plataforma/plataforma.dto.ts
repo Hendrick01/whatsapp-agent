@@ -9,6 +9,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { FORMATO_DO_MES } from './uso';
 
 /** Ids da Meta sao so digitos. */
 const ID_DA_META = /^\d{5,30}$/;
@@ -18,6 +19,13 @@ const ID_DA_META = /^\d{5,30}$/;
  * token so entra: para tirar, `removerToken`, e a empresa volta a usar o da
  * plataforma.
  */
+/** Mes do uso e custo (Lote 9). Ausente = mes corrente em Sao Paulo. */
+export class UsoDoMesDto {
+  @IsOptional()
+  @Matches(FORMATO_DO_MES, { message: 'Mês no formato AAAA-MM' })
+  mes?: string;
+}
+
 /** Ativar ou desativar uma empresa (Lote 8). */
 export class SituacaoDaEmpresaDto {
   @IsBoolean()

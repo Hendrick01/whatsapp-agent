@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Auditar } from '../auditoria/auditoria.decorators';
@@ -18,6 +19,7 @@ import { OperadorGuard } from './operador.guard';
 import {
   NovaEmpresaDto,
   SituacaoDaEmpresaDto,
+  UsoDoMesDto,
   WhatsappDaEmpresaDto,
 } from './plataforma.dto';
 import {
@@ -25,6 +27,7 @@ import {
   EmpresaDaPlataforma,
   PlataformaService,
 } from './plataforma.service';
+import { UsoDaPlataformaService, UsoDoMes } from './uso.service';
 import { WhatsappDaEmpresaService } from './whatsapp-da-empresa.service';
 
 /**
@@ -39,7 +42,14 @@ export class PlataformaController {
   constructor(
     private readonly plataforma: PlataformaService,
     private readonly whatsapp: WhatsappDaEmpresaService,
+    private readonly uso: UsoDaPlataformaService,
   ) {}
+
+  /** Uso e custo de todas as empresas no mes (Lote 9). */
+  @Get('uso')
+  usoDoMes(@Query() dto: UsoDoMesDto): Promise<UsoDoMes> {
+    return this.uso.doMes(dto.mes);
+  }
 
   @Get('empresas')
   listar(): Promise<EmpresaDaPlataforma[]> {
