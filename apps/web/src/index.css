@@ -1730,3 +1730,205 @@ audio.anexo {
   padding: 0.2rem 0.55rem;
   font-size: 0.8rem;
 }
+
+/* Roteiro do bot (Lote 3, item 21) */
+.roteiro-colunas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21rem;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .roteiro-colunas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.roteiro-texto {
+  margin-bottom: 1rem;
+}
+
+.roteiro-texto label,
+.roteiro-servicos label,
+.roteiro-previa label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.roteiro-texto > .muted {
+  margin: 0.15rem 0 0.35rem;
+}
+
+.roteiro-texto textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+}
+
+.roteiro-texto textarea[aria-invalid='true'] {
+  border-color: var(--down, #ef4444);
+}
+
+.roteiro-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 0.25rem;
+}
+
+.roteiro-servicos {
+  border: 1px solid var(--border);
+  border-radius: var(--raio-g);
+  padding: 0.75rem 1rem;
+}
+
+.roteiro-servicos ol {
+  padding-left: 1.25rem;
+}
+
+.roteiro-servico {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.roteiro-servico input:first-child {
+  flex: 1 1 10rem;
+}
+
+.roteiro-servico input:nth-child(2) {
+  flex: 2 1 14rem;
+}
+
+.roteiro-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+
+.roteiro-historico ul {
+  list-style: none;
+  padding: 0;
+}
+
+.roteiro-historico li {
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0;
+}
+
+.roteiro-previa {
+  position: sticky;
+  top: 1rem;
+}
+
+.roteiro-previa select {
+  margin: 0.25rem 0 0.75rem;
+}
+
+/* Prévia no formato do celular: cores do WhatsApp, não as do painel. */
+.celular {
+  width: 100%;
+  max-width: 21rem;
+  border: 8px solid #111827;
+  border-radius: 1.75rem;
+  overflow: hidden;
+  background: #efeae2;
+  color: #111b21;
+  font-size: 0.85rem;
+}
+
+.celular-topo {
+  background: #008069;
+  color: #fff;
+  padding: 0.6rem 0.9rem;
+  font-weight: 600;
+}
+
+.celular-conversa {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem 0.6rem;
+  max-height: 34rem;
+  overflow-y: auto;
+}
+
+.bolha {
+  max-width: 85%;
+  border-radius: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  box-shadow: 0 1px 0.5px rgb(0 0 0 / 13%);
+}
+
+.bolha p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bolha-clinica {
+  align-self: flex-start;
+  background: #fff;
+}
+
+.bolha-paciente {
+  align-self: flex-end;
+  background: #d9fdd3;
+}
+
+.bolha-botoes {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0.4rem -0.6rem -0.4rem;
+  border-top: 1px solid #e9edef;
+}
+
+.bolha-botoes span {
+  padding: 0.45rem;
+  text-align: center;
+  color: #027eb5;
+  font-weight: 500;
+}
+
+.celular-nota {
+  align-self: center;
+  margin: 0.4rem 0 0;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.4rem;
+  background: #ffeecd;
+  color: #54656f;
+  font-size: 0.72rem;
+}
+
+.celular-lista {
+  align-self: flex-start;
+  width: 85%;
+  margin: 0;
+  padding: 0.25rem 0;
+  list-style: none;
+  border-radius: 0.6rem;
+  background: #fff;
+}
+
+.celular-lista li {
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0.7rem;
+  border-bottom: 1px solid #e9edef;
+}
+
+.celular-lista li:last-child {
+  border-bottom: none;
+}
+
+.celular-lista span {
+  color: #667781;
+  font-size: 0.75rem;
+}

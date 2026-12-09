@@ -3,13 +3,14 @@ import { StatusConversa } from '@prisma/client';
 import { primeiroNomeDoAtendente } from '../conversas/assinatura';
 import { FilaService } from '../fila/fila.service';
 import { MidiaQueueService } from '../midia/midia-queue.service';
+import { textoDoBot } from '../roteiro/roteiro';
+import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import {
   IdentificacaoService,
   ResultadoIdentificacao,
 } from './identificacao.service';
-import { Textos } from './triagem.mensagens';
 import { ResultadoTriagem, TriagemService } from './triagem.service';
 
 export interface ResultadoEntrada {
@@ -39,6 +40,7 @@ export class EntradaService {
     private readonly fila: FilaService,
     private readonly midia: MidiaQueueService,
     private readonly envio: EnvioService,
+    private readonly roteiro: RoteiroService,
   ) {}
 
   async processarMensagem(
@@ -134,7 +136,11 @@ export class EntradaService {
         await this.envio.enviarTexto(
           clinicaId,
           identificacao.conversaId,
-          Textos.retornoAoAtendente(primeiroNomeDoAtendente(atendente.nome)),
+          textoDoBot(
+            await this.roteiro.doBot(clinicaId),
+            'retornoAoAtendente',
+            { atendente: primeiroNomeDoAtendente(atendente.nome) },
+          ),
         );
       }
     } catch (erro) {

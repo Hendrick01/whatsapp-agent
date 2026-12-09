@@ -2,6 +2,8 @@ import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { FilaService } from '../fila/fila.service';
 import { MidiaQueueService } from '../midia/midia-queue.service';
+import { ROTEIRO_PADRAO } from '../roteiro/roteiro';
+import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EntradaService } from './entrada.service';
 import { IdentificacaoService } from './identificacao.service';
@@ -46,6 +48,7 @@ describe('EntradaService', () => {
   const fila = { sugerirAtendente: jest.fn(), sugerirNoRetorno: jest.fn() };
   const midia = { enfileirar: jest.fn() };
   const envio = { enviarTexto: jest.fn() };
+  const roteiro = { doBot: jest.fn() };
 
   const service = new EntradaService(
     identificacao as unknown as IdentificacaoService,
@@ -53,10 +56,12 @@ describe('EntradaService', () => {
     fila as unknown as FilaService,
     midia as unknown as MidiaQueueService,
     envio as unknown as EnvioService,
+    roteiro as unknown as RoteiroService,
   );
 
   beforeEach(() => {
     jest.resetAllMocks();
+    roteiro.doBot.mockResolvedValue(ROTEIRO_PADRAO);
     identificacao.processarMensagem.mockResolvedValue(identificacaoCom());
     triagem.processar.mockResolvedValue({
       acao: 'PERGUNTOU_SERVICO',
@@ -89,6 +94,27 @@ describe('EntradaService', () => {
         expect.stringContaining('já foi para Ana, que te atendeu'),
       );
       expect(triagem.processar).not.toHaveBeenCalled();
+    });
+
+    it('usa o texto que a clinica editou (Lote 3)', async () => {
+      voltou();
+      fila.sugerirNoRetorno.mockResolvedValue({ id: 'ana', nome: 'Ana Paula' });
+      roteiro.doBot.mockResolvedValue({
+        ...ROTEIRO_PADRAO,
+        textos: {
+          ...ROTEIRO_PADRAO.textos,
+          retornoAoAtendente: 'Que bom te ver! A {atendente} já vem.',
+        },
+      });
+
+      await service.processarMensagem(CLINICA, evento);
+
+      expect(roteiro.doBot).toHaveBeenCalledWith(CLINICA);
+      expect(envio.enviarTexto).toHaveBeenCalledWith(
+        CLINICA,
+        'conversa-1',
+        'Que bom te ver! A Ana já vem.',
+      );
     });
 
     it('sem retorno valido, nada e enviado', async () => {

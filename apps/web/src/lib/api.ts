@@ -7,6 +7,9 @@ import type {
   FeriadosDaClinica,
   RecursosDaClinica,
   RespostaRapida,
+  RoteiroDoBot,
+  RoteiroPublico,
+  VersaoDoRoteiro,
   HorarioAtendimento,
   ConcessaoDeManutencao,
   DesafioDeSegundoFator,
@@ -52,6 +55,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     mensagem: string,
+    /** Corpo da resposta, para quem precisa de mais que a mensagem (Lote 3). */
+    readonly corpo?: unknown,
   ) {
     super(mensagem);
   }
@@ -141,6 +146,7 @@ export async function apiFetch<T>(
     throw new ApiError(
       resposta.status,
       Array.isArray(mensagem) ? mensagem.join(', ') : mensagem,
+      corpo,
     );
   }
 
@@ -494,6 +500,40 @@ export const atualizarRespostaRapida = (
 
 export const removerRespostaRapida = (id: string): Promise<void> =>
   apiFetch(`/api/respostas-rapidas/${id}`, { method: 'DELETE' });
+
+// ---------------------------------------------------------------------------
+// Roteiro do bot (Lote 3)
+// ---------------------------------------------------------------------------
+
+export const obterRoteiro = (): Promise<RoteiroPublico> =>
+  apiFetch<RoteiroPublico>('/api/roteiro');
+
+/** `base` é a versão aberta para editar; `null` quando era o padrão. */
+export const salvarRoteiro = (
+  roteiro: RoteiroDoBot,
+  base: number | null,
+): Promise<RoteiroPublico> =>
+  apiFetch('/api/roteiro', {
+    method: 'PUT',
+    body: JSON.stringify({ roteiro, base }),
+  });
+
+export const historicoDoRoteiro = (): Promise<VersaoDoRoteiro[]> =>
+  apiFetch<VersaoDoRoteiro[]>('/api/roteiro/historico');
+
+export const versaoDoRoteiro = (
+  numero: number,
+): Promise<{ numero: number; roteiro: RoteiroDoBot }> =>
+  apiFetch(`/api/roteiro/historico/${numero}`);
+
+export const restaurarRoteiro = (
+  numero: number,
+  base: number | null,
+): Promise<RoteiroPublico> =>
+  apiFetch(`/api/roteiro/historico/${numero}/restaurar`, {
+    method: 'POST',
+    body: JSON.stringify({ base }),
+  });
 
 export const listarFila = (): Promise<ItemDaFila[]> =>
   apiFetch<ItemDaFila[]>('/api/fila');

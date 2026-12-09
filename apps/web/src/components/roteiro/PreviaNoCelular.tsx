@@ -1,0 +1,159 @@
+import { formatarComoWhatsapp, textoDoBot } from '../../lib/roteiro';
+import type { RoteiroDoBot, RoteiroPublico } from '../../types';
+
+export type Cena = 'triagem' | 'foraDeHorario' | 'avisos';
+
+export const CENAS: { valor: Cena; rotulo: string }[] = [
+  { valor: 'triagem', rotulo: 'Triagem completa' },
+  { valor: 'foraDeHorario', rotulo: 'Fora do horário' },
+  { valor: 'avisos', rotulo: 'Respostas que o bot não entende' },
+];
+
+type Fala =
+  | { de: 'clinica'; texto: string; botoes?: string[]; lista?: string }
+  | { de: 'paciente'; texto: string }
+  | { de: 'nota'; texto: string }
+  | { de: 'lista'; itens: { titulo: string; descricao?: string }[] };
+
+const NOME = 'Maria';
+
+/**
+ * Prévia no formato do celular (Lote 3, item 21): a conversa como o paciente
+ * vê, com os textos do rascunho e o nome de exemplo "Maria". O consentimento
+ * entra como a clínica não pode mudar.
+ */
+export function PreviaNoCelular({
+  roteiro,
+  fixos,
+  cena,
+}: {
+  roteiro: RoteiroDoBot;
+  fixos: RoteiroPublico['fixos'];
+  cena: Cena;
+}) {
+  const clinica = fixos.nomeDaClinica;
+  const falas = montarCena(cena, roteiro, fixos);
+
+  return (
+    <div className="celular" aria-label="Prévia no celular">
+      <div className="celular-topo">{clinica}</div>
+      <div className="celular-conversa">
+        {falas.map((fala, indice) => (
+          <FalaNaTela key={indice} fala={fala} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function montarCena(
+  cena: Cena,
+  roteiro: RoteiroDoBot,
+  fixos: RoteiroPublico['fixos'],
+): Fala[] {
+  const clinica = fixos.nomeDaClinica;
+  const t = (
+    chave: Parameters<typeof textoDoBot>[1],
+    valores: Parameters<typeof textoDoBot>[2] = {},
+  ) => textoDoBot(roteiro, chave, { clinica, ...valores });
+  const primeiro = roteiro.servicos[0]?.titulo ?? '';
+
+  if (cena === 'foraDeHorario') {
+    return [
+      { de: 'paciente', texto: 'Oi, boa noite!' },
+      {
+        de: 'clinica',
+        texto: t('foraDeHorario', { retorno: 'amanhã às 08:00' }),
+      },
+      { de: 'nota', texto: 'Quando o horário não permite calcular a volta:' },
+      { de: 'clinica', texto: t('foraDeHorarioSemRetorno') },
+    ];
+  }
+
+  if (cena === 'avisos') {
+    return [
+      { de: 'clinica', texto: t('perguntaNome') },
+      { de: 'paciente', texto: '123' },
+      { de: 'clinica', texto: t('nomeInvalido') },
+      { de: 'nota', texto: 'Na idade:' },
+      { de: 'paciente', texto: 'não sei' },
+      { de: 'clinica', texto: t('idadeInvalida') },
+      { de: 'nota', texto: 'Na lista de serviços:' },
+      { de: 'paciente', texto: 'quero marcar' },
+      { de: 'clinica', texto: t('servicoInvalido') },
+      { de: 'nota', texto: 'Depois de três tentativas:' },
+      { de: 'clinica', texto: t('handoffSemTriagem') },
+      { de: 'nota', texto: 'Paciente que volta e cai com quem o atendeu:' },
+      { de: 'clinica', texto: t('retornoAoAtendente', { atendente: 'Ana' }) },
+    ];
+  }
+
+  return [
+    { de: 'paciente', texto: 'Oi, vi o anúncio de vocês' },
+    {
+      de: 'clinica',
+      texto: `${t('saudacao')}\n\n${fixos.consentimento}`,
+      botoes: fixos.botoesConsentimento,
+    },
+    { de: 'paciente', texto: fixos.botoesConsentimento[0] ?? 'Aceito' },
+    { de: 'clinica', texto: t('perguntaNome') },
+    { de: 'paciente', texto: NOME },
+    { de: 'clinica', texto: t('perguntaIdade', { nome: NOME }) },
+    { de: 'paciente', texto: '34' },
+    {
+      de: 'clinica',
+      texto: t('perguntaServico', { nome: NOME }),
+      lista: roteiro.rotuloLista,
+    },
+    { de: 'lista', itens: roteiro.servicos },
+    { de: 'paciente', texto: primeiro },
+    { de: 'clinica', texto: t('handoff', { nome: NOME }) },
+  ];
+}
+
+function FalaNaTela({ fala }: { fala: Fala }) {
+  if (fala.de === 'nota') {
+    return <p className="celular-nota">{fala.texto}</p>;
+  }
+
+  if (fala.de === 'lista') {
+    return (
+      <ul className="celular-lista" aria-label="Lista aberta">
+        {fala.itens.map((item, indice) => (
+          <li key={indice}>
+            <strong>{item.titulo || '(sem nome)'}</strong>
+            {item.descricao && <span>{item.descricao}</span>}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  return (
+    <div className={`bolha bolha-${fala.de}`}>
+      <p>
+        {formatarComoWhatsapp(fala.texto).map((trecho, indice) =>
+          trecho.negrito ? (
+            <strong key={indice}>{trecho.texto}</strong>
+          ) : trecho.italico ? (
+            <em key={indice}>{trecho.texto}</em>
+          ) : (
+            <span key={indice}>{trecho.texto}</span>
+          ),
+        )}
+      </p>
+      {fala.de === 'clinica' && fala.botoes && (
+        <div className="bolha-botoes">
+          {fala.botoes.map((botao) => (
+            <span key={botao}>{botao}</span>
+          ))}
+        </div>
+      )}
+      {fala.de === 'clinica' && fala.lista && (
+        <div className="bolha-botoes">
+          <span>☰ {fala.lista}</span>
+        </div>
+      )}
+    </div>
+  );
+}

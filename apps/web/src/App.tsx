@@ -15,6 +15,7 @@ import { ConfiguracaoDaClinica } from './components/clinica/ConfiguracaoDaClinic
 import { Seguranca } from './components/seguranca/Seguranca';
 import { TrocarSenha } from './components/seguranca/TrocarSenha';
 import { RespostasRapidasCard } from './components/respostas/RespostasRapidasCard';
+import { RoteiroDoBotCard } from './components/roteiro/RoteiroDoBotCard';
 import { TemplatesCard } from './components/templates/TemplatesCard';
 import { UsuariosCard } from './components/UsuariosCard';
 import { useAuth } from './contexts/AuthContext';
@@ -235,6 +236,9 @@ function Diagnostico() {
       {podeVerEquipe && (
         <ConfiguracaoDaClinica ehAdmin={usuario?.papel === 'ADMIN'} />
       )}
+      {/* Logo abaixo do card Clínica: horário e feriados decidem quando o bot
+          fala, e o roteiro decide o que ele fala (Lote 3). */}
+      {podeVerEquipe && <RoteiroDoBotCard />}
       <AutomacoesCard />
       {/* Templates ficam ao lado das automacoes porque sao o mesmo assunto: o
           que o sistema envia em nome da clinica. Sem template aprovado, tres

@@ -1,0 +1,549 @@
+import { normalizar } from '../atendimento/escolha-digitada';
+import {
+  IDADE_MAXIMA,
+  IDADE_MINIMA,
+  ROTULO_LISTA,
+  SERVICOS,
+  Textos,
+} from '../atendimento/triagem.mensagens';
+
+/**
+ * Roteiro do bot editavel por clinica (Lote 3, item 21 do comparativo com o
+ * guia): os textos da triagem, a lista de servicos e o rotulo do botao da
+ * lista. A Fase 6 deixou isso fixo no codigo "ate a versao SaaS".
+ *
+ * Os textos sao modelos com variaveis entre chaves (`{nome}`) e trechos
+ * opcionais entre colchetes: `[Obrigado, {nome}! ]Qual a sua idade?` some com
+ * o agradecimento quando o paciente ainda nao disse o nome. Isso substitui os
+ * `nome ? ... : ...` que os textos tinham no codigo.
+ *
+ * O consentimento (ETP15) nao entra aqui de proposito: ele e a prova do aceite
+ * informado, e mudar o que o paciente aceitou e decisao juridica, nao de
+ * recepcao. Fica no codigo, versionado com ele.
+ */
+
+export type VariavelDoTexto =
+  | 'clinica'
+  | 'nome'
+  | 'atendente'
+  | 'retorno'
+  | 'rotuloLista'
+  | 'idadeMinima'
+  | 'idadeMaxima';
+
+export interface DefinicaoDeTexto {
+  rotulo: string;
+  /** Quando o texto sai, para quem edita saber o que esta mudando. */
+  quando: string;
+  padrao: string;
+  variaveis: readonly VariavelDoTexto[];
+  /** Tamanho maximo do modelo, antes de trocar as variaveis. */
+  maximo: number;
+}
+
+/**
+ * Tetos pensados para o pior caso caber num balao com botoes ou lista (1024
+ * caracteres na Cloud API): saudacao + pergunta, com nome de clinica de 120 e
+ * nome de paciente de 80. O teste confere a conta.
+ */
+const SAUDACAO_MAXIMA = 400;
+const PERGUNTA_MAXIMA = 300;
+const AVISO_MAXIMO = 600;
+
+export const TEXTOS_EDITAVEIS = {
+  saudacao: {
+    rotulo: 'Saudação',
+    quando:
+      'Abre a conversa, no mesmo balão do pedido de consentimento ou da primeira pergunta.',
+    padrao:
+      'Olá! Aqui é o atendimento da {clinica}. Vou fazer duas perguntas rápidas para já encaminhar você ao atendente certo.',
+    variaveis: ['clinica'],
+    maximo: SAUDACAO_MAXIMA,
+  },
+  perguntaNome: {
+    rotulo: 'Pergunta do nome',
+    quando: 'Depois do consentimento, quando ainda não sabemos o nome.',
+    padrao: 'Como você prefere ser chamado(a)?',
+    variaveis: [],
+    maximo: PERGUNTA_MAXIMA,
+  },
+  perguntaIdade: {
+    rotulo: 'Pergunta da idade',
+    quando: 'Depois do nome.',
+    padrao: '[Obrigado, {nome}! ]Qual a sua idade?',
+    variaveis: ['nome'],
+    maximo: PERGUNTA_MAXIMA,
+  },
+  perguntaServico: {
+    rotulo: 'Pergunta do serviço',
+    quando: 'Vai junto com o botão que abre a lista de serviços.',
+    padrao: '[{nome}, ]qual desses serviços você procura?',
+    variaveis: ['nome'],
+    maximo: PERGUNTA_MAXIMA,
+  },
+  nomeInvalido: {
+    rotulo: 'Nome não entendido',
+    quando: 'Quando a resposta não parece um nome.',
+    padrao:
+      'Não entendi o nome. Pode escrever apenas como prefere ser chamado(a)?',
+    variaveis: [],
+    maximo: AVISO_MAXIMO,
+  },
+  idadeInvalida: {
+    rotulo: 'Idade não entendida',
+    quando: 'Quando a resposta não é uma idade.',
+    padrao:
+      'Não consegui entender a idade. Pode responder apenas com o número? (entre {idadeMinima} e {idadeMaxima})',
+    variaveis: ['idadeMinima', 'idadeMaxima'],
+    maximo: AVISO_MAXIMO,
+  },
+  servicoInvalido: {
+    rotulo: 'Serviço não entendido',
+    quando:
+      'Quando o paciente escreve algo que não casa com nenhum serviço; a lista vai de novo logo depois.',
+    padrao:
+      'Não consegui identificar o serviço. Toque em "{rotuloLista}" e escolha uma opção, ou escreva só o nome dele (por exemplo: implante).',
+    variaveis: ['rotuloLista'],
+    maximo: AVISO_MAXIMO,
+  },
+  handoff: {
+    rotulo: 'Passagem para a equipe',
+    quando: 'Fim da triagem: a conversa entra na fila.',
+    padrao:
+      'Pronto[, {nome}]! Já registrei suas informações e estou transferindo você para um atendente da nossa equipe. É só aguardar aqui neste chat.',
+    variaveis: ['nome'],
+    maximo: AVISO_MAXIMO,
+  },
+  handoffSemTriagem: {
+    rotulo: 'Passagem sem triagem',
+    quando:
+      'Quando o paciente não usa a lista depois de três tentativas: melhor uma pessoa do que repetir a pergunta.',
+    padrao:
+      'Sem problema — vou te passar para um atendente da nossa equipe agora. É só aguardar aqui neste chat.',
+    variaveis: [],
+    maximo: AVISO_MAXIMO,
+  },
+  retornoAoAtendente: {
+    rotulo: 'Paciente que volta',
+    quando:
+      'Quando o paciente volta e a conversa é sugerida a quem o atendeu (chave "Paciente que volta").',
+    padrao:
+      'Oi de novo! Sua mensagem já foi para {atendente}, que te atendeu da última vez. É só aguardar por aqui.',
+    variaveis: ['atendente'],
+    maximo: AVISO_MAXIMO,
+  },
+  foraDeHorario: {
+    rotulo: 'Fora do horário',
+    quando:
+      'Mensagem fora do expediente; {retorno} é o próximo horário de abertura, como "amanhã às 08:00".',
+    padrao:
+      'Olá! Recebi sua mensagem, mas o atendimento da {clinica} está fechado agora. Nossa equipe volta {retorno} — é só me escrever de novo nesse horário que eu já te encaminho.',
+    variaveis: ['clinica', 'retorno'],
+    maximo: AVISO_MAXIMO,
+  },
+  foraDeHorarioSemRetorno: {
+    rotulo: 'Fora do horário, sem previsão',
+    quando:
+      'Mesmo caso, quando o horário cadastrado não permite calcular a volta.',
+    padrao:
+      'Olá! Recebi sua mensagem, mas o atendimento da {clinica} está fechado agora. É só me escrever de novo no horário comercial que eu já te encaminho.',
+    variaveis: ['clinica'],
+    maximo: AVISO_MAXIMO,
+  },
+} as const satisfies Record<string, DefinicaoDeTexto>;
+
+export type ChaveDeTexto = keyof typeof TEXTOS_EDITAVEIS;
+
+export const CHAVES_DE_TEXTO = Object.keys(TEXTOS_EDITAVEIS) as ChaveDeTexto[];
+
+/** Limites da Cloud API para listas (armadilha 19 do guia). */
+export const LIMITES_DO_ROTEIRO = {
+  servicosMaximos: 10,
+  tituloMaximo: 24,
+  descricaoMaxima: 72,
+  rotuloListaMaximo: 20,
+} as const;
+
+export interface ServicoDoRoteiro {
+  /** Volta no toque da lista; estavel entre versoes para o toque antigo valer. */
+  id: string;
+  titulo: string;
+  descricao?: string;
+}
+
+export interface RoteiroDoBot {
+  textos: Record<ChaveDeTexto, string>;
+  servicos: ServicoDoRoteiro[];
+  rotuloLista: string;
+}
+
+export interface ProblemaDoRoteiro {
+  /** `textos.saudacao`, `servicos.2.titulo`, `rotuloLista`. */
+  campo: string;
+  mensagem: string;
+}
+
+export const ROTEIRO_PADRAO: RoteiroDoBot = {
+  textos: Object.fromEntries(
+    CHAVES_DE_TEXTO.map((chave) => [chave, TEXTOS_EDITAVEIS[chave].padrao]),
+  ) as Record<ChaveDeTexto, string>,
+  servicos: SERVICOS.map(({ id, titulo, descricao }) => ({
+    id,
+    titulo,
+    ...(descricao ? { descricao } : {}),
+  })),
+  rotuloLista: ROTULO_LISTA,
+};
+
+/** Corpo de mensagem com botoes ou lista na Cloud API. */
+export const CORPO_INTERATIVO_MAXIMO = 1024;
+
+/**
+ * Valores mais longos que o sistema aceita: nome da clinica (120, no card
+ * Clinica), nome do paciente (80, na triagem), primeiro nome do atendente e a
+ * frase do retorno. E com eles que se confere se os baloes cabem.
+ */
+const PIOR_CASO: Record<VariavelDoTexto, string> = {
+  clinica: 'C'.repeat(120),
+  nome: 'N'.repeat(80),
+  atendente: 'A'.repeat(40),
+  retorno: 'R'.repeat(40),
+  rotuloLista: 'L'.repeat(20),
+  idadeMinima: String(IDADE_MINIMA),
+  idadeMaxima: String(IDADE_MAXIMA),
+};
+
+const VARIAVEL = /\{([A-Za-z]+)\}/g;
+const OPCIONAL = /\[([^\]]*)\]/g;
+const ID_DE_SERVICO = /^[a-z0-9_]{1,64}$/;
+
+/** O que ha de errado com um modelo, ou `null`. */
+export function problemaNoModelo(
+  modelo: string,
+  permitidas: readonly string[],
+): string | null {
+  let aberto = false;
+
+  for (const caractere of modelo) {
+    if (caractere === '[') {
+      if (aberto) return 'Colchete dentro de colchete não vale';
+      aberto = true;
+    } else if (caractere === ']') {
+      if (!aberto) return 'Tem um "]" sem o "[" antes';
+      aberto = false;
+    }
+  }
+
+  if (aberto) return 'Tem um "[" sem o "]" depois';
+
+  for (const [, nome] of modelo.matchAll(VARIAVEL)) {
+    if (!permitidas.includes(nome)) {
+      const usaveis = permitidas.map((variavel) => `{${variavel}}`).join(', ');
+
+      return usaveis
+        ? `{${nome}} não existe neste texto; use ${usaveis}`
+        : `{${nome}} não existe neste texto, que não usa variáveis`;
+    }
+  }
+
+  if (/[{}]/.test(modelo.replace(VARIAVEL, ''))) {
+    return 'Tem uma chave solta; variáveis se escrevem assim: {nome}';
+  }
+
+  return null;
+}
+
+/**
+ * Troca as variaveis. Trecho entre colchetes so fica quando todas as
+ * variaveis dele tem valor; sem variavel dentro, fica sempre.
+ */
+export function renderizar(
+  modelo: string,
+  valores: Partial<Record<VariavelDoTexto, string | undefined>>,
+): string {
+  const valor = (nome: string): string =>
+    (valores[nome as VariavelDoTexto] ?? '').trim();
+
+  const comOpcionais = modelo.replace(OPCIONAL, (_, trecho: string) =>
+    [...trecho.matchAll(VARIAVEL)].every(([, nome]) => valor(nome) !== '')
+      ? trecho
+      : '',
+  );
+
+  return comOpcionais
+    .replace(VARIAVEL, (_, nome: string) => valor(nome))
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/** Texto pronto para sair, com as variaveis fixas ja preenchidas. */
+export function textoDoBot(
+  roteiro: RoteiroDoBot,
+  chave: ChaveDeTexto,
+  valores: Partial<Record<VariavelDoTexto, string | undefined>> = {},
+): string {
+  return renderizar(roteiro.textos[chave], {
+    rotuloLista: roteiro.rotuloLista,
+    idadeMinima: String(IDADE_MINIMA),
+    idadeMaxima: String(IDADE_MAXIMA),
+    ...valores,
+  });
+}
+
+function idDoTitulo(titulo: string, usados: Set<string>): string {
+  const base = `trat_${normalizar(titulo).replace(/ /g, '_')}`.slice(0, 60);
+  let id = base;
+
+  for (let n = 2; usados.has(id); n += 1) {
+    id = `${base}_${n}`;
+  }
+
+  return id;
+}
+
+function comoTexto(valor: unknown): string | undefined {
+  return typeof valor === 'string' ? valor : undefined;
+}
+
+/**
+ * Confere o que veio do painel. Devolve o roteiro arrumado (espacos cortados,
+ * ids gerados) e a lista de problemas; so grava quem nao tiver nenhum.
+ * Texto que nao veio fica com o padrao.
+ */
+export function validarRoteiro(entrada: unknown): {
+  roteiro: RoteiroDoBot;
+  problemas: ProblemaDoRoteiro[];
+} {
+  const problemas: ProblemaDoRoteiro[] = [];
+  const bruto = (entrada ?? {}) as Record<string, unknown>;
+  const textosBrutos = (bruto.textos ?? {}) as Record<string, unknown>;
+
+  if (typeof textosBrutos !== 'object' || Array.isArray(textosBrutos)) {
+    problemas.push({ campo: 'textos', mensagem: 'Formato inválido' });
+  }
+
+  const textos = { ...ROTEIRO_PADRAO.textos };
+
+  for (const chave of Object.keys(textosBrutos)) {
+    if (!(chave in TEXTOS_EDITAVEIS)) {
+      problemas.push({
+        campo: `textos.${chave}`,
+        mensagem: 'Este texto não é editável',
+      });
+      continue;
+    }
+
+    const definicao = TEXTOS_EDITAVEIS[chave as ChaveDeTexto];
+    const texto = comoTexto(textosBrutos[chave])?.trim();
+    const campo = `textos.${chave}`;
+
+    if (!texto) {
+      problemas.push({ campo, mensagem: 'Não pode ficar vazio' });
+      continue;
+    }
+
+    if (texto.length > definicao.maximo) {
+      problemas.push({
+        campo,
+        mensagem: `Passou do limite de ${definicao.maximo} caracteres (tem ${texto.length})`,
+      });
+      continue;
+    }
+
+    const problema = problemaNoModelo(texto, definicao.variaveis);
+
+    if (problema) {
+      problemas.push({ campo, mensagem: problema });
+      continue;
+    }
+
+    textos[chave as ChaveDeTexto] = texto;
+  }
+
+  const rotuloLista =
+    bruto.rotuloLista === undefined
+      ? ROTEIRO_PADRAO.rotuloLista
+      : (comoTexto(bruto.rotuloLista)?.trim() ?? '');
+
+  if (!rotuloLista) {
+    problemas.push({ campo: 'rotuloLista', mensagem: 'Não pode ficar vazio' });
+  } else if (rotuloLista.length > LIMITES_DO_ROTEIRO.rotuloListaMaximo) {
+    problemas.push({
+      campo: 'rotuloLista',
+      mensagem: `O WhatsApp aceita até ${LIMITES_DO_ROTEIRO.rotuloListaMaximo} caracteres no botão`,
+    });
+  }
+
+  const servicos =
+    bruto.servicos === undefined
+      ? ROTEIRO_PADRAO.servicos
+      : validarServicos(bruto.servicos, problemas);
+
+  problemas.push(...problemasDosBaloes(textos));
+
+  return { roteiro: { textos, servicos, rotuloLista }, problemas };
+}
+
+/**
+ * Os baloes que juntam dois textos (Lote 2, item 13) e vao com botoes ou
+ * lista precisam caber em 1024 caracteres mesmo no pior caso. Cada texto
+ * cabendo no proprio limite nao garante isso: `{clinica}` repetido cresce
+ * 120 caracteres a cada vez.
+ */
+function problemasDosBaloes(
+  textos: Record<ChaveDeTexto, string>,
+): ProblemaDoRoteiro[] {
+  const saudacao = renderizar(textos.saudacao, PIOR_CASO);
+  const pergunta = renderizar(textos.perguntaServico, PIOR_CASO);
+  const consentimento = Textos.consentimento(PIOR_CASO.clinica);
+  const problemas: ProblemaDoRoteiro[] = [];
+
+  if (`${saudacao}\n\n${consentimento}`.length > CORPO_INTERATIVO_MAXIMO) {
+    problemas.push({
+      campo: 'textos.saudacao',
+      mensagem:
+        'Com um nome de clínica longo, a saudação e o pedido de consentimento passam de 1024 caracteres no mesmo balão; encurte a saudação ou use {clinica} menos vezes',
+    });
+  }
+
+  if (`${saudacao}\n\n${pergunta}`.length > CORPO_INTERATIVO_MAXIMO) {
+    problemas.push({
+      campo: 'textos.perguntaServico',
+      mensagem:
+        'Com nomes longos, a saudação e a pergunta do serviço passam de 1024 caracteres no mesmo balão; encurte uma das duas',
+    });
+  }
+
+  return problemas;
+}
+
+function validarServicos(
+  bruto: unknown,
+  problemas: ProblemaDoRoteiro[],
+): ServicoDoRoteiro[] {
+  const { servicosMaximos, tituloMaximo, descricaoMaxima } = LIMITES_DO_ROTEIRO;
+
+  if (!Array.isArray(bruto) || bruto.length === 0) {
+    problemas.push({
+      campo: 'servicos',
+      mensagem: 'A lista precisa de pelo menos um serviço',
+    });
+    return [];
+  }
+
+  if (bruto.length > servicosMaximos) {
+    problemas.push({
+      campo: 'servicos',
+      mensagem: `O WhatsApp mostra no máximo ${servicosMaximos} opções numa lista`,
+    });
+  }
+
+  const usados = new Set<string>();
+  const titulos = new Map<string, number>();
+  const servicos: ServicoDoRoteiro[] = [];
+
+  bruto.slice(0, servicosMaximos).forEach((item: unknown, indice) => {
+    const linha = (item ?? {}) as Record<string, unknown>;
+    const titulo = comoTexto(linha.titulo)?.replace(/\s+/g, ' ').trim() ?? '';
+    const descricao = comoTexto(linha.descricao)?.replace(/\s+/g, ' ').trim();
+    const campo = `servicos.${indice}`;
+
+    if (!titulo) {
+      problemas.push({ campo: `${campo}.titulo`, mensagem: 'Falta o nome' });
+      return;
+    }
+
+    if (titulo.length > tituloMaximo) {
+      problemas.push({
+        campo: `${campo}.titulo`,
+        mensagem: `O WhatsApp corta depois de ${tituloMaximo} caracteres (tem ${titulo.length})`,
+      });
+    }
+
+    if (descricao && descricao.length > descricaoMaxima) {
+      problemas.push({
+        campo: `${campo}.descricao`,
+        mensagem: `O WhatsApp aceita até ${descricaoMaxima} caracteres na descrição`,
+      });
+    }
+
+    // Dois nomes iguais quebrariam a escolha digitada (Lote 2): "implante"
+    // casaria com os dois e o bot nao saberia qual.
+    const chave = normalizar(titulo);
+    const repetido = titulos.get(chave);
+
+    if (repetido !== undefined) {
+      problemas.push({
+        campo: `${campo}.titulo`,
+        mensagem: `Mesmo nome do serviço ${repetido + 1}`,
+      });
+    }
+
+    titulos.set(chave, indice);
+
+    const idPedido = comoTexto(linha.id);
+    const id =
+      idPedido && ID_DE_SERVICO.test(idPedido) && !usados.has(idPedido)
+        ? idPedido
+        : idDoTitulo(titulo, usados);
+
+    usados.add(id);
+    servicos.push({ id, titulo, ...(descricao ? { descricao } : {}) });
+  });
+
+  return servicos;
+}
+
+/**
+ * Le o que esta gravado. Gravado sempre passou pela validacao, mas o codigo
+ * muda: texto que deixou de existir e ignorado, texto novo vem do padrao, e
+ * parte que nao passa mais na conferencia volta ao padrao em vez de derrubar o
+ * bot.
+ */
+export function roteiroGuardado(valor: unknown): RoteiroDoBot {
+  const bruto = (valor ?? {}) as Record<string, unknown>;
+  const textosBrutos = (bruto.textos ?? {}) as Record<string, unknown>;
+  const textos = { ...ROTEIRO_PADRAO.textos };
+
+  for (const chave of CHAVES_DE_TEXTO) {
+    const texto = comoTexto(textosBrutos[chave]);
+
+    if (
+      texto &&
+      problemaNoModelo(texto, TEXTOS_EDITAVEIS[chave].variaveis) === null
+    ) {
+      textos[chave] = texto;
+    }
+  }
+
+  const servicosConferidos: ProblemaDoRoteiro[] = [];
+  const servicos = validarServicos(bruto.servicos, servicosConferidos);
+  const rotulo = comoTexto(bruto.rotuloLista);
+
+  return {
+    textos,
+    servicos:
+      servicosConferidos.length === 0 ? servicos : ROTEIRO_PADRAO.servicos,
+    rotuloLista:
+      rotulo && rotulo.length <= LIMITES_DO_ROTEIRO.rotuloListaMaximo
+        ? rotulo
+        : ROTEIRO_PADRAO.rotuloLista,
+  };
+}
+
+/** O que mudou de uma versao para outra, em palavras de quem edita. */
+export function mudancas(antes: RoteiroDoBot, depois: RoteiroDoBot): string[] {
+  const lista: string[] = CHAVES_DE_TEXTO.filter(
+    (chave) => antes.textos[chave] !== depois.textos[chave],
+  ).map((chave) => TEXTOS_EDITAVEIS[chave].rotulo);
+
+  if (JSON.stringify(antes.servicos) !== JSON.stringify(depois.servicos)) {
+    lista.push('Lista de serviços');
+  }
+
+  if (antes.rotuloLista !== depois.rotuloLista) {
+    lista.push('Botão da lista');
+  }
+
+  return lista;
+}

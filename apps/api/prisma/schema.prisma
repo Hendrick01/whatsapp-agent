@@ -228,6 +228,7 @@ model Clinica {
   logsAuditoria      LogAuditoria[]
   acessosManutencao  AcessoManutencao[]
   respostasRapidas   RespostaRapida[]
+  roteiroVersoes     RoteiroVersao[]
 
   @@map("clinicas")
 }
@@ -478,6 +479,28 @@ model RespostaRapida {
 
   @@unique([clinicaId, atalho])
   @@map("respostas_rapidas")
+}
+
+/// Roteiro do bot editado pela clinica (Lote 3): textos da triagem, lista de
+/// servicos e rotulo da lista. Vale a versao de maior numero; sem nenhuma, o
+/// padrao do codigo. Voltar a uma versao antiga grava uma nova copiada dela, e
+/// o historico nunca e reescrito.
+model RoteiroVersao {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  numero       Int
+  conteudo     Json
+  /// Numero da versao de onde esta foi restaurada.
+  restauradaDe Int?     @map("restaurada_de")
+  /// Sem chave estrangeira: o historico fica mesmo se o usuario sair.
+  autorId      String?  @map("autor_id") @db.Uuid
+  criadoEm     DateTime @default(now()) @map("criado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicaId, numero])
+  @@map("roteiro_versoes")
 }
 
 /// Join explicito em vez de implicito para carregar `clinica_id` (a extension de

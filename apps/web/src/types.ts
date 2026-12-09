@@ -552,3 +552,79 @@ export interface CampanhaPublica {
   investimento: number | null;
   leads: number;
 }
+
+// Roteiro do bot (Lote 3)
+
+export type VariavelDoTexto =
+  | 'clinica'
+  | 'nome'
+  | 'atendente'
+  | 'retorno'
+  | 'rotuloLista'
+  | 'idadeMinima'
+  | 'idadeMaxima';
+
+export type ChaveDeTexto =
+  | 'saudacao'
+  | 'perguntaNome'
+  | 'perguntaIdade'
+  | 'perguntaServico'
+  | 'nomeInvalido'
+  | 'idadeInvalida'
+  | 'servicoInvalido'
+  | 'handoff'
+  | 'handoffSemTriagem'
+  | 'retornoAoAtendente'
+  | 'foraDeHorario'
+  | 'foraDeHorarioSemRetorno';
+
+export interface ServicoDoRoteiro {
+  id?: string;
+  titulo: string;
+  descricao?: string;
+}
+
+export interface RoteiroDoBot {
+  textos: Record<ChaveDeTexto, string>;
+  servicos: ServicoDoRoteiro[];
+  rotuloLista: string;
+}
+
+export interface DefinicaoDeTexto {
+  chave: ChaveDeTexto;
+  rotulo: string;
+  quando: string;
+  variaveis: VariavelDoTexto[];
+  maximo: number;
+}
+
+export interface RoteiroPublico {
+  numero: number | null;
+  roteiro: RoteiroDoBot;
+  padrao: RoteiroDoBot;
+  definicoes: DefinicaoDeTexto[];
+  limites: {
+    servicosMaximos: number;
+    tituloMaximo: number;
+    descricaoMaxima: number;
+    rotuloListaMaximo: number;
+  };
+  fixos: {
+    nomeDaClinica: string;
+    consentimento: string;
+    botoesConsentimento: string[];
+  };
+}
+
+export interface VersaoDoRoteiro {
+  numero: number;
+  criadoEm: string;
+  autor: string | null;
+  restauradaDe: number | null;
+  mudancas: string[];
+}
+
+export interface ProblemaDoRoteiro {
+  campo: string;
+  mensagem: string;
+}
