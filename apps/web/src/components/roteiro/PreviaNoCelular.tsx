@@ -58,15 +58,25 @@ function montarCena(
   ) => textoDoBot(roteiro, chave, { clinica, ...valores });
   const primeiro = roteiro.servicos[0]?.titulo ?? '';
 
+  // Fora do expediente a triagem corre igual (Lote 5); so a passagem para a
+  // fila muda, dizendo quando a equipe responde.
   if (cena === 'foraDeHorario') {
     return [
-      { de: 'paciente', texto: 'Oi, boa noite!' },
+      { de: 'paciente', texto: 'Oi, boa noite! Vi o anúncio de vocês' },
+      {
+        de: 'nota',
+        texto: 'A triagem segue igual à do horário de atendimento. No fim:',
+      },
+      { de: 'paciente', texto: primeiro },
       {
         de: 'clinica',
-        texto: t('foraDeHorario', { retorno: 'amanhã às 08:00' }),
+        texto: t('handoffForaDeHorario', {
+          nome: NOME,
+          retorno: 'amanhã às 08:00',
+        }),
       },
       { de: 'nota', texto: 'Quando o horário não permite calcular a volta:' },
-      { de: 'clinica', texto: t('foraDeHorarioSemRetorno') },
+      { de: 'clinica', texto: t('handoffForaDeHorario', { nome: NOME }) },
     ];
   }
 

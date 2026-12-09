@@ -233,8 +233,8 @@ export class MetricasService {
    * gente) e conta so minutos de expediente: antes partia do nascimento da
    * conversa, somando o tempo da triagem, e contava a noite inteira de quem
    * escreveu as 17:55. O denominador sao as conversas que pediram gente no
-   * periodo; as que o bot encerrou sozinho (fora do horario, recusa) nunca
-   * pediram, e antes entravam como "sem resposta".
+   * periodo; as que o bot encerrou sozinho (recusa e, antes do Lote 5, fora
+   * do horario) nunca pediram, e antes entravam como "sem resposta".
    */
   private async atendimento(
     clinicaId: string,

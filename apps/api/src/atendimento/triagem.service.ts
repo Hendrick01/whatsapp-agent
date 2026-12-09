@@ -23,7 +23,6 @@ import {
 
 export type AcaoTriagem =
   | 'IGNORADO'
-  | 'FORA_DE_HORARIO'
   | 'PEDIU_CONSENTIMENTO'
   | 'CONSENTIMENTO_RECUSADO'
   | 'PERGUNTOU_NOME'
@@ -36,6 +35,18 @@ export interface ResultadoTriagem {
   etapa: EtapaBot;
   /** Escalou sem completar a triagem (paciente nao usou a lista). */
   semTriagem?: boolean;
+  /** Escalou fora do expediente: a equipe responde na abertura (Lote 5). */
+  foraDeHorario?: boolean;
+}
+
+/**
+ * Clinica fechada no momento da mensagem (Lote 5). A triagem corre igual; so
+ * a passagem para a fila muda de texto, dizendo quando a equipe responde.
+ */
+interface Fechamento {
+  clinica: string;
+  /** Proxima abertura, como "amanha as 08:00"; ausente quando nao da para calcular. */
+  retorno?: string;
 }
 
 /** Depois disso o bot desiste de insistir e chama um humano. */
@@ -108,37 +119,14 @@ export class TriagemService {
       };
     }
 
-    const clinica = await this.prisma.clinica.findUniqueOrThrow({
-      where: { id: clinicaId },
-      select: {
-        nome: true,
-        fusoHorario: true,
-        horarioAtendimento: true,
-        feriados: true,
-      },
-    });
-
+    // Fora do expediente a triagem corre igual (Lote 5): o lead da noite chega
+    // triado na abertura, ainda dentro da janela de 24 horas, sem precisar
+    // escrever de novo. So o texto da passagem para a fila muda.
+    const { nome: nomeClinica, fechado } = await this.situacaoDoHorario(
+      clinicaId,
+      agora,
+    );
     const roteiro = await this.roteiro.doBot(clinicaId);
-    const horario = horarioDaClinica(clinica.horarioAtendimento);
-    const feriados = feriadosDaClinica(clinica.feriados);
-
-    if (
-      !estaEmHorarioDeAtendimento(
-        agora,
-        horario,
-        clinica.fusoHorario,
-        feriados,
-      )
-    ) {
-      return this.encerrarForaDeHorario(
-        clinicaId,
-        conversaId,
-        roteiro,
-        clinica.nome,
-        proximaAbertura(agora, horario, clinica.fusoHorario, feriados),
-      );
-    }
-
     const cliente = conversa.cliente;
 
     switch (conversa.etapaBot) {
@@ -151,8 +139,8 @@ export class TriagemService {
           conversaId,
           roteiro,
           cliente,
-          clinica.nome,
-          textoDoBot(roteiro, 'saudacao', { clinica: clinica.nome }),
+          nomeClinica,
+          textoDoBot(roteiro, 'saudacao', { clinica: nomeClinica }),
         );
 
       case EtapaBot.AGUARDANDO_CONSENTIMENTO:
@@ -161,7 +149,8 @@ export class TriagemService {
           conversa,
           evento,
           roteiro,
-          clinica.nome,
+          nomeClinica,
+          fechado,
         );
 
       case EtapaBot.AGUARDANDO_NOME:
@@ -170,20 +159,113 @@ export class TriagemService {
           conversa,
           evento,
           roteiro,
-          clinica.nome,
+          nomeClinica,
+          fechado,
         );
 
       case EtapaBot.AGUARDANDO_IDADE:
-        return this.receberIdade(clinicaId, conversa, evento, roteiro);
+        return this.receberIdade(clinicaId, conversa, evento, roteiro, fechado);
 
       case EtapaBot.AGUARDANDO_TRATAMENTO:
-        return this.receberServico(clinicaId, conversa, evento, roteiro);
+        return this.receberServico(
+          clinicaId,
+          conversa,
+          evento,
+          roteiro,
+          fechado,
+        );
 
       default:
         // Estado inesperado (triagem ja concluida com a conversa ainda no bot):
         // escalar e mais seguro do que reiniciar a conversa do zero.
-        return this.escalar(clinicaId, conversaId, roteiro, cliente.nome, true);
+        return this.escalar(
+          clinicaId,
+          conversaId,
+          roteiro,
+          cliente.nome,
+          true,
+          fechado,
+        );
     }
+  }
+
+  /**
+   * Paciente que ja e da casa entra direto na fila, sem bot (ETP1). Fora do
+   * expediente ele recebe o mesmo aviso de quem termina a triagem a noite
+   * (Lote 5); no horario, nada muda. Devolve se avisou.
+   */
+  async avisarSeFechado(
+    clinicaId: string,
+    conversaId: string,
+    agora: Date = new Date(),
+  ): Promise<boolean> {
+    const { fechado } = await this.situacaoDoHorario(clinicaId, agora);
+
+    if (!fechado) return false;
+
+    const conversa = await this.prisma
+      .paraClinica(clinicaId)
+      .conversa.findUnique({
+        where: { id: conversaId },
+        select: { cliente: { select: { nome: true } } },
+      });
+
+    await this.envio.enviarTexto(
+      clinicaId,
+      conversaId,
+      this.textoFechado(
+        await this.roteiro.doBot(clinicaId),
+        fechado,
+        conversa?.cliente.nome ?? null,
+      ),
+    );
+
+    return true;
+  }
+
+  /** Nome da clinica e, quando ela esta fechada agora, quando abre de novo. */
+  private async situacaoDoHorario(
+    clinicaId: string,
+    agora: Date,
+  ): Promise<{ nome: string; fechado: Fechamento | null }> {
+    const clinica = await this.prisma.clinica.findUniqueOrThrow({
+      where: { id: clinicaId },
+      select: {
+        nome: true,
+        fusoHorario: true,
+        horarioAtendimento: true,
+        feriados: true,
+      },
+    });
+
+    const horario = horarioDaClinica(clinica.horarioAtendimento);
+    const feriados = feriadosDaClinica(clinica.feriados);
+
+    if (
+      estaEmHorarioDeAtendimento(agora, horario, clinica.fusoHorario, feriados)
+    ) {
+      return { nome: clinica.nome, fechado: null };
+    }
+
+    return {
+      nome: clinica.nome,
+      fechado: {
+        clinica: clinica.nome,
+        retorno: proximaAbertura(agora, horario, clinica.fusoHorario, feriados),
+      },
+    };
+  }
+
+  private textoFechado(
+    roteiro: RoteiroDoBot,
+    fechado: Fechamento,
+    nome: string | null,
+  ): string {
+    return textoDoBot(roteiro, 'handoffForaDeHorario', {
+      nome: nome ?? undefined,
+      clinica: fechado.clinica,
+      retorno: fechado.retorno,
+    });
   }
 
   /**
@@ -310,6 +392,7 @@ export class TriagemService {
     evento: EventoMensagemRecebida,
     roteiro: RoteiroDoBot,
     nomeClinica: string,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     const prisma = this.prisma.paraClinica(clinicaId);
 
@@ -363,6 +446,7 @@ export class TriagemService {
         roteiro,
         conversa.cliente.nome,
         true,
+        fechado,
       );
     }
 
@@ -390,6 +474,7 @@ export class TriagemService {
     evento: EventoMensagemRecebida,
     roteiro: RoteiroDoBot,
     nomeClinica: string,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     const nome = normalizarNome(evento.texto);
 
@@ -400,6 +485,7 @@ export class TriagemService {
         roteiro,
         textoDoBot(roteiro, 'nomeInvalido'),
         'PERGUNTOU_NOME',
+        fechado,
       );
     }
 
@@ -424,6 +510,7 @@ export class TriagemService {
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
     roteiro: RoteiroDoBot,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     const idade = interpretarIdade(evento.texto);
 
@@ -434,6 +521,7 @@ export class TriagemService {
         roteiro,
         textoDoBot(roteiro, 'idadeInvalida'),
         'PERGUNTOU_IDADE',
+        fechado,
       );
     }
 
@@ -457,6 +545,7 @@ export class TriagemService {
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
     roteiro: RoteiroDoBot,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     // Toque na lista vale pelo id. Texto digitado vale quando casa com uma
     // unica opcao (Lote 2); frase livre e texto ambiguo continuam recusados.
@@ -474,6 +563,7 @@ export class TriagemService {
           roteiro,
           conversa.cliente.nome,
           true,
+          fechado,
         );
       }
 
@@ -497,6 +587,7 @@ export class TriagemService {
       roteiro,
       conversa.cliente.nome,
       false,
+      fechado,
     );
   }
 
@@ -534,6 +625,7 @@ export class TriagemService {
     roteiro: RoteiroDoBot,
     texto: string,
     acao: AcaoTriagem,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
       return this.escalar(
@@ -542,6 +634,7 @@ export class TriagemService {
         roteiro,
         conversa.cliente.nome,
         true,
+        fechado,
       );
     }
 
@@ -557,6 +650,10 @@ export class TriagemService {
   /**
    * Handoff para a fila humana (ETP8/ETP9). E o unico final feliz da triagem: a
    * ETP11 travou que o bot nao tenta responder duvidas por conta propria.
+   *
+   * Fora do expediente (Lote 5) a conversa entra na fila do mesmo jeito; o
+   * texto diz quando a equipe responde, e o relogio da espera conta so o
+   * expediente, entao ninguem e cobrado pela noite.
    */
   private async escalar(
     clinicaId: string,
@@ -564,15 +661,18 @@ export class TriagemService {
     roteiro: RoteiroDoBot,
     nome: string | null,
     semTriagem: boolean,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     const agora = new Date();
 
     await this.envio.enviarTexto(
       clinicaId,
       conversaId,
-      semTriagem
-        ? textoDoBot(roteiro, 'handoffSemTriagem')
-        : textoDoBot(roteiro, 'handoff', { nome: nome ?? undefined }),
+      fechado
+        ? this.textoFechado(roteiro, fechado, nome)
+        : semTriagem
+          ? textoDoBot(roteiro, 'handoffSemTriagem')
+          : textoDoBot(roteiro, 'handoff', { nome: nome ?? undefined }),
     );
 
     await this.prisma.paraClinica(clinicaId).conversa.update({
@@ -592,48 +692,14 @@ export class TriagemService {
     this.logger.log(
       `Conversa ${conversaId} escalada para a fila${
         semTriagem ? ' sem completar a triagem' : ''
-      }`,
-    );
-
-    return { acao: 'ESCALOU', etapa: EtapaBot.CONCLUIDA, semTriagem };
-  }
-
-  private async encerrarForaDeHorario(
-    clinicaId: string,
-    conversaId: string,
-    roteiro: RoteiroDoBot,
-    nomeClinica: string,
-    retorno: string | undefined,
-  ): Promise<ResultadoTriagem> {
-    await this.envio.enviarTexto(
-      clinicaId,
-      conversaId,
-      retorno
-        ? textoDoBot(roteiro, 'foraDeHorario', {
-            clinica: nomeClinica,
-            retorno,
-          })
-        : textoDoBot(roteiro, 'foraDeHorarioSemRetorno', {
-            clinica: nomeClinica,
-          }),
-    );
-
-    await this.prisma.paraClinica(clinicaId).conversa.update({
-      where: { id: conversaId },
-      data: {
-        status: StatusConversa.ENCERRADA,
-        etapaBot: EtapaBot.ENCERRADA_FORA_DE_HORARIO,
-        encerradaEm: new Date(),
-      },
-    });
-
-    this.logger.log(
-      `Conversa ${conversaId} encerrada fora do horario de atendimento`,
+      }${fechado ? ', fora do horario' : ''}`,
     );
 
     return {
-      acao: 'FORA_DE_HORARIO',
-      etapa: EtapaBot.ENCERRADA_FORA_DE_HORARIO,
+      acao: 'ESCALOU',
+      etapa: EtapaBot.CONCLUIDA,
+      semTriagem,
+      ...(fechado ? { foraDeHorario: true } : {}),
     };
   }
 }

@@ -160,6 +160,8 @@ enum EtapaBot {
   /// Triagem terminada; a conversa foi escalada para a fila humana.
   CONCLUIDA
   /// Fora do horario comercial: o bot informou o retorno e encerrou (ETP11).
+  /// Sem uso desde o Lote 5, quando a triagem passou a correr fora do horario
+  /// e a conversa a esperar a abertura na fila; fica pelas conversas antigas.
   ENCERRADA_FORA_DE_HORARIO
 }
 
@@ -597,7 +599,8 @@ model Conversa {
   /// Quando a conversa saiu do bot e passou a esperar gente (Lote 2): fim da
   /// triagem, ou a chegada do paciente que dispensa triagem. E o inicio do
   /// relogio da primeira resposta. Nulo enquanto esta com o bot, e tambem nas
-  /// que o bot encerrou sozinho (fora do horario, consentimento recusado).
+  /// que o bot encerrou sozinho (consentimento recusado; antes do Lote 5,
+  /// tambem fora do horario).
   escaladaEm DateTime? @map("escalada_em")
 
   /// Momento em que o atendente assumiu (ETP8).

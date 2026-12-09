@@ -123,6 +123,15 @@ export const TEXTOS_EDITAVEIS = {
     variaveis: [],
     maximo: AVISO_MAXIMO,
   },
+  handoffForaDeHorario: {
+    rotulo: 'Passagem fora do horário',
+    quando:
+      'Fim da triagem fora do expediente, ou paciente da casa que escreve com a clínica fechada: a conversa fica na fila para a abertura. {retorno} é a próxima abertura, como "amanhã às 08:00"; o trecho entre colchetes some quando o horário não permite calcular.',
+    padrao:
+      'Pronto[, {nome}]! Sua mensagem ficou registrada. O atendimento da {clinica} está fechado agora[ e volta {retorno}]: nossa equipe responde aqui mesmo assim que abrir, sem você precisar escrever de novo.',
+    variaveis: ['nome', 'clinica', 'retorno'],
+    maximo: AVISO_MAXIMO,
+  },
   retornoAoAtendente: {
     rotulo: 'Paciente que volta',
     quando:
@@ -130,24 +139,6 @@ export const TEXTOS_EDITAVEIS = {
     padrao:
       'Oi de novo! Sua mensagem já foi para {atendente}, que te atendeu da última vez. É só aguardar por aqui.',
     variaveis: ['atendente'],
-    maximo: AVISO_MAXIMO,
-  },
-  foraDeHorario: {
-    rotulo: 'Fora do horário',
-    quando:
-      'Mensagem fora do expediente; {retorno} é o próximo horário de abertura, como "amanhã às 08:00".',
-    padrao:
-      'Olá! Recebi sua mensagem, mas o atendimento da {clinica} está fechado agora. Nossa equipe volta {retorno} — é só me escrever de novo nesse horário que eu já te encaminho.',
-    variaveis: ['clinica', 'retorno'],
-    maximo: AVISO_MAXIMO,
-  },
-  foraDeHorarioSemRetorno: {
-    rotulo: 'Fora do horário, sem previsão',
-    quando:
-      'Mesmo caso, quando o horário cadastrado não permite calcular a volta.',
-    padrao:
-      'Olá! Recebi sua mensagem, mas o atendimento da {clinica} está fechado agora. É só me escrever de novo no horário comercial que eu já te encaminho.',
-    variaveis: ['clinica'],
     maximo: AVISO_MAXIMO,
   },
 } as const satisfies Record<string, DefinicaoDeTexto>;

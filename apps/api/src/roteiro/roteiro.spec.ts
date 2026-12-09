@@ -99,15 +99,16 @@ describe('roteiro do bot (Lote 3)', () => {
         'Pronto! Já registrei suas informações e estou transferindo você para um atendente da nossa equipe. É só aguardar aqui neste chat.',
       ],
       [
-        textoDoBot(p, 'foraDeHorario', {
+        textoDoBot(p, 'handoffForaDeHorario', {
+          nome: 'Ana',
           clinica: 'Sorriso',
           retorno: 'amanhã às 08:00',
         }),
-        'Olá! Recebi sua mensagem, mas o atendimento da Sorriso está fechado agora. Nossa equipe volta amanhã às 08:00 — é só me escrever de novo nesse horário que eu já te encaminho.',
+        'Pronto, Ana! Sua mensagem ficou registrada. O atendimento da Sorriso está fechado agora e volta amanhã às 08:00: nossa equipe responde aqui mesmo assim que abrir, sem você precisar escrever de novo.',
       ],
       [
-        textoDoBot(p, 'foraDeHorarioSemRetorno', { clinica: 'Sorriso' }),
-        'Olá! Recebi sua mensagem, mas o atendimento da Sorriso está fechado agora. É só me escrever de novo no horário comercial que eu já te encaminho.',
+        textoDoBot(p, 'handoffForaDeHorario', { clinica: 'Sorriso' }),
+        'Pronto! Sua mensagem ficou registrada. O atendimento da Sorriso está fechado agora: nossa equipe responde aqui mesmo assim que abrir, sem você precisar escrever de novo.',
       ],
       [
         textoDoBot(p, 'retornoAoAtendente', { atendente: 'Ana' }),

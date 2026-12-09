@@ -87,6 +87,7 @@ export class EntradaService {
         identificacao.statusConversa === StatusConversa.AGUARDANDO
       ) {
         await this.fila.sugerirAtendente(clinicaId, identificacao.conversaId);
+        await this.avisarSeFechado(clinicaId, identificacao.conversaId);
       }
 
       // Paciente que volta a uma conversa que ja estava na fila (Lote 2).
@@ -131,6 +132,25 @@ export class EntradaService {
     );
 
     return { identificacao, triagem };
+  }
+
+  /**
+   * Fora do expediente, o paciente que pulou a triagem fica sabendo quando a
+   * equipe responde (Lote 5). Falha no envio vira log: ele ja esta na fila.
+   */
+  private async avisarSeFechado(
+    clinicaId: string,
+    conversaId: string,
+  ): Promise<void> {
+    try {
+      await this.triagem.avisarSeFechado(clinicaId, conversaId);
+    } catch (erro) {
+      this.logger.error(
+        `Aviso de fora do horario falhou na conversa ${conversaId}: ${
+          erro instanceof Error ? erro.message : String(erro)
+        }`,
+      );
+    }
   }
 
   /**

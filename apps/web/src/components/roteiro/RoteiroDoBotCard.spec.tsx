@@ -26,9 +26,8 @@ const padrao: RoteiroDoBot = {
     servicoInvalido: 'Toque em "{rotuloLista}".',
     handoff: 'Pronto[, {nome}]! Já vou te passar.',
     handoffSemTriagem: 'Vou te passar para a equipe.',
+    handoffForaDeHorario: 'Pronto[, {nome}]! A {clinica} volta[ {retorno}].',
     retornoAoAtendente: 'Oi de novo! Já foi para {atendente}.',
-    foraDeHorario: 'A {clinica} volta {retorno}.',
-    foraDeHorarioSemRetorno: 'A {clinica} está fechada.',
   },
   servicos: [
     { id: 'trat_limpeza', titulo: 'Limpeza' },
@@ -105,6 +104,23 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
       within(previa()).getByText(/Oi! Bem-vindo à Clínica Sorriso/),
     ).toBeInTheDocument();
     expect(screen.getByText('Em uso: o roteiro padrão.')).toBeInTheDocument();
+  });
+
+  it('a cena fora do horario mostra a passagem para a fila com o retorno (Lote 5)', async () => {
+    render(<RoteiroDoBotCard />);
+    await screen.findByLabelText('Prévia no celular');
+
+    await userEvent.selectOptions(screen.getByLabelText('Prévia'), 'foraDeHorario');
+
+    expect(
+      within(previa()).getByText(
+        'Pronto, Maria! A Clínica Sorriso volta amanhã às 08:00.',
+      ),
+    ).toBeInTheDocument();
+    // Sem horario calculavel, o trecho do retorno some.
+    expect(
+      within(previa()).getByText('Pronto, Maria! A Clínica Sorriso volta.'),
+    ).toBeInTheDocument();
   });
 
   it('salva o rascunho dizendo sobre qual versao editou', async () => {

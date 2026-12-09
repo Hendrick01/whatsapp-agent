@@ -578,9 +578,8 @@ export type ChaveDeTexto =
   | 'servicoInvalido'
   | 'handoff'
   | 'handoffSemTriagem'
-  | 'retornoAoAtendente'
-  | 'foraDeHorario'
-  | 'foraDeHorarioSemRetorno';
+  | 'handoffForaDeHorario'
+  | 'retornoAoAtendente';
 
 export interface ServicoDoRoteiro {
   id?: string;
