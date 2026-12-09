@@ -356,6 +356,10 @@ export const ligarWhatsappDaEmpresa = (
 export const obterUsoDoMes = (mes?: string): Promise<UsoDoMes> =>
   apiFetch(`/api/plataforma/uso${mes ? `?mes=${mes}` : ''}`);
 
+/** Planilha do mês (CSV para o Excel em português), para cobrar (Lote 9). */
+export const baixarPlanilhaDoUso = (mes: string): Promise<Blob> =>
+  apiFetchArquivo(`/api/plataforma/uso/planilha?mes=${mes}`);
+
 /** `null` volta ao teto padrão da plataforma; 0 tira o aviso da empresa. */
 export const definirTetoDaEmpresa = (
   id: string,

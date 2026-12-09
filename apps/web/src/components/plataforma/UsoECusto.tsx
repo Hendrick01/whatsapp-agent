@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import * as api from '../../lib/api';
 import { ApiError } from '../../lib/api';
 import { moeda, precoPorMensagem, rotuloDaCategoria } from '../../lib/custo';
+import { baixar } from '../../lib/qr';
 import type { UsoDaEmpresa, UsoDoMes } from '../../types';
 
 /** `AAAA-MM` deslocado em meses; o Date.UTC cuida da virada do ano. */
@@ -60,6 +61,7 @@ export function UsoECusto() {
   const [valorDoTeto, setValorDoTeto] = useState('');
   const [erroDoTeto, setErroDoTeto] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [baixando, setBaixando] = useState(false);
 
   useEffect(() => {
     let ativo = true;
@@ -110,6 +112,23 @@ export function UsoECusto() {
     }
   };
 
+  const baixarPlanilha = async () => {
+    if (!uso) return;
+
+    setErro(null);
+    setBaixando(true);
+
+    try {
+      baixar(await api.baixarPlanilhaDoUso(uso.mes), `uso-e-custo-${uso.mes}.csv`);
+    } catch (causa) {
+      setErro(
+        causa instanceof ApiError ? causa.message : 'Falha ao baixar a planilha',
+      );
+    } finally {
+      setBaixando(false);
+    }
+  };
+
   const tetoDigitado = lerReais(valorDoTeto);
 
   return (
@@ -146,6 +165,13 @@ export function UsoECusto() {
           ›
         </button>
         {uso && <strong className="uso-mes-nome">{nomeDoMes(uso.mes)}</strong>}
+        <button
+          className="secundario uso-planilha"
+          disabled={!uso || baixando}
+          onClick={() => void baixarPlanilha()}
+        >
+          {baixando ? 'Baixando…' : 'Baixar planilha'}
+        </button>
       </div>
 
       {erro && <p className="erro">{erro}</p>}

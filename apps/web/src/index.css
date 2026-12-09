@@ -2127,6 +2127,10 @@ audio.anexo {
   margin: 0;
 }
 
+.uso-planilha {
+  margin-left: auto;
+}
+
 /* Tabela larga rola dentro do cartao no celular. So `overflow-x` nao basta:
    o .container e item flex com margem automatica e cresceria ate a largura
    minima da tabela. `width: 0` tira essa largura da conta; `min-width: 100%`

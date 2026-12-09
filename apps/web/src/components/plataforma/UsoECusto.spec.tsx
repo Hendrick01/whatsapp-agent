@@ -9,10 +9,17 @@ vi.mock('../../lib/api', async () => {
     '../../lib/api',
   );
 
-  return { ...real, obterUsoDoMes: vi.fn(), definirTetoDaEmpresa: vi.fn() };
+  return {
+    ...real,
+    obterUsoDoMes: vi.fn(),
+    definirTetoDaEmpresa: vi.fn(),
+    baixarPlanilhaDoUso: vi.fn(),
+  };
 });
+vi.mock('../../lib/qr', () => ({ baixar: vi.fn() }));
 
 const api = await import('../../lib/api');
+const { baixar } = await import('../../lib/qr');
 
 const empresa = (extra: Partial<UsoDaEmpresa> = {}): UsoDaEmpresa => ({
   id: 'e1',
@@ -81,6 +88,8 @@ describe('Uso e custo (Lote 9)', () => {
   beforeEach(() => {
     vi.mocked(api.obterUsoDoMes).mockReset().mockResolvedValue(uso());
     vi.mocked(api.definirTetoDaEmpresa).mockReset();
+    vi.mocked(api.baixarPlanilhaDoUso).mockReset();
+    vi.mocked(baixar).mockReset();
   });
 
   it('mostra o total do mes e cada empresa, marcando quem passou do teto', async () => {
@@ -179,6 +188,20 @@ describe('Uso e custo (Lote 9)', () => {
 
     expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
     expect(screen.getByText(/Use um valor em reais/)).toBeInTheDocument();
+  });
+
+  it('baixa a planilha do mes que esta na tela', async () => {
+    const arquivo = new Blob(['csv']);
+    vi.mocked(api.baixarPlanilhaDoUso).mockResolvedValue(arquivo);
+    render(<UsoECusto />);
+    await screen.findByText('Dezembro de 2026');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Baixar planilha' }));
+
+    expect(api.baixarPlanilhaDoUso).toHaveBeenCalledWith('2026-12');
+    await waitFor(() =>
+      expect(baixar).toHaveBeenCalledWith(arquivo, 'uso-e-custo-2026-12.csv'),
+    );
   });
 
   it('avisa quando falta preco para alguma categoria', async () => {
