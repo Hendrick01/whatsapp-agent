@@ -14,7 +14,12 @@ import type {
   SugestaoDoAssistente,
   ComparacaoDoAssistente,
   ModoDoAssistente,
-  AssuntoDoAssistente,
+  PerfilDaSecretaria,
+  Conhecimento,
+  DadosDoConhecimento,
+  Ensinamento,
+  RascunhoDeConhecimento,
+  ResultadoDoTeste,
   VersaoDoRoteiro,
   HorarioAtendimento,
   ConcessaoDeManutencao,
@@ -587,10 +592,68 @@ export const obterAssistente = (): Promise<PainelDoAssistente> =>
 
 export const alterarAssistente = (dados: {
   modo?: ModoDoAssistente;
-  fatos?: Partial<Record<AssuntoDoAssistente, string>>;
+  perfil?: Partial<PerfilDaSecretaria>;
   confirmacoes?: string[];
 }): Promise<PainelDoAssistente> =>
   apiFetch('/api/assistente', { method: 'PUT', body: JSON.stringify(dados) });
+
+// Base de conhecimento da secretária (Lote 6)
+export const listarConhecimentos = (): Promise<Conhecimento[]> =>
+  apiFetch<Conhecimento[]>('/api/assistente/conhecimentos');
+
+export const criarConhecimento = (
+  dados: DadosDoConhecimento,
+): Promise<Conhecimento> =>
+  apiFetch('/api/assistente/conhecimentos', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const atualizarConhecimento = (
+  id: string,
+  dados: DadosDoConhecimento,
+): Promise<Conhecimento> =>
+  apiFetch(`/api/assistente/conhecimentos/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const rascunhoDeConhecimento = (
+  sugestaoId: string,
+): Promise<RascunhoDeConhecimento> =>
+  apiFetch(`/api/assistente/conhecimentos/rascunho/${sugestaoId}`);
+
+export const apagarConhecimento = (id: string): Promise<void> =>
+  apiFetch(`/api/assistente/conhecimentos/${id}`, { method: 'DELETE' });
+
+export const testarSecretaria = (pergunta: string): Promise<ResultadoDoTeste> =>
+  apiFetch('/api/assistente/teste', {
+    method: 'POST',
+    body: JSON.stringify({ pergunta }),
+  });
+
+export const listarEnsinamentos = (): Promise<Ensinamento[]> =>
+  apiFetch<Ensinamento[]>('/api/assistente/ensinamentos');
+
+export const criarEnsinamento = (dados: {
+  texto: string;
+}): Promise<Ensinamento> =>
+  apiFetch('/api/assistente/ensinamentos', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const atualizarEnsinamento = (
+  id: string,
+  dados: { texto?: string; ativo?: boolean },
+): Promise<Ensinamento> =>
+  apiFetch(`/api/assistente/ensinamentos/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const apagarEnsinamento = (id: string): Promise<void> =>
+  apiFetch(`/api/assistente/ensinamentos/${id}`, { method: 'DELETE' });
 
 export const comparacaoDoAssistente = (): Promise<ComparacaoDoAssistente> =>
   apiFetch<ComparacaoDoAssistente>('/api/assistente/comparacao');

@@ -2,19 +2,23 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
+  Post,
   Put,
 } from '@nestjs/common';
 import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
 import { UnidadesService } from '../unidades/unidades.service';
-import { AlterarAssistenteDto } from './assistente.dto';
+import { AlterarAssistenteDto, TesteDaSecretariaDto } from './assistente.dto';
 import {
   AssistenteService,
   Comparacao,
   PainelDoAssistente,
+  ResultadoDoTeste,
   SugestaoPublica,
 } from './assistente.service';
 
@@ -50,6 +54,17 @@ export class AssistenteController {
   @Roles(PapelUsuario.ADMIN, PapelUsuario.SUPERVISOR)
   comparacao(@UsuarioAtual() autor: UsuarioAutenticado): Promise<Comparacao> {
     return this.assistente.comparacao(autor);
+  }
+
+  /** Lote 6: pergunta de teste; nada é enviado nem gravado. */
+  @Post('teste')
+  @HttpCode(HttpStatus.OK)
+  @Roles(PapelUsuario.ADMIN, PapelUsuario.SUPERVISOR)
+  testar(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Body() dto: TesteDaSecretariaDto,
+  ): Promise<ResultadoDoTeste> {
+    return this.assistente.testar(autor, dto.pergunta);
   }
 
   @Get('conversas/:conversaId/sugestoes')

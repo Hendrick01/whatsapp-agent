@@ -1623,6 +1623,12 @@ audio.anexo {
   border-color: var(--muted);
 }
 
+/* Lote 6: conhecimento desativado fica na lista, mas não vai à secretária. */
+.template.desativado {
+  border-style: dashed;
+  opacity: 0.65;
+}
+
 .template-topo {
   display: flex;
   align-items: center;

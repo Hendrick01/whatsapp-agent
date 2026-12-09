@@ -10,6 +10,8 @@ vi.mock('../../lib/api', async (original) => ({
   obterAssistente: vi.fn(),
   alterarAssistente: vi.fn(),
   comparacaoDoAssistente: vi.fn(),
+  rascunhoDeConhecimento: vi.fn(),
+  criarConhecimento: vi.fn(),
 }));
 
 const CONFIRMACOES = [
@@ -22,16 +24,18 @@ const CONFIRMACOES = [
 function painel(parcial: Partial<PainelDoAssistente> = {}): PainelDoAssistente {
   return {
     modo: 'DESLIGADO',
-    fatos: { endereco: '', horario: '', convenios: '', pagamento: '' },
+    perfil: { ramo: '', tom: 'CORDIAL' },
+    tons: [
+      { chave: 'CORDIAL', rotulo: 'cordial e direta' },
+      {
+        chave: 'FORMAL',
+        rotulo: 'formal, tratando o cliente por senhor ou senhora',
+      },
+      { chave: 'DESCONTRAIDO', rotulo: 'descontraída e próxima, sem gíria' },
+    ],
     confirmacao: null,
     servidor: { configurado: true, modelo: 'qwen2.5-7b-instruct' },
     podeMudarModo: true,
-    assuntos: [
-      { chave: 'endereco', rotulo: 'Endereço e como chegar' },
-      { chave: 'horario', rotulo: 'Horário de funcionamento' },
-      { chave: 'convenios', rotulo: 'Convênios aceitos' },
-      { chave: 'pagamento', rotulo: 'Formas de pagamento' },
-    ],
     confirmacoes: CONFIRMACOES,
     ...parcial,
   };
@@ -64,7 +68,6 @@ describe('AssistenteCard (Lote 3)', () => {
     await waitFor(() =>
       expect(api.alterarAssistente).toHaveBeenCalledWith({
         modo: 'SOMBRA',
-        fatos: { endereco: '', horario: '', convenios: '', pagamento: '' },
         confirmacoes: CONFIRMACOES.map((c) => c.chave),
       }),
     );
@@ -73,7 +76,39 @@ describe('AssistenteCard (Lote 3)', () => {
     ).toBeInTheDocument();
   });
 
-  it('edita um fato sem mexer no modo', async () => {
+  it('secretaria nova: diz o que a empresa faz e o jeito de falar (Lote 6)', async () => {
+    render(<AssistenteCard />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Secretária de IA' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Em branco, ela não supõe o ramo/),
+    ).toBeInTheDocument();
+
+    await userEvent.type(
+      screen.getByLabelText('O que a empresa faz'),
+      'loja de roupas',
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText('Jeito de falar'),
+      'DESCONTRAIDO',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(api.alterarAssistente).toHaveBeenCalledWith(
+        expect.objectContaining({
+          perfil: { ramo: 'loja de roupas', tom: 'DESCONTRAIDO' },
+        }),
+      ),
+    );
+    expect(api.alterarAssistente).not.toHaveBeenCalledWith(
+      expect.objectContaining({ modo: expect.anything() }),
+    );
+  });
+
+  it('sem fatos fixos: so o perfil e o modo, e nada alterado nao salva (Lote 6)', async () => {
     vi.mocked(api.obterAssistente).mockResolvedValue(
       painel({
         modo: 'COPILOTO',
@@ -82,20 +117,20 @@ describe('AssistenteCard (Lote 3)', () => {
     );
     render(<AssistenteCard />);
 
-    await userEvent.type(
-      await screen.findByLabelText('Formas de pagamento'),
-      'Pix e cartão',
+    const salvar = await screen.findByRole('button', { name: 'Salvar' });
+    expect(salvar).toBeDisabled();
+    expect(screen.queryByText(/Fatos da empresa/)).not.toBeInTheDocument();
+    expect(screen.getByText(/só o que foi liberado/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(
+      screen.getByLabelText('Jeito de falar'),
+      'FORMAL',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    await userEvent.click(salvar);
 
     await waitFor(() =>
       expect(api.alterarAssistente).toHaveBeenCalledWith({
-        fatos: {
-          endereco: '',
-          horario: '',
-          convenios: '',
-          pagamento: 'Pix e cartão',
-        },
+        perfil: { ramo: '', tom: 'FORMAL' },
       }),
     );
   });
@@ -142,6 +177,8 @@ describe('AssistenteCard (Lote 3)', () => {
           perguntaDoPaciente: 'Qual o endereço?',
           respostaDoAtendente: 'Rua das Flores, 100, perto da praça.',
           duracaoMs: 1500,
+          conhecimentoId: 'k1',
+          conhecimentoUsado: 'Endereço e como chegar',
         },
       ],
     });
@@ -157,5 +194,97 @@ describe('AssistenteCard (Lote 3)', () => {
       screen.getByText('Rua das Flores, 100, perto da praça.'),
     ).toBeInTheDocument();
     expect(screen.getByText(/usada com o botão/)).toBeInTheDocument();
+    expect(screen.getByText(/já virou conhecimento/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/citou “Endereço e como chegar”/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Ensinar isso' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('ensinar isso: revisa o rascunho sem dado do cliente e salva (Lote 6)', async () => {
+    vi.mocked(api.comparacaoDoAssistente).mockResolvedValue({
+      dias: 30,
+      resumo: { sugestoes: 1, enviadasSozinha: 0, respondidas: 1, usadas: 0 },
+      itens: [
+        {
+          id: 's2',
+          mensagemId: 'm2',
+          modo: 'SOMBRA',
+          texto: 'Vou confirmar com a equipe.',
+          assunto: null,
+          enviadaSozinha: false,
+          motivo: null,
+          usada: false,
+          respondida: true,
+          criadoEm: '2026-12-09T12:00:00.000Z',
+          perguntaDoPaciente: 'Parcelam no cartão?',
+          respostaDoAtendente: 'Oi Carla! Em até 3x sem juros.',
+          duracaoMs: 900,
+          conhecimentoId: null,
+          conhecimentoUsado: null,
+        },
+      ],
+    });
+    vi.mocked(api.rascunhoDeConhecimento).mockResolvedValue({
+      tipo: 'PERGUNTA',
+      titulo: 'Parcelam no cartão?',
+      conteudo: 'Oi [nome do cliente]! Em até 3x sem juros.',
+      palavrasChave: [],
+      avisos: ['Tiramos dados do cliente (nome, telefone ou e-mail).'],
+    });
+    vi.mocked(api.criarConhecimento).mockResolvedValue({
+      id: 'k9',
+      tipo: 'PERGUNTA',
+      titulo: 'Parcelam no cartão?',
+      conteudo: 'Em até 3x sem juros.',
+      palavrasChave: [],
+      ativo: true,
+      respondeSozinha: false,
+      origem: 'CORRECAO',
+      atualizadoEm: '2026-12-09T12:00:00.000Z',
+    });
+    const avisado = vi.fn();
+    window.addEventListener('secretaria:conhecimentos', avisado);
+    render(<AssistenteCard />);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Ver comparação' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Ensinar isso' }),
+    );
+
+    expect(api.rascunhoDeConhecimento).toHaveBeenCalledWith('s2');
+    expect(
+      await screen.findByText(/Tiramos dados do cliente/),
+    ).toBeInTheDocument();
+    const salvar = screen.getByRole('button', {
+      name: 'Salvar no que ela sabe',
+    });
+    expect(salvar).toBeDisabled();
+
+    const resposta = screen.getByLabelText('Resposta');
+    await userEvent.clear(resposta);
+    await userEvent.type(resposta, 'Em até 3x sem juros.');
+    await userEvent.type(screen.getByLabelText(/Outras palavras/), 'parcelar');
+    expect(salvar).toBeEnabled();
+    await userEvent.click(salvar);
+
+    await waitFor(() =>
+      expect(api.criarConhecimento).toHaveBeenCalledWith({
+        tipo: 'PERGUNTA',
+        titulo: 'Parcelam no cartão?',
+        conteudo: 'Em até 3x sem juros.',
+        palavrasChave: ['parcelar'],
+        sugestaoId: 's2',
+      }),
+    );
+    expect(
+      await screen.findByText(/já virou conhecimento/),
+    ).toBeInTheDocument();
+    expect(avisado).toHaveBeenCalled();
+    window.removeEventListener('secretaria:conhecimentos', avisado);
   });
 });

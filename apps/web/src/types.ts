@@ -670,13 +670,79 @@ export type AssuntoDoAssistente =
   | 'convenios'
   | 'pagamento';
 
+export type TomDaSecretaria = 'CORDIAL' | 'FORMAL' | 'DESCONTRAIDO';
+
+/** Lote 6: o que a empresa faz e o tom; o resto a secretária aprende. */
+export interface PerfilDaSecretaria {
+  ramo: string;
+  tom: TomDaSecretaria;
+}
+
+export type TipoDeConhecimento =
+  | 'PRODUTO'
+  | 'SERVICO'
+  | 'PERGUNTA'
+  | 'POLITICA'
+  | 'OUTRO';
+
+/** O que a secretária de IA sabe da empresa (Lote 6). */
+export interface Conhecimento {
+  id: string;
+  tipo: TipoDeConhecimento;
+  titulo: string;
+  conteudo: string;
+  palavrasChave: string[];
+  ativo: boolean;
+  /** No modo sozinha, este texto pode sair como está. */
+  respondeSozinha: boolean;
+  origem: 'MANUAL' | 'CORRECAO' | 'FATO_ANTIGO';
+  atualizadoEm: string;
+}
+
+export interface DadosDoConhecimento {
+  tipo?: TipoDeConhecimento;
+  titulo?: string;
+  conteudo?: string;
+  palavrasChave?: string[];
+  ativo?: boolean;
+  respondeSozinha?: boolean;
+  /** Só na criação, pelo "Ensinar isso". */
+  sugestaoId?: string;
+}
+
+/** "Ensinar isso": a resposta da equipe, sem dado do cliente, para revisar. */
+export interface RascunhoDeConhecimento {
+  tipo: TipoDeConhecimento;
+  titulo: string;
+  conteudo: string;
+  palavrasChave: string[];
+  avisos: string[];
+}
+
+/** Pergunta de teste no painel (Lote 6): nada é enviado nem gravado. */
+export interface ResultadoDoTeste {
+  resposta: string;
+  conhecimentos: Pick<Conhecimento, 'id' | 'tipo' | 'titulo'>[];
+  sozinha: { sairia: true; texto: string } | { sairia: false; motivo: string };
+  noFormato: boolean;
+  duracaoMs: number;
+}
+
+/** Como a equipe quer que a secretária atenda (Lote 6). */
+export interface Ensinamento {
+  id: string;
+  texto: string;
+  ativo: boolean;
+  atualizadoEm: string;
+}
+
 export interface PainelDoAssistente {
   modo: ModoDoAssistente;
-  fatos: Record<AssuntoDoAssistente, string>;
+  perfil: PerfilDaSecretaria;
+  tons: { chave: TomDaSecretaria; rotulo: string }[];
   confirmacao: { por: string | null; em: string } | null;
   servidor: { configurado: boolean; modelo: string | null };
   podeMudarModo: boolean;
-  assuntos: { chave: AssuntoDoAssistente; rotulo: string }[];
   confirmacoes: { chave: string; texto: string }[];
 }
 
@@ -706,5 +772,9 @@ export interface ComparacaoDoAssistente {
     perguntaDoPaciente: string | null;
     respostaDoAtendente: string | null;
     duracaoMs: number;
+    /** Lote 6: a resposta da equipe já virou conhecimento. */
+    conhecimentoId: string | null;
+    /** Lote 6: o item que a secretária citou (e que saiu, se sozinha). */
+    conhecimentoUsado: string | null;
   })[];
 }

@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   PapelUsuario,
   Prisma,
@@ -14,7 +18,9 @@ import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { NOMES_DAS_CONFIRMACOES } from './assistente';
 import { AssistenteService } from './assistente.service';
-import { ModeloClient } from './modelo.client';
+import { ConhecimentosService } from './conhecimentos.service';
+import { EnsinamentosService } from './ensinamentos.service';
+import { ErroDoModelo, ModeloClient } from './modelo.client';
 
 const CLINICA = 'clinica-1';
 const CONVERSA = 'conversa-1';
@@ -47,11 +53,22 @@ const FATOS = {
 const respostaDoModelo = (parcial: Record<string, unknown> = {}) =>
   JSON.stringify({
     resposta: 'Ficamos na Rua das Flores, 100.',
-    assunto: 'endereco',
+    conhecimento: 1,
     variosAssuntos: false,
     saude: false,
     ...parcial,
   });
+
+/** Fato antigo, depois da migração do Lote 6: liberado para sair sozinho. */
+const ENDERECO_NA_BASE = {
+  id: 'k-endereco',
+  tipo: 'OUTRO' as const,
+  titulo: 'Endereço e como chegar',
+  conteudo: 'Rua das Flores, 100.',
+  palavrasChave: ['endereco', 'localizacao'],
+  respondeSozinha: true,
+  atualizadoEm: new Date('2026-12-01T00:00:00.000Z'),
+};
 
 describe('AssistenteService (Lote 3)', () => {
   const conversa = { findUnique: jest.fn() };
@@ -86,6 +103,8 @@ describe('AssistenteService (Lote 3)', () => {
   const roteiro = { doBot: jest.fn() };
   const envio = { enviarTexto: jest.fn() };
   const realtime = { broadcastParaClinica: jest.fn() };
+  const conhecimentos = { ativos: jest.fn() };
+  const ensinamentos = { ativos: jest.fn() };
 
   let service: AssistenteService;
 
@@ -137,7 +156,11 @@ describe('AssistenteService (Lote 3)', () => {
       roteiro as unknown as RoteiroService,
       envio as unknown as EnvioService,
       realtime as unknown as RealtimeGateway,
+      conhecimentos as unknown as ConhecimentosService,
+      ensinamentos as unknown as EnsinamentosService,
     );
+    conhecimentos.ativos.mockResolvedValue([ENDERECO_NA_BASE]);
+    ensinamentos.ativos.mockResolvedValue([]);
   });
 
   describe('sugerir', () => {
@@ -157,7 +180,7 @@ describe('AssistenteService (Lote 3)', () => {
           mensagemId: MENSAGEM,
           modo: 'SOMBRA',
           texto: 'Ficamos na Rua das Flores, 100.',
-          assunto: 'endereco',
+          conhecimentoUsadoId: 'k-endereco',
           motivo: null,
         }),
       });
@@ -178,7 +201,65 @@ describe('AssistenteService (Lote 3)', () => {
       expect(enviado).toContain('Clínica Sorriso');
     });
 
-    it('sozinha: fato fixo sai do arquivo de fatos, com nota para a equipe', async () => {
+    it('so o conhecimento que tem a ver com a pergunta vai ao modelo (Lote 6)', async () => {
+      const item = (
+        titulo: string,
+        conteudo: string,
+        palavrasChave: string[] = [],
+      ) => ({
+        id: titulo,
+        tipo: 'POLITICA' as const,
+        titulo,
+        conteudo,
+        palavrasChave,
+        atualizadoEm: new Date('2026-12-01T00:00:00.000Z'),
+      });
+      conhecimentos.ativos.mockResolvedValue([
+        item('Como chegar', 'Ficamos na Rua das Flores, 100.', [
+          'endereco',
+          'localizacao',
+        ]),
+        item('Troca e devolução', 'Troca em até 30 dias com nota.'),
+      ]);
+
+      await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      expect(conhecimentos.ativos).toHaveBeenCalledWith(CLINICA);
+      const sistema = modelo.conversar.mock.calls[0][0][0].content as string;
+      expect(sistema).toContain(
+        '[1] Regra da casa · Como chegar: Ficamos na Rua das Flores, 100.',
+      );
+      expect(sistema).not.toContain('Troca');
+    });
+
+    it('todo ensinamento ativo vai ao modelo, depois das regras fixas (Lote 6)', async () => {
+      ensinamentos.ativos.mockResolvedValue([
+        'Pergunte o nome do cliente antes de passar preço.',
+        'Não ofereça desconto.',
+      ]);
+
+      await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      expect(ensinamentos.ativos).toHaveBeenCalledWith(CLINICA);
+      const sistema = modelo.conversar.mock.calls[0][0][0].content as string;
+      expect(sistema).toContain(
+        '- Pergunte o nome do cliente antes de passar preço.\n- Não ofereça desconto.',
+      );
+      expect(sistema.indexOf('Não ofereça desconto')).toBeGreaterThan(
+        sistema.indexOf('Nunca oriente sobre sintoma'),
+      );
+    });
+
+    it('sem conhecimento cadastrado, o modelo sabe que nao sabe', async () => {
+      conhecimentos.ativos.mockResolvedValue([]);
+
+      await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      const sistema = modelo.conversar.mock.calls[0][0][0].content as string;
+      expect(sistema).toContain('nada cadastrado ainda');
+    });
+
+    it('sozinha: conhecimento liberado sai como esta, com nota para a equipe (Lote 6)', async () => {
       comModo('SOZINHA');
 
       await expect(
@@ -203,7 +284,27 @@ describe('AssistenteService (Lote 3)', () => {
         data: expect.objectContaining({
           remetente: RemetenteMensagem.SISTEMA,
           statusEntrega: StatusEntrega.INTERNA,
-          texto: expect.stringContaining('Endereço e como chegar'),
+          texto: expect.stringContaining('"Endereço e como chegar"'),
+        }),
+      });
+      expect(sugestaoDoAssistente.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ conhecimentoUsadoId: 'k-endereco' }),
+      });
+    });
+
+    it('sozinha: conhecimento sem a marca fica como sugestao (Lote 6)', async () => {
+      comModo('SOZINHA');
+      conhecimentos.ativos.mockResolvedValue([
+        { ...ENDERECO_NA_BASE, respondeSozinha: false },
+      ]);
+
+      await expect(
+        service.sugerir(CLINICA, CONVERSA, MENSAGEM),
+      ).resolves.toEqual(expect.objectContaining({ enviadaSozinha: false }));
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(sugestaoDoAssistente.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          motivo: 'Conhecimento não liberado para responder sozinha',
         }),
       });
     });
@@ -388,7 +489,6 @@ describe('AssistenteService (Lote 3)', () => {
       await service.alterar(admin, {
         modo: 'SOMBRA',
         confirmacoes: NOMES_DAS_CONFIRMACOES,
-        fatos: { endereco: '  Rua A  ' },
       });
 
       expect(prisma.clinica.update).toHaveBeenCalledWith({
@@ -396,12 +496,7 @@ describe('AssistenteService (Lote 3)', () => {
         data: {
           assistente: {
             modo: 'SOMBRA',
-            fatos: {
-              endereco: 'Rua A',
-              horario: '',
-              convenios: '',
-              pagamento: '',
-            },
+            perfil: { ramo: '', tom: 'CORDIAL' },
             confirmacao: { usuarioId: 'admin-1', em: expect.any(String) },
           },
         },
@@ -415,7 +510,7 @@ describe('AssistenteService (Lote 3)', () => {
       expect(prisma.clinica.update).not.toHaveBeenCalled();
     });
 
-    it('supervisao edita fatos, mas nao muda o modo', async () => {
+    it('supervisao edita o perfil, mas nao muda o modo', async () => {
       await expect(
         service.alterar(supervisor, {
           modo: 'SOZINHA',
@@ -423,8 +518,27 @@ describe('AssistenteService (Lote 3)', () => {
         }),
       ).rejects.toBeInstanceOf(ForbiddenException);
 
-      await service.alterar(supervisor, { fatos: { pagamento: 'Pix' } });
+      await service.alterar(supervisor, { perfil: { tom: 'FORMAL' } });
       expect(prisma.clinica.update).toHaveBeenCalled();
+    });
+
+    it('supervisao diz o que a empresa faz e o tom (Lote 6)', async () => {
+      comModo('COPILOTO');
+
+      await service.alterar(supervisor, {
+        perfil: { ramo: '  loja de roupas  ', tom: 'DESCONTRAIDO' },
+      });
+
+      expect(prisma.clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            assistente: expect.objectContaining({
+              modo: 'COPILOTO',
+              perfil: { ramo: 'loja de roupas', tom: 'DESCONTRAIDO' },
+            }),
+          },
+        }),
+      );
     });
   });
 
@@ -442,7 +556,124 @@ describe('AssistenteService (Lote 3)', () => {
         podeMudarModo: false,
       }),
     );
-    expect(painel.assuntos).toHaveLength(4);
     expect(painel.confirmacoes).toHaveLength(4);
+  });
+
+  it('comparacao diz quais respostas da equipe ja viraram conhecimento (Lote 6)', async () => {
+    sugestaoDoAssistente.count.mockResolvedValue(2);
+    sugestaoDoAssistente.findMany.mockResolvedValue([
+      {
+        id: 'sugestao-1',
+        mensagemId: MENSAGEM,
+        modo: 'SOMBRA',
+        texto: 'Vou confirmar com a equipe.',
+        assunto: null,
+        enviadaSozinha: false,
+        motivo: null,
+        usada: false,
+        respondidaEm: new Date(),
+        respostaDoAtendente: 'Aceitamos Pix e cartão.',
+        duracaoMs: 900,
+        criadoEm: new Date(),
+        mensagem: { texto: 'Aceitam cartão?' },
+        conhecimento: { id: 'conhecimento-1' },
+        conhecimentoUsado: { titulo: 'Formas de pagamento' },
+      },
+    ]);
+
+    const { itens } = await service.comparacao(supervisor);
+
+    expect(sugestaoDoAssistente.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: expect.objectContaining({
+          conhecimento: { select: { id: true } },
+        }),
+      }),
+    );
+    expect(itens[0].conhecimentoId).toBe('conhecimento-1');
+    expect(itens[0].conhecimentoUsado).toBe('Formas de pagamento');
+  });
+
+  describe('testar no painel (Lote 6)', () => {
+    const CARTAO = {
+      id: 'k1',
+      tipo: 'POLITICA' as const,
+      titulo: 'Formas de pagamento',
+      conteudo: 'Pix e cartão em até 3x.',
+      palavrasChave: ['cartao', 'parcelar'],
+      atualizadoEm: new Date('2026-12-01T00:00:00.000Z'),
+    };
+
+    it('mesmo desligada: so a pergunta vai ao modelo, e nada sai nem fica gravado', async () => {
+      comModo('DESLIGADO');
+      conhecimentos.ativos.mockResolvedValue([CARTAO]);
+      modelo.conversar.mockResolvedValue(
+        respostaDoModelo({
+          resposta: 'Aceitamos Pix e cartão em até 3x.',
+          conhecimento: 1,
+        }),
+      );
+
+      const resultado = await service.testar(
+        supervisor,
+        '  Vocês parcelam no cartão? ',
+      );
+
+      const [sistema, ...falas] = modelo.conversar.mock.calls[0][0];
+      expect(falas).toEqual([
+        { role: 'user', content: 'Vocês parcelam no cartão?' },
+      ]);
+      expect(sistema.content).toContain(
+        'Formas de pagamento: Pix e cartão em até 3x.',
+      );
+      expect(resultado).toMatchObject({
+        resposta: 'Aceitamos Pix e cartão em até 3x.',
+        conhecimentos: [
+          { id: 'k1', tipo: 'POLITICA', titulo: 'Formas de pagamento' },
+        ],
+        noFormato: true,
+      });
+      expect(sugestaoDoAssistente.create).not.toHaveBeenCalled();
+      expect(mensagem.create).not.toHaveBeenCalled();
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+    });
+
+    it('diz o que sairia no modo sozinha, e por que nao sairia', async () => {
+      const sairia = await service.testar(
+        supervisor,
+        'Qual o endereço de vocês?',
+      );
+      expect(sairia.sozinha).toEqual({
+        sairia: true,
+        texto: 'Rua das Flores, 100.',
+      });
+
+      modelo.conversar.mockResolvedValue(respostaDoModelo({ saude: true }));
+      const naoSairia = await service.testar(
+        supervisor,
+        'Qual o endereço? Estou com muita dor',
+      );
+      expect(naoSairia.sozinha).toEqual({
+        sairia: false,
+        motivo: 'Assunto de saúde',
+      });
+    });
+
+    it('pergunta vazia, servidor sem modelo ou modelo fora do ar: erro claro', async () => {
+      await expect(service.testar(supervisor, '   ')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+
+      modelo.conversar.mockRejectedValue(new ErroDoModelo('tempo esgotado'));
+      await expect(service.testar(supervisor, 'Oi?')).rejects.toThrow(
+        /não respondeu agora/,
+      );
+
+      modelo.configurado = false;
+      await expect(service.testar(supervisor, 'Oi?')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
   });
 });

@@ -236,6 +236,8 @@ model Clinica {
   acessosManutencao  AcessoManutencao[]
   respostasRapidas   RespostaRapida[]
   unidades           Unidade[]
+  conhecimentos      Conhecimento[]
+  ensinamentos       Ensinamento[]
   roteiroVersoes     RoteiroVersao[]
   sugestoesDoAssistente SugestaoDoAssistente[]
 
@@ -584,6 +586,12 @@ model SugestaoDoAssistente {
   clinica  Clinica  @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
   conversa Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
   mensagem Mensagem @relation(fields: [mensagemId], references: [id], onDelete: Cascade)
+  /// Lote 6: a resposta da equipe a esta sugestao virou conhecimento.
+  conhecimento Conhecimento? @relation("EnsinadoDaSugestao")
+  /// Lote 6: o item da base que o modelo citou. No modo sozinha, e o texto
+  /// dele que saiu.
+  conhecimentoUsadoId String?       @map("conhecimento_usado_id") @db.Uuid
+  conhecimentoUsado   Conhecimento? @relation("UsadoNaSugestao", fields: [conhecimentoUsadoId], references: [id], onDelete: SetNull)
 
   @@index([conversaId, criadoEm])
   @@index([clinicaId, criadoEm])
@@ -958,4 +966,80 @@ model AcessoManutencao {
 
   @@index([clinicaId, expiraEm])
   @@map("acessos_manutencao")
+}
+
+/// Lote 6: que tipo de coisa a secretaria de IA sabe.
+enum TipoDeConhecimento {
+  PRODUTO
+  SERVICO
+  /// Pergunta que os clientes fazem sempre, com a resposta da empresa.
+  PERGUNTA
+  /// Regra da casa: troca, entrega, garantia, cancelamento.
+  POLITICA
+  OUTRO
+}
+
+/// De onde veio um conhecimento (Lote 6).
+enum OrigemDoConhecimento {
+  MANUAL
+  /// "Ensinar isso": a resposta da equipe a uma sugestao da secretaria.
+  CORRECAO
+  /// Copiado dos quatro fatos fixos do Lote 3, na troca do modo sozinha.
+  FATO_ANTIGO
+}
+
+/// O que a secretaria de IA sabe da empresa (Lote 6). Nada aqui e dado de
+/// cliente: e o que a empresa conta sobre si. Para cada mensagem, so os itens
+/// que tem a ver com ela vao ao modelo (`src/assistente/conhecimento.ts`).
+model Conhecimento {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  tipo     TipoDeConhecimento
+  /// Ate 80 caracteres: o nome do produto, a pergunta, o nome da regra.
+  titulo   String
+  /// Ate 1.500 caracteres: o que a secretaria pode dizer.
+  conteudo String
+  /// Outras palavras que o cliente usa para o mesmo assunto ("cartao",
+  /// "parcelar"). Minusculas e sem acento.
+  palavrasChave String[] @default([]) @map("palavras_chave")
+  ativo         Boolean  @default(true)
+  origem        OrigemDoConhecimento @default(MANUAL)
+  /// A sugestao corrigida, quando veio do "Ensinar isso". Unica: a mesma
+  /// correcao nao vira dois conhecimentos.
+  sugestaoId    String?  @unique @map("sugestao_id") @db.Uuid
+  /// No modo sozinha, este texto pode sair como esta, sem passar pelo
+  /// modelo, quando a pergunta bate com ele. Comeca desligado.
+  respondeSozinha Boolean @default(false) @map("responde_sozinha")
+
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica  Clinica               @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  sugestao SugestaoDoAssistente? @relation("EnsinadoDaSugestao", fields: [sugestaoId], references: [id], onDelete: SetNull)
+  usadoEm  SugestaoDoAssistente[] @relation("UsadoNaSugestao")
+
+  @@index([clinicaId, ativo])
+  @@map("conhecimentos")
+}
+
+/// Como a equipe quer que a secretaria de IA atenda (Lote 6): "pergunte o
+/// nome antes de passar preco", "nao ofereca desconto". Diferente do
+/// conhecimento, todo ensinamento ativo vai ao modelo em toda mensagem, por
+/// isso e curto e tem limite de ativos.
+model Ensinamento {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  /// Ate 300 caracteres.
+  texto String
+  ativo Boolean @default(true)
+
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@index([clinicaId, ativo])
+  @@map("ensinamentos")
 }
