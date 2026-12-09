@@ -35,6 +35,7 @@ const EVENTOS = [
   'fila:conversa-transferida',
   'conversa:lida',
   'assistente:sugestao',
+  'atendimento:transcricao',
 ];
 
 /**

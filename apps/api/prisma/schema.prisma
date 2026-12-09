@@ -670,6 +670,9 @@ model Mensagem {
   arquivoUrl  String? @map("arquivo_url")
   arquivoNome String? @map("arquivo_nome")
   arquivoMime String? @map("arquivo_mime")
+  /// Transcricao do audio do paciente (Lote 3), so para a equipe: nunca vai
+  /// ao paciente nem ao assistente de IA. A anonimizacao apaga junto do texto.
+  transcricao String?
 
   /// `id` da mensagem na Cloud API. Unico global porque a Meta ja garante isso,
   /// e e o que torna o webhook da ETP5 idempotente contra reentrega.

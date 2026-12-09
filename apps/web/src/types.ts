@@ -268,6 +268,8 @@ export interface MensagemDoPainel {
   arquivoMime: string | null;
   /** O arquivo já está no servidor; falso enquanto o download não terminou. */
   arquivoDisponivel: boolean;
+  /** Transcrição do áudio do paciente, só para a equipe (Lote 3). */
+  transcricao?: string | null;
   statusEntrega: StatusEntrega;
   erro: string | null;
   usuarioId: string | null;

@@ -129,6 +129,19 @@ export const envSchema = z.object({
   IA_CHAVE: z.string().default(''),
   IA_TEMPO_LIMITE_MS: z.coerce.number().int().positive().default(20000),
 
+  // --- Transcricao de audio (Lote 3) ---------------------------------------
+  // Endereco completo do POST de transcricao no formato do OpenAI
+  // (".../v1/audio/transcriptions"). Vazio deixa a transcricao parada.
+  TRANSCRICAO_URL: z.union([z.literal(''), z.string().url()]).default(''),
+  // O OpenAI exige (whisper-1); servidor proprio costuma ter um padrao.
+  TRANSCRICAO_MODELO: z.string().default(''),
+  TRANSCRICAO_CHAVE: z.string().default(''),
+  TRANSCRICAO_TEMPO_LIMITE_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60000),
+
   // Proxies confiaveis (`1`, `loopback`, uma lista de IPs...). Vazio significa
   // "ninguem": o Express ignora o X-Forwarded-For e usa o IP da conexao. Sem
   // proxy na frente e o unico valor seguro — confiar no cabecalho deixaria

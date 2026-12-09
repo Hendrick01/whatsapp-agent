@@ -290,6 +290,14 @@ export function HistoricoDaConversa({
               className={`mensagem ${ladoDe[mensagem.remetente]}`}
             >
               {ehAnexo(mensagem.tipo) && <Anexo mensagem={mensagem} />}
+              {mensagem.transcricao && (
+                <div className="transcricao" aria-label="Transcrição do áudio">
+                  <span className="sugestao-rotulo">
+                    Transcrição · só a equipe vê
+                  </span>
+                  {mensagem.transcricao}
+                </div>
+              )}
               {mensagem.texto ?? null}
               <span className="meta">
                 {hora(mensagem.enviadaEm)}

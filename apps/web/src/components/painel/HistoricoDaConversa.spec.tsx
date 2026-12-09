@@ -409,4 +409,23 @@ describe('HistoricoDaConversa', () => {
       expect(screen.queryByText('Texto que saiu')).not.toBeInTheDocument();
     });
   });
+
+  it('mostra a transcricao do audio embaixo dele, como nota da equipe (Lote 3)', () => {
+    montar({
+      mensagens: [
+        {
+          ...mensagens[0],
+          id: 'audio-1',
+          tipo: 'AUDIO',
+          texto: null,
+          arquivoMime: 'audio/ogg',
+          transcricao: 'Oi, vocês atendem sábado?',
+        },
+      ],
+    });
+
+    expect(screen.getByLabelText('Transcrição do áudio')).toHaveTextContent(
+      'Transcrição · só a equipe vêOi, vocês atendem sábado?',
+    );
+  });
 });

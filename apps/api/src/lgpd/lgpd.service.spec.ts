@@ -104,6 +104,7 @@ describe('LgpdService (ETP15)', () => {
         where: { conversa: { clienteId: 'cliente-1' } },
         data: {
           texto: null,
+          transcricao: null,
           arquivoId: null,
           arquivoUrl: null,
           arquivoNome: null,

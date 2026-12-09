@@ -1992,3 +1992,13 @@ audio.anexo {
 .assistente-comparacao li p {
   margin: 0.15rem 0;
 }
+
+/* Transcrição de áudio (Lote 3, item 19): nota da equipe dentro da bolha. */
+.mensagem .transcricao {
+  margin-top: 0.35rem;
+  padding: 0.35rem 0.5rem;
+  border-left: 2px solid #7c5cbf;
+  background: rgb(124 92 191 / 10%);
+  border-radius: var(--raio-s);
+  font-size: 0.8rem;
+}

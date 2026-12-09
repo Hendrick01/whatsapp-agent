@@ -97,3 +97,18 @@ export interface AssistentePayload {
   conversaId: string;
   mensagemId: string;
 }
+
+/**
+ * Fila da transcricao de audio (Lote 3). Um audio de minutos leva segundos
+ * para transcrever: nao pode segurar a fila de midia.
+ */
+export const TRANSCRICAO_QUEUE = 'transcricao';
+
+export const TranscricaoJob = {
+  TRANSCREVER: 'transcrever',
+} as const;
+
+export interface TranscricaoPayload {
+  clinicaId: string;
+  mensagemId: string;
+}

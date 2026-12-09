@@ -75,6 +75,8 @@ export interface MensagemDoPainel {
    * nao terminou — o painel precisa distinguir "chegando" de "nao veio".
    */
   arquivoDisponivel: boolean;
+  /** Transcricao do audio do paciente, so para a equipe (Lote 3). */
+  transcricao: string | null;
   statusEntrega: StatusEntrega;
   erro: string | null;
   usuarioId: string | null;
@@ -281,6 +283,7 @@ export class ConversasService {
       arquivoNome: mensagem.arquivoNome,
       arquivoMime: mensagem.arquivoMime,
       arquivoDisponivel: mensagem.arquivoUrl !== null,
+      transcricao: mensagem.transcricao,
       statusEntrega: mensagem.statusEntrega,
       erro: mensagem.erro,
       usuarioId: mensagem.usuarioId,
