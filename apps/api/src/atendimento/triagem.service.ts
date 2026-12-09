@@ -156,7 +156,7 @@ export class TriagemService {
           roteiro,
           cliente,
           nomeClinica,
-          textoDoBot(roteiro, 'saudacao', { clinica: nomeClinica }),
+          textoDoBot(roteiro, 'saudacao', { empresa: nomeClinica }),
         );
 
       case EtapaBot.AGUARDANDO_CONSENTIMENTO:
@@ -288,7 +288,7 @@ export class TriagemService {
   ): string {
     return textoDoBot(roteiro, 'handoffForaDeHorario', {
       nome: nome ?? undefined,
-      clinica: fechado.clinica,
+      empresa: fechado.clinica,
       retorno: fechado.retorno,
     });
   }

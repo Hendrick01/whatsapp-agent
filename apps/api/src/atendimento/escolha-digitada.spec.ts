@@ -1,5 +1,5 @@
 import { escolhaPorTexto, normalizar } from './escolha-digitada';
-import { SERVICOS } from './triagem.mensagens';
+import { SERVICOS_ODONTOLOGIA as SERVICOS } from './triagem.mensagens';
 
 const escolha = (texto: string | undefined) =>
   escolhaPorTexto(texto, SERVICOS)?.titulo;

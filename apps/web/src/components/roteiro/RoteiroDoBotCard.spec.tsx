@@ -17,7 +17,7 @@ vi.mock('../../lib/api', async (original) => ({
 
 const padrao: RoteiroDoBot = {
   textos: {
-    saudacao: 'Olá! Aqui é o atendimento da {clinica}.',
+    saudacao: 'Olá! Aqui é o atendimento da {empresa}.',
     perguntaNome: 'Como você prefere ser chamado(a)?',
     perguntaIdade: '[Obrigado, {nome}! ]Qual a sua idade?',
     perguntaServico: '[{nome}, ]qual desses serviços você procura?',
@@ -29,7 +29,7 @@ const padrao: RoteiroDoBot = {
     unidadePelaLocalizacao: 'A mais perto é a {unidade}.',
     handoff: 'Pronto[, {nome}]! Já vou te passar.',
     handoffSemTriagem: 'Vou te passar para a equipe.',
-    handoffForaDeHorario: 'Pronto[, {nome}]! A {clinica} volta[ {retorno}].',
+    handoffForaDeHorario: 'Pronto[, {nome}]! A {empresa} volta[ {retorno}].',
     retornoAoAtendente: 'Oi de novo! Já foi para {atendente}.',
   },
   servicos: [
@@ -52,7 +52,7 @@ function publico(
         chave: 'saudacao',
         rotulo: 'Saudação',
         quando: 'Abre a conversa.',
-        variaveis: ['clinica'],
+        variaveis: ['empresa'],
         maximo: 400,
       },
       {
@@ -101,7 +101,7 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
 
     const saudacao = screen.getByLabelText('Saudação');
     await userEvent.clear(saudacao);
-    await userEvent.type(saudacao, 'Oi! Bem-vindo à {{clinica}');
+    await userEvent.type(saudacao, 'Oi! Bem-vindo à {{empresa}');
 
     expect(
       within(previa()).getByText(/Oi! Bem-vindo à Clínica Sorriso/),
@@ -153,7 +153,7 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
       expect(api.salvarRoteiro).toHaveBeenCalledWith(
         expect.objectContaining({
           textos: expect.objectContaining({
-            saudacao: 'Olá! Aqui é o atendimento da {clinica}. Tudo bem?',
+            saudacao: 'Olá! Aqui é o atendimento da {empresa}. Tudo bem?',
           }),
         }),
         null,
@@ -243,18 +243,18 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
     vi.mocked(api.obterRoteiro).mockResolvedValue(
       publico(1, {
         ...padrao,
-        textos: { ...padrao.textos, saudacao: 'Oi da {clinica}' },
+        textos: { ...padrao.textos, saudacao: 'Oi da {empresa}' },
       }),
     );
     render(<RoteiroDoBotCard />);
 
-    await screen.findByDisplayValue('Oi da {clinica}');
+    await screen.findByDisplayValue('Oi da {empresa}');
     await userEvent.click(
       screen.getByRole('button', { name: 'Voltar ao padrão' }),
     );
 
     expect(screen.getByLabelText('Saudação')).toHaveValue(
-      'Olá! Aqui é o atendimento da {clinica}.',
+      'Olá! Aqui é o atendimento da {empresa}.',
     );
   });
 
@@ -321,7 +321,7 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
       numero: 1,
       roteiro: {
         ...padrao,
-        textos: { ...padrao.textos, saudacao: 'Saudação antiga da {clinica}' },
+        textos: { ...padrao.textos, saudacao: 'Saudação antiga da {empresa}' },
       },
     });
     render(<RoteiroDoBotCard />);
@@ -338,7 +338,7 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Mostrando a versão 1/)).toBeInTheDocument();
     expect(screen.getByLabelText('Saudação')).toHaveValue(
-      'Olá! Aqui é o atendimento da {clinica}.',
+      'Olá! Aqui é o atendimento da {empresa}.',
     );
   });
 });

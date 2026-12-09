@@ -6,7 +6,7 @@ export type Cena = 'triagem' | 'foraDeHorario' | 'unidades' | 'avisos';
 export const CENAS: { valor: Cena; rotulo: string }[] = [
   { valor: 'triagem', rotulo: 'Triagem completa' },
   { valor: 'foraDeHorario', rotulo: 'Fora do horário' },
-  { valor: 'unidades', rotulo: 'Clínica com unidades' },
+  { valor: 'unidades', rotulo: 'Empresa com unidades' },
   { valor: 'avisos', rotulo: 'Respostas que o bot não entende' },
 ];
 
@@ -56,7 +56,7 @@ function montarCena(
   const t = (
     chave: Parameters<typeof textoDoBot>[1],
     valores: Parameters<typeof textoDoBot>[2] = {},
-  ) => textoDoBot(roteiro, chave, { clinica, ...valores });
+  ) => textoDoBot(roteiro, chave, { empresa: clinica, ...valores });
   const primeiro = roteiro.servicos[0]?.titulo ?? '';
 
   // Fora do expediente a triagem corre igual (Lote 5); so a passagem para a
@@ -132,7 +132,7 @@ function montarCena(
       { de: 'clinica', texto: t('servicoInvalido') },
       { de: 'nota', texto: 'Depois de três tentativas:' },
       { de: 'clinica', texto: t('handoffSemTriagem') },
-      { de: 'nota', texto: 'Paciente que volta e cai com quem o atendeu:' },
+      { de: 'nota', texto: 'Cliente que volta e cai com quem o atendeu:' },
       { de: 'clinica', texto: t('retornoAoAtendente', { atendente: 'Ana' }) },
     ];
   }

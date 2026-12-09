@@ -713,13 +713,13 @@ async function main(): Promise<void> {
       type: 'interactive',
       interactive: {
         type: 'list_reply',
-        list_reply: { id: 'trat_implante', title: 'Implante' },
+        list_reply: { id: 'assunto_orcamento', title: 'Orçamento ou compra' },
       },
     }),
   );
   const aposEscolha = await esperarEtapa(mensagemTexto!.conversaId, 'CONCLUIDA');
   conferir(
-    abrir(aposEscolha?.cliente.tratamento) === 'Implante',
+    abrir(aposEscolha?.cliente.tratamento) === 'Orçamento ou compra',
     `escolha da lista virou tratamento (veio ${abrir(aposEscolha?.cliente.tratamento)})`,
   );
   conferir(
@@ -781,7 +781,7 @@ async function main(): Promise<void> {
       type: 'interactive',
       interactive: {
         type: 'list_reply',
-        list_reply: { id: 'trat_implante', title: 'Implante' },
+        list_reply: { id: 'assunto_orcamento', title: 'Orçamento ou compra' },
       },
     }),
   );

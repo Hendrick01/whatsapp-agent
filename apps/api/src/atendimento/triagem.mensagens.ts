@@ -11,14 +11,36 @@ import { BotaoResposta, ItemLista } from '../whatsapp/meta-api.client';
  */
 
 /**
- * Servicos oferecidos na lista de triagem ("serviços disponíveis" da ETP11).
+ * Lista de partida para empresa nova (Lote 7): assuntos que servem a qualquer
+ * ramo. A empresa troca pelos servicos dela no card do roteiro.
+ */
+export const SERVICOS_GERAIS: ItemLista[] = [
+  { id: 'assunto_orcamento', titulo: 'Orçamento ou compra' },
+  {
+    id: 'assunto_duvida',
+    titulo: 'Tirar uma dúvida',
+    descricao: 'Sobre um produto, serviço ou horário',
+  },
+  {
+    id: 'assunto_pedido',
+    titulo: 'Pedido já feito',
+    descricao: 'Acompanhar, trocar ou cancelar',
+  },
+  { id: 'assunto_outro', titulo: 'Outro assunto' },
+];
+
+export const ROTULO_LISTA_GERAL = 'Ver opções';
+
+/**
+ * Servicos da clinica odontologica ("serviços disponíveis" da ETP11). Desde o
+ * Lote 7 so valem para quem ja usava o produto antes dele (modelo ODONTOLOGIA).
  *
  * Nao existe opcao de urgencia/emergencia de proposito: a ETP1 decidiu que a v1
  * nao faz triagem de gravidade, e quem avalia isso e o atendente humano ao ler a
  * conversa. Uma opcao "Dor/Emergência" aqui criaria a expectativa de prioridade
  * que o sistema ainda nao entrega.
  */
-export const SERVICOS: ItemLista[] = [
+export const SERVICOS_ODONTOLOGIA: ItemLista[] = [
   { id: 'trat_limpeza', titulo: 'Limpeza e prevenção' },
   { id: 'trat_restauracao', titulo: 'Restauração / cárie' },
   { id: 'trat_canal', titulo: 'Tratamento de canal' },
@@ -30,7 +52,7 @@ export const SERVICOS: ItemLista[] = [
   { id: 'trat_outro', titulo: 'Outro assunto' },
 ];
 
-export const ROTULO_LISTA = 'Ver serviços';
+export const ROTULO_LISTA_ODONTOLOGIA = 'Ver serviços';
 
 /**
  * Consentimento LGPD (ETP15). Vem como botao e nao como texto livre pelo mesmo

@@ -12,10 +12,11 @@ import {
   CHAVES_DE_TEXTO,
   ChaveDeTexto,
   LIMITES_DO_ROTEIRO,
+  ModeloDoRoteiro,
   mudancas,
   ProblemaDoRoteiro,
-  ROTEIRO_PADRAO,
   roteiroGuardado,
+  roteiroPadrao,
   RoteiroDoBot,
   TEXTOS_EDITAVEIS,
   validarRoteiro,
@@ -71,14 +72,27 @@ export class RoteiroService {
 
   /** O roteiro que o bot usa agora. */
   async doBot(clinicaId: string): Promise<RoteiroDoBot> {
-    const versao = await this.prisma
-      .paraClinica(clinicaId)
-      .roteiroVersao.findFirst({
+    const [versao, modelo] = await Promise.all([
+      this.prisma.paraClinica(clinicaId).roteiroVersao.findFirst({
         orderBy: { numero: 'desc' },
         select: { conteudo: true },
-      });
+      }),
+      this.modelo(clinicaId),
+    ]);
 
-    return versao ? roteiroGuardado(versao.conteudo) : ROTEIRO_PADRAO;
+    return versao
+      ? roteiroGuardado(versao.conteudo, modelo)
+      : roteiroPadrao(modelo);
+  }
+
+  /** De onde vem o padrao desta empresa (Lote 7). */
+  private async modelo(clinicaId: string): Promise<ModeloDoRoteiro> {
+    const clinica = await this.prisma.clinica.findUnique({
+      where: { id: clinicaId },
+      select: { modeloDoRoteiro: true },
+    });
+
+    return clinica?.modeloDoRoteiro ?? 'GERAL';
   }
 
   async atual(autor: UsuarioAutenticado): Promise<RoteiroPublico> {
@@ -90,14 +104,17 @@ export class RoteiroService {
       }),
       this.prisma.clinica.findUniqueOrThrow({
         where: { id: autor.clinicaId },
-        select: { nome: true },
+        select: { nome: true, modeloDoRoteiro: true },
       }),
     ]);
+    const padrao = roteiroPadrao(clinica.modeloDoRoteiro);
 
     return {
       numero: versao?.numero ?? null,
-      roteiro: versao ? roteiroGuardado(versao.conteudo) : ROTEIRO_PADRAO,
-      padrao: ROTEIRO_PADRAO,
+      roteiro: versao
+        ? roteiroGuardado(versao.conteudo, clinica.modeloDoRoteiro)
+        : padrao,
+      padrao,
       definicoes: CHAVES_DE_TEXTO.map((chave) => {
         const { rotulo, quando, variaveis, maximo } = TEXTOS_EDITAVEIS[chave];
         return { chave, rotulo, quando, variaveis, maximo };
@@ -126,10 +143,13 @@ export class RoteiroService {
       },
     });
 
-    const autores = await this.nomesDosAutores(
-      autor.clinicaId,
-      versoes.map((versao) => versao.autorId),
-    );
+    const [autores, modelo] = await Promise.all([
+      this.nomesDosAutores(
+        autor.clinicaId,
+        versoes.map((versao) => versao.autorId),
+      ),
+      this.modelo(autor.clinicaId),
+    ]);
 
     return versoes.slice(0, HISTORICO_VISIVEL).map((versao, indice) => {
       const anterior = versoes[indice + 1];
@@ -140,8 +160,10 @@ export class RoteiroService {
         autor: (versao.autorId && autores.get(versao.autorId)) ?? null,
         restauradaDe: versao.restauradaDe,
         mudancas: mudancas(
-          anterior ? roteiroGuardado(anterior.conteudo) : ROTEIRO_PADRAO,
-          roteiroGuardado(versao.conteudo),
+          anterior
+            ? roteiroGuardado(anterior.conteudo, modelo)
+            : roteiroPadrao(modelo),
+          roteiroGuardado(versao.conteudo, modelo),
         ),
       };
     });
@@ -162,7 +184,13 @@ export class RoteiroService {
       throw new NotFoundException(`Versão ${numero} não encontrada`);
     }
 
-    return { numero, roteiro: roteiroGuardado(versao.conteudo) };
+    return {
+      numero,
+      roteiro: roteiroGuardado(
+        versao.conteudo,
+        await this.modelo(autor.clinicaId),
+      ),
+    };
   }
 
   /**
@@ -174,7 +202,10 @@ export class RoteiroService {
     entrada: unknown,
     base: number | null,
   ): Promise<RoteiroPublico> {
-    const { roteiro, problemas } = validarRoteiro(entrada);
+    const { roteiro, problemas } = validarRoteiro(
+      entrada,
+      await this.modelo(autor.clinicaId),
+    );
 
     if (problemas.length > 0) {
       throw new BadRequestException({
@@ -204,10 +235,13 @@ export class RoteiroService {
     restauradaDe: number | null,
   ): Promise<RoteiroPublico> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
-    const ultima = await prisma.roteiroVersao.findFirst({
-      orderBy: { numero: 'desc' },
-      select: { numero: true, conteudo: true },
-    });
+    const [ultima, modelo] = await Promise.all([
+      prisma.roteiroVersao.findFirst({
+        orderBy: { numero: 'desc' },
+        select: { numero: true, conteudo: true },
+      }),
+      this.modelo(autor.clinicaId),
+    ]);
     const emUso = ultima?.numero ?? null;
 
     if (emUso !== base) {
@@ -216,7 +250,9 @@ export class RoteiroService {
       );
     }
 
-    const atual = ultima ? roteiroGuardado(ultima.conteudo) : ROTEIRO_PADRAO;
+    const atual = ultima
+      ? roteiroGuardado(ultima.conteudo, modelo)
+      : roteiroPadrao(modelo);
 
     // Salvar sem mudar nada nao enche o historico de versoes iguais.
     if (mudancas(atual, roteiro).length > 0) {

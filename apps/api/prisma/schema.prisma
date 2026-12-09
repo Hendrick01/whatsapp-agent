@@ -45,6 +45,14 @@ enum PapelUsuario {
   DENTISTA
 }
 
+/// De onde vem o roteiro padrao do bot de cada empresa (Lote 7). Quem ja usava
+/// o produto quando ele era so de clinica odontologica ficou com aquele
+/// roteiro; empresa nova comeca no geral, sem supor ramo.
+enum ModeloDoRoteiro {
+  GERAL
+  ODONTOLOGIA
+}
+
 /// Colunas do kanban da ETP7. FALTOU e PERDIDO sao os dois estados terminais
 /// fora do fluxo felizes.
 enum StatusFunil {
@@ -189,6 +197,10 @@ model Clinica {
   nome         String
   slug         String   @unique
   ativa        Boolean  @default(true)
+
+  /// Padrao do roteiro do bot (Lote 7): vale para o texto que a empresa ainda
+  /// nao editou e para o "Voltar tudo ao padrao".
+  modeloDoRoteiro ModeloDoRoteiro @default(GERAL) @map("modelo_do_roteiro")
 
   /// Numero da Cloud API que atende esta clinica. E por ele que o webhook
   /// descobre de quem e a mensagem (`metadata.phone_number_id`), entao precisa

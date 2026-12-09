@@ -582,7 +582,7 @@ export interface CampanhaPublica {
 // Roteiro do bot (Lote 3)
 
 export type VariavelDoTexto =
-  | 'clinica'
+  | 'empresa'
   | 'nome'
   | 'atendente'
   | 'retorno'

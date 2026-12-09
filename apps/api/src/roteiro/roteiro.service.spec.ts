@@ -6,7 +6,7 @@ import {
 import { PapelUsuario, Prisma } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
-import { ROTEIRO_PADRAO, RoteiroDoBot } from './roteiro';
+import { ROTEIRO_PADRAO, RoteiroDoBot, roteiroPadrao } from './roteiro';
 import { RoteiroService } from './roteiro.service';
 
 const CLINICA = 'clinica-1';
@@ -36,7 +36,7 @@ describe('RoteiroService (Lote 3)', () => {
   const escopado = { roteiroVersao, usuario };
   const prisma = {
     paraClinica: jest.fn(() => escopado),
-    clinica: { findUniqueOrThrow: jest.fn() },
+    clinica: { findUniqueOrThrow: jest.fn(), findUnique: jest.fn() },
   };
 
   let service: RoteiroService;
@@ -46,7 +46,9 @@ describe('RoteiroService (Lote 3)', () => {
     prisma.paraClinica.mockReturnValue(escopado);
     prisma.clinica.findUniqueOrThrow.mockResolvedValue({
       nome: 'Clínica Sorriso',
+      modeloDoRoteiro: 'GERAL',
     });
+    prisma.clinica.findUnique.mockResolvedValue({ modeloDoRoteiro: 'GERAL' });
     roteiroVersao.findFirst.mockResolvedValue(null);
     roteiroVersao.create.mockResolvedValue({});
     usuario.findMany.mockResolvedValue([]);
@@ -59,18 +61,58 @@ describe('RoteiroService (Lote 3)', () => {
       expect(prisma.paraClinica).toHaveBeenCalledWith(CLINICA);
     });
 
-    it('com versao, usa a de maior numero', async () => {
+    it('empresa de antes do Lote 7 recebe o padrao de clinica odontologica', async () => {
+      prisma.clinica.findUnique.mockResolvedValue({
+        modeloDoRoteiro: 'ODONTOLOGIA',
+      });
+
+      await expect(service.doBot(CLINICA)).resolves.toEqual(
+        roteiroPadrao('ODONTOLOGIA'),
+      );
+      expect(prisma.clinica.findUnique).toHaveBeenCalledWith({
+        where: { id: CLINICA },
+        select: { modeloDoRoteiro: true },
+      });
+    });
+
+    it('versao gravada sem algum texto completa com o padrao do modelo', async () => {
+      prisma.clinica.findUnique.mockResolvedValue({
+        modeloDoRoteiro: 'ODONTOLOGIA',
+      });
       roteiroVersao.findFirst.mockResolvedValue({
-        conteudo: comSaudacao('Oi da {clinica}'),
+        conteudo: { textos: { saudacao: 'Oi da {empresa}' } },
       });
 
       const roteiro = await service.doBot(CLINICA);
 
-      expect(roteiro.textos.saudacao).toBe('Oi da {clinica}');
+      expect(roteiro.textos.saudacao).toBe('Oi da {empresa}');
+      expect(roteiro.servicos).toEqual(roteiroPadrao('ODONTOLOGIA').servicos);
+    });
+
+    it('com versao, usa a de maior numero', async () => {
+      roteiroVersao.findFirst.mockResolvedValue({
+        conteudo: comSaudacao('Oi da {empresa}'),
+      });
+
+      const roteiro = await service.doBot(CLINICA);
+
+      expect(roteiro.textos.saudacao).toBe('Oi da {empresa}');
       expect(roteiroVersao.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({ orderBy: { numero: 'desc' } }),
       );
     });
+  });
+
+  it('"Voltar tudo ao padrao" leva ao padrao do modelo da empresa (Lote 7)', async () => {
+    prisma.clinica.findUniqueOrThrow.mockResolvedValue({
+      nome: 'Clínica Sorriso',
+      modeloDoRoteiro: 'ODONTOLOGIA',
+    });
+
+    const publico = await service.atual(autor);
+
+    expect(publico.padrao).toEqual(roteiroPadrao('ODONTOLOGIA'));
+    expect(publico.roteiro).toEqual(roteiroPadrao('ODONTOLOGIA'));
   });
 
   it('atual traz o que o editor precisa, inclusive o consentimento fixo', async () => {
@@ -88,13 +130,13 @@ describe('RoteiroService (Lote 3)', () => {
 
   describe('salvar', () => {
     it('grava a versao 1 sobre o padrao, com o autor', async () => {
-      await service.salvar(autor, comSaudacao('Oi da {clinica}'), null);
+      await service.salvar(autor, comSaudacao('Oi da {empresa}'), null);
 
       expect(roteiroVersao.create).toHaveBeenCalledWith({
         data: {
           clinicaId: CLINICA,
           numero: 1,
-          conteudo: comSaudacao('Oi da {clinica}'),
+          conteudo: comSaudacao('Oi da {empresa}'),
           autorId: 'usuario-1',
           restauradaDe: null,
         },
