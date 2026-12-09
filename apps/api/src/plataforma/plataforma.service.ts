@@ -233,4 +233,79 @@ export class PlataformaService {
       admin: { nome: adminNome, email: adminEmail, senhaProvisoria },
     };
   }
+
+  /**
+   * Desativa ou reativa uma empresa (Lote 8). Desativada, ela:
+   *
+   *   - nao entra no painel (login e refresh ja conferiam `clinica.ativa`), e
+   *     as sessoes abertas sao revogadas aqui. O token de acesso que ja esta
+   *     no navegador vale ate expirar (15 minutos por padrao), como ao
+   *     desativar um usuario;
+   *   - nao recebe: o webhook descarta mensagens para empresa desativada;
+   *   - nao envia: o `MetaApiClient` recusa o envio, inclusive de automacao e
+   *     de divulgacao que ja estivesse na fila;
+   *   - sai das varreduras de automacao.
+   *
+   * Nada e apagado: reativar devolve tudo como estava. A propria empresa do
+   * operador nao pode ser desativada por ele, ou ele se trancaria fora.
+   */
+  async alterarSituacao(
+    autor: UsuarioAutenticado,
+    id: string,
+    ativa: boolean,
+  ): Promise<EmpresaDaPlataforma> {
+    const atual = await this.prisma.clinica.findUnique({
+      where: { id },
+      select: { ativa: true, nome: true },
+    });
+
+    if (!atual) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+
+    if (!ativa && id === autor.clinicaId) {
+      throw new BadRequestException(
+        'Esta é a empresa da sua própria conta: desativá-la tiraria o seu acesso à plataforma',
+      );
+    }
+
+    if (atual.ativa === ativa) {
+      throw new BadRequestException(
+        ativa ? 'A empresa já está ativa' : 'A empresa já está desativada',
+      );
+    }
+
+    const sessoesRevogadas = await this.prisma.$transaction(async (tx) => {
+      await tx.clinica.update({ where: { id }, data: { ativa } });
+
+      if (ativa) return 0;
+
+      const { count } = await tx.refreshToken.updateMany({
+        where: { usuario: { clinicaId: id }, revogadoEm: null },
+        data: { revogadoEm: new Date() },
+      });
+
+      return count;
+    });
+
+    await this.auditoria.registrar({
+      clinicaId: id,
+      usuarioId: autor.id,
+      usuarioEmail: autor.email,
+      usuarioPapel: autor.papel,
+      acao: ativa
+        ? 'Empresa reativada pela plataforma'
+        : 'Empresa desativada pela plataforma',
+      recurso: 'plataforma',
+      recursoId: id,
+      statusHttp: 200,
+      detalhes: ativa ? {} : { sessoesRevogadas },
+    });
+
+    this.logger.log(
+      `Empresa ${atual.nome} (${id}) ${ativa ? 'reativada' : 'desativada'} por ${autor.email}`,
+    );
+
+    return this.obter(id);
+  }
 }

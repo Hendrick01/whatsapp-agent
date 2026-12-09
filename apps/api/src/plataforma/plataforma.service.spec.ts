@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  NotFoundException,
 } from '@nestjs/common';
 import { ModeloDoRoteiro, PapelUsuario } from '@prisma/client';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -38,7 +39,9 @@ describe('PlataformaService (Lote 8)', () => {
     clinica: {
       create: jest.fn(),
       findUniqueOrThrow: jest.fn(),
+      update: jest.fn(),
     },
+    refreshToken: { updateMany: jest.fn() },
     usuario: { create: jest.fn() },
     campanha: { upsert: jest.fn() },
     tag: { upsert: jest.fn() },
@@ -180,5 +183,74 @@ describe('PlataformaService (Lote 8)', () => {
         adminEmail: 'joana@padaria.com',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  describe('ativar e desativar', () => {
+    const situacao = (ativa: boolean) => {
+      prisma.clinica.findUnique.mockImplementation(({ select }) =>
+        select._count ? linha({ ativa: !ativa }) : { ativa, nome: 'Padaria' },
+      );
+    };
+
+    it('desativa, revoga as sessoes da empresa e registra na trilha dela', async () => {
+      situacao(true);
+      tx.refreshToken.updateMany.mockResolvedValue({ count: 3 });
+
+      await service.alterarSituacao(OPERADOR, 'empresa-nova', false);
+
+      expect(tx.clinica.update).toHaveBeenCalledWith({
+        where: { id: 'empresa-nova' },
+        data: { ativa: false },
+      });
+      expect(tx.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { usuario: { clinicaId: 'empresa-nova' }, revogadoEm: null },
+        data: { revogadoEm: expect.any(Date) },
+      });
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clinicaId: 'empresa-nova',
+          acao: 'Empresa desativada pela plataforma',
+          detalhes: { sessoesRevogadas: 3 },
+        }),
+      );
+    });
+
+    it('reativar nao mexe nas sessoes', async () => {
+      situacao(false);
+
+      await service.alterarSituacao(OPERADOR, 'empresa-nova', true);
+
+      expect(tx.clinica.update).toHaveBeenCalledWith({
+        where: { id: 'empresa-nova' },
+        data: { ativa: true },
+      });
+      expect(tx.refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(auditoria.registrar.mock.calls[0][0].acao).toBe(
+        'Empresa reativada pela plataforma',
+      );
+    });
+
+    it('o operador nao desativa a empresa da propria conta', async () => {
+      situacao(true);
+
+      await expect(
+        service.alterarSituacao(OPERADOR, 'casa-do-operador', false),
+      ).rejects.toThrow(/sua própria conta/);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('sem mudanca ou empresa que nao existe: recusa sem gravar', async () => {
+      situacao(true);
+      await expect(
+        service.alterarSituacao(OPERADOR, 'empresa-nova', true),
+      ).rejects.toThrow('A empresa já está ativa');
+
+      prisma.clinica.findUnique.mockResolvedValue(null);
+      await expect(
+        service.alterarSituacao(OPERADOR, 'sumiu', false),
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
   });
 });

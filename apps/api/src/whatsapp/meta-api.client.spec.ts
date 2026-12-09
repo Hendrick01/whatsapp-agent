@@ -13,6 +13,7 @@ const CLINICA = 'clinica-1';
 function cliente(
   meta: Partial<MetaConfig>,
   buscar: jest.Mock,
+  ativa = true,
 ): MetaApiClient {
   const config = {
     getOrThrow: () => ({
@@ -31,6 +32,7 @@ function cliente(
       return {
         accessToken: meta.accessToken ?? '',
         phoneNumberId: meta.phoneNumberId || null,
+        ativa,
       };
     },
   } as unknown as CredenciaisMetaService;
@@ -218,6 +220,22 @@ describe('MetaApiClient', () => {
     await expect(
       meta.subirMidia(CLINICA, Buffer.from('x'), 'image/jpeg', 'a.jpg'),
     ).rejects.toMatchObject({ status: 409 });
+    expect(buscar).not.toHaveBeenCalled();
+  });
+
+  it('empresa desativada nao envia, nem simulado (Lote 8)', async () => {
+    const buscar = jest.fn();
+
+    for (const meta of [
+      cliente(CONFIGURADO, buscar, false),
+      cliente({ accessToken: '' }, buscar, false),
+    ]) {
+      await expect(meta.enviarTexto(CLINICA, TELEFONE, 'Oi')).rejects.toMatchObject({
+        name: 'ErroDaMetaApi',
+        status: 409,
+        message: expect.stringContaining('desativada'),
+      });
+    }
     expect(buscar).not.toHaveBeenCalled();
   });
 

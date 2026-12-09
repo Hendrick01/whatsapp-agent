@@ -333,6 +333,15 @@ export const criarEmpresa = (dados: NovaEmpresa): Promise<EmpresaCriada> =>
     body: JSON.stringify(dados),
   });
 
+export const alterarSituacaoDaEmpresa = (
+  id: string,
+  ativa: boolean,
+): Promise<EmpresaDaPlataforma> =>
+  apiFetch(`/api/plataforma/empresas/${id}/situacao`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ativa }),
+  });
+
 export const ligarWhatsappDaEmpresa = (
   id: string,
   dados: LigacaoDoWhatsapp,

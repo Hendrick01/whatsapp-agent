@@ -18,6 +18,12 @@ const ID_DA_META = /^\d{5,30}$/;
  * token so entra: para tirar, `removerToken`, e a empresa volta a usar o da
  * plataforma.
  */
+/** Ativar ou desativar uma empresa (Lote 8). */
+export class SituacaoDaEmpresaDto {
+  @IsBoolean()
+  ativa!: boolean;
+}
+
 export class WhatsappDaEmpresaDto {
   @IsOptional()
   @IsString()

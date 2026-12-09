@@ -22,15 +22,17 @@ describe('CredenciaisMetaService (Lote 8)', () => {
     findUnique.mockResolvedValue({
       metaPhoneNumberId: 'numero-da-b',
       metaAccessToken: 'token-da-b',
+      ativa: true,
     });
 
     await expect(service.daEmpresa('empresa-b')).resolves.toEqual({
       accessToken: 'token-da-b',
       phoneNumberId: 'numero-da-b',
+      ativa: true,
     });
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: 'empresa-b' },
-      select: { metaPhoneNumberId: true, metaAccessToken: true },
+      select: { metaPhoneNumberId: true, metaAccessToken: true, ativa: true },
     });
   });
 
@@ -38,11 +40,13 @@ describe('CredenciaisMetaService (Lote 8)', () => {
     findUnique.mockResolvedValue({
       metaPhoneNumberId: 'numero-da-a',
       metaAccessToken: null,
+      ativa: false,
     });
 
     await expect(service.daEmpresa('empresa-a')).resolves.toEqual({
       accessToken: 'token-da-plataforma',
       phoneNumberId: 'numero-da-a',
+      ativa: false,
     });
   });
 
@@ -50,11 +54,13 @@ describe('CredenciaisMetaService (Lote 8)', () => {
     findUnique.mockResolvedValue({
       metaPhoneNumberId: null,
       metaAccessToken: null,
+      ativa: true,
     });
 
     await expect(service.daEmpresa('empresa-c')).resolves.toEqual({
       accessToken: 'token-da-plataforma',
       phoneNumberId: null,
+      ativa: true,
     });
   });
 

@@ -227,7 +227,9 @@ function Painel() {
 
       {usuario.papel === 'ADMIN' && aba === 'lgpd' && <Lgpd />}
 
-      {usuario.operador && aba === 'plataforma' && <Plataforma />}
+      {usuario.operador && aba === 'plataforma' && (
+        <Plataforma clinicaDoOperador={usuario.clinicaId} />
+      )}
 
       {(aba === 'diagnostico' ||
         (!atende &&

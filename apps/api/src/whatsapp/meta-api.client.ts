@@ -393,8 +393,17 @@ export class MetaApiClient {
   private async remetente(
     clinicaId: string,
   ): Promise<{ accessToken: string; phoneNumberId: string } | null> {
-    const { accessToken, phoneNumberId } =
+    const { accessToken, phoneNumberId, ativa } =
       await this.credenciais.daEmpresa(clinicaId);
+
+    // Antes do simulado: desativada nao manda nem de mentira, para o teste
+    // local mostrar o mesmo que a producao.
+    if (!ativa) {
+      throw new ErroDaMetaApi(
+        'A empresa esta desativada na plataforma: nada sai pelo WhatsApp dela',
+        409,
+      );
+    }
 
     if (!accessToken) return null;
 

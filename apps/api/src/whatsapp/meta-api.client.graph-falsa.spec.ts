@@ -35,6 +35,7 @@ describe('MetaApiClient contra a Graph falsa', () => {
         daEmpresa: async () => ({
           accessToken: 'token-de-teste',
           phoneNumberId: NUMERO,
+          ativa: true,
         }),
       } as unknown as CredenciaisMetaService,
     );

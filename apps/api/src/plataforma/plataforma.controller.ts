@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   UseGuards,
@@ -14,7 +15,11 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { UsuarioAtual } from '../auth/decorators';
 import { ItemDaConferencia } from '../whatsapp/conferencia-meta';
 import { OperadorGuard } from './operador.guard';
-import { NovaEmpresaDto, WhatsappDaEmpresaDto } from './plataforma.dto';
+import {
+  NovaEmpresaDto,
+  SituacaoDaEmpresaDto,
+  WhatsappDaEmpresaDto,
+} from './plataforma.dto';
 import {
   EmpresaCriada,
   EmpresaDaPlataforma,
@@ -47,6 +52,15 @@ export class PlataformaController {
     @Body() dto: NovaEmpresaDto,
   ): Promise<EmpresaCriada> {
     return this.plataforma.criar(autor, dto);
+  }
+
+  @Patch('empresas/:id/situacao')
+  alterarSituacao(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SituacaoDaEmpresaDto,
+  ): Promise<EmpresaDaPlataforma> {
+    return this.plataforma.alterarSituacao(autor, id, dto.ativa);
   }
 
   @Put('empresas/:id/whatsapp')

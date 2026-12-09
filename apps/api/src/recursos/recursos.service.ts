@@ -37,11 +37,15 @@ export class RecursosService {
    */
   async clinicasSem(recurso: NomeDoRecurso): Promise<string[]> {
     const clinicas = await this.prisma.clinica.findMany({
-      select: { id: true, recursos: true },
+      select: { id: true, recursos: true, ativa: true },
     });
 
+    // Empresa desativada pela plataforma (Lote 8) fica fora de tudo.
     return clinicas
-      .filter((clinica) => !recursosDaClinica(clinica.recursos)[recurso])
+      .filter(
+        (clinica) =>
+          !clinica.ativa || !recursosDaClinica(clinica.recursos)[recurso],
+      )
       .map((clinica) => clinica.id);
   }
 }

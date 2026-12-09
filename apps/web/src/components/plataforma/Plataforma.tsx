@@ -38,8 +38,15 @@ const VAZIO = {
  * Area Plataforma (Lote 8), so do operador: as empresas que usam o sistema e
  * o cadastro de uma nova, ja com o primeiro admin. A senha provisoria aparece
  * uma vez so; o admin e obrigado a troca-la no primeiro acesso.
+ *
+ * `clinicaDoOperador` esconde o Desativar da empresa da propria conta: a API
+ * recusa do mesmo jeito, para o operador nao se trancar fora.
  */
-export function Plataforma() {
+export function Plataforma({
+  clinicaDoOperador,
+}: {
+  clinicaDoOperador?: string;
+} = {}) {
   const [empresas, setEmpresas] = useState<EmpresaDaPlataforma[]>([]);
   const [form, setForm] = useState(VAZIO);
   const [criada, setCriada] = useState<EmpresaCriada | null>(null);
@@ -47,6 +54,8 @@ export function Plataforma() {
     null,
   );
   const [erro, setErro] = useState<string | null>(null);
+  const [confirmando, setConfirmando] = useState<string | null>(null);
+  const [erroDaLista, setErroDaLista] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
   const carregar = useCallback(async () => {
@@ -70,6 +79,26 @@ export function Plataforma() {
     form.nome.trim().length >= 2 &&
     form.adminNome.trim().length >= 2 &&
     form.adminEmail.includes('@');
+
+  const trocarSituacao = async (empresa: EmpresaDaPlataforma, ativa: boolean) => {
+    setErroDaLista(null);
+    setOcupado(true);
+
+    try {
+      const atualizada = await api.alterarSituacaoDaEmpresa(empresa.id, ativa);
+
+      setEmpresas((lista) =>
+        lista.map((e) => (e.id === atualizada.id ? atualizada : e)),
+      );
+      setConfirmando(null);
+    } catch (causa) {
+      setErroDaLista(
+        causa instanceof ApiError ? causa.message : 'Falha ao alterar a empresa',
+      );
+    } finally {
+      setOcupado(false);
+    }
+  };
 
   const criar = async () => {
     setErro(null);
@@ -140,13 +169,60 @@ export function Plataforma() {
                       onClick={() => setSelecionada(empresa)}
                     >
                       WhatsApp
-                    </button>
+                    </button>{' '}
+                    {!empresa.ativa ? (
+                      <button
+                        className="secundario"
+                        aria-label={`Reativar ${empresa.nome}`}
+                        disabled={ocupado}
+                        onClick={() => void trocarSituacao(empresa, true)}
+                      >
+                        Reativar
+                      </button>
+                    ) : confirmando === empresa.id ? (
+                      <>
+                        <button
+                          className="perigo"
+                          aria-label={`Confirmar: desativar ${empresa.nome}`}
+                          disabled={ocupado}
+                          onClick={() => void trocarSituacao(empresa, false)}
+                        >
+                          Confirmar
+                        </button>{' '}
+                        <button
+                          className="secundario"
+                          onClick={() => setConfirmando(null)}
+                        >
+                          Cancelar
+                        </button>
+                      </>
+                    ) : (
+                      empresa.id !== clinicaDoOperador && (
+                        <button
+                          className="secundario"
+                          aria-label={`Desativar ${empresa.nome}`}
+                          onClick={() => setConfirmando(empresa.id)}
+                        >
+                          Desativar
+                        </button>
+                      )
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
+
+        {confirmando && (
+          <p className="concessao">
+            Desativada, a empresa não entra no painel (quem já está dentro sai
+            em até 15 minutos), as mensagens que chegarem são descartadas e
+            nada sai pelo WhatsApp dela, nem as automações. Nada é apagado:
+            reativar devolve tudo como estava.
+          </p>
+        )}
+        {erroDaLista && <p className="erro">{erroDaLista}</p>}
       </section>
 
       {selecionada && (

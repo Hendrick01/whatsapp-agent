@@ -13,6 +13,7 @@ vi.mock('../../lib/api', async () => {
     ...real,
     listarEmpresas: vi.fn(),
     criarEmpresa: vi.fn(),
+    alterarSituacaoDaEmpresa: vi.fn(),
   };
 });
 
@@ -34,6 +35,7 @@ describe('Plataforma (Lote 8)', () => {
   beforeEach(() => {
     vi.mocked(api.listarEmpresas).mockReset();
     vi.mocked(api.criarEmpresa).mockReset();
+    vi.mocked(api.alterarSituacaoDaEmpresa).mockReset();
   });
 
   it('lista as empresas com o WhatsApp de cada uma', async () => {
@@ -141,6 +143,70 @@ describe('Plataforma (Lote 8)', () => {
 
     await usuario.click(screen.getByRole('button', { name: 'Fechar' }));
     expect(screen.queryByLabelText('Phone number ID')).not.toBeInTheDocument();
+  });
+
+  it('desativa so depois de confirmar, e reativa direto', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarEmpresas).mockResolvedValue([empresa()]);
+    vi.mocked(api.alterarSituacaoDaEmpresa)
+      .mockResolvedValueOnce(empresa({ ativa: false }))
+      .mockResolvedValueOnce(empresa({ ativa: true }));
+
+    render(<Plataforma clinicaDoOperador="casa-do-operador" />);
+
+    await usuario.click(
+      await screen.findByRole('button', { name: 'Desativar Empresa Modelo' }),
+    );
+    expect(api.alterarSituacaoDaEmpresa).not.toHaveBeenCalled();
+    expect(screen.getByText(/Nada é apagado/)).toBeInTheDocument();
+
+    await usuario.click(
+      screen.getByRole('button', { name: 'Confirmar: desativar Empresa Modelo' }),
+    );
+    expect(api.alterarSituacaoDaEmpresa).toHaveBeenCalledWith('e1', false);
+    expect(await screen.findByText('Desativada')).toBeInTheDocument();
+
+    await usuario.click(
+      screen.getByRole('button', { name: 'Reativar Empresa Modelo' }),
+    );
+    expect(api.alterarSituacaoDaEmpresa).toHaveBeenLastCalledWith('e1', true);
+    expect(await screen.findByText('Ativa')).toBeInTheDocument();
+  });
+
+  it('cancelar nao desativa; a empresa do operador nem mostra o botao', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarEmpresas).mockResolvedValue([
+      empresa({ id: 'casa-do-operador', nome: 'Casa' }),
+      empresa(),
+    ]);
+
+    render(<Plataforma clinicaDoOperador="casa-do-operador" />);
+
+    await usuario.click(
+      await screen.findByRole('button', { name: 'Desativar Empresa Modelo' }),
+    );
+    await usuario.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+    expect(api.alterarSituacaoDaEmpresa).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole('button', { name: 'Desativar Casa' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('mostra a recusa da API na lista', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarEmpresas).mockResolvedValue([empresa({ ativa: false })]);
+    vi.mocked(api.alterarSituacaoDaEmpresa).mockRejectedValue(
+      new api.ApiError(400, 'A empresa já está ativa'),
+    );
+
+    render(<Plataforma />);
+
+    await usuario.click(
+      await screen.findByRole('button', { name: 'Reativar Empresa Modelo' }),
+    );
+
+    expect(await screen.findByText('A empresa já está ativa')).toBeInTheDocument();
   });
 
   it('endereco do nome tira acento e simbolos', () => {

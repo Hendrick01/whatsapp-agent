@@ -9,6 +9,8 @@ export interface CredenciaisMeta {
   accessToken: string;
   /** Numero da propria empresa. Nulo enquanto ela nao tem WhatsApp ligado. */
   phoneNumberId: string | null;
+  /** Empresa desativada pela plataforma nao envia nada. */
+  ativa: boolean;
 }
 
 /**
@@ -43,7 +45,11 @@ export class CredenciaisMetaService {
       .paraManutencao()
       .clinica.findUnique({
         where: { id: clinicaId },
-        select: { metaPhoneNumberId: true, metaAccessToken: true },
+        select: {
+          metaPhoneNumberId: true,
+          metaAccessToken: true,
+          ativa: true,
+        },
       });
 
     if (!empresa) {
@@ -55,6 +61,7 @@ export class CredenciaisMetaService {
         empresa.metaAccessToken ||
         this.config.getOrThrow<MetaConfig>('meta').accessToken,
       phoneNumberId: empresa.metaPhoneNumberId,
+      ativa: empresa.ativa,
     };
   }
 }
