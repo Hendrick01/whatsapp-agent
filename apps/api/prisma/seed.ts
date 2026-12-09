@@ -78,9 +78,22 @@ async function semearAdmin(clinica: Clinica): Promise<void> {
   const senha = process.env.SEED_ADMIN_SENHA ?? 'admin12345';
 
   const existente = await prisma.usuario.findUnique({ where: { email } });
+  // Operador da plataforma (Lote 8): o admin do seed e quem instala, entao e
+  // ele quem cadastra as proximas empresas. Numa instalacao anterior ao Lote 8
+  // ninguem tem a marca ainda, e o admin existente a recebe uma unica vez.
+  const haOperador = (await prisma.usuario.count({ where: { operador: true } })) > 0;
 
   if (existente) {
     console.log(`Usuario ${email} ja existe — senha preservada.`);
+
+    if (!haOperador && existente.papel === PapelUsuario.ADMIN) {
+      await prisma.usuario.update({
+        where: { id: existente.id },
+        data: { operador: true },
+      });
+      console.log(`${email} passa a ser o operador da plataforma.`);
+    }
+
     return;
   }
 
@@ -91,6 +104,7 @@ async function semearAdmin(clinica: Clinica): Promise<void> {
       email,
       senhaHash: await bcrypt.hash(senha, 10),
       papel: PapelUsuario.ADMIN,
+      operador: !haOperador,
     },
   });
 

@@ -272,6 +272,10 @@ model Usuario {
   senhaHash String       @map("senha_hash")
   papel     PapelUsuario
   ativo     Boolean      @default(true)
+  /// Operador da plataforma (Lote 8): cadastra empresas e liga o WhatsApp
+  /// delas. Nao e papel dentro da empresa e o painel nunca concede: so o
+  /// script `npm run operador` e o seed marcam.
+  operador  Boolean      @default(false)
   // Presenca do atendente. A distribuicao automatica da ETP9 so considera quem
   // esta online; e alternado pelo painel, nao pela conexao do socket, para que
   // uma queda de rede momentanea nao tire ninguem da fila.

@@ -47,6 +47,8 @@ export interface UsuarioPublico {
   deveTrocarSenha: boolean;
   /** Unidades que a pessoa atende (Lote 5). Vazio = todas. */
   unidadeIds: string[];
+  /** Operador da plataforma (Lote 8): o painel mostra a area Plataforma. */
+  operador: boolean;
 }
 
 /**

@@ -26,6 +26,7 @@
     "verifica:restauracao": "ts-node scripts/verifica-restauracao.ts",
     "verifica:midia": "ts-node scripts/verifica-midia.ts",
     "meta:conferir": "ts-node scripts/meta-conferir.ts",
+    "operador": "ts-node scripts/operador.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },
