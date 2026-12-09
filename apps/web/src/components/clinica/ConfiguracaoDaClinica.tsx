@@ -9,6 +9,19 @@ import type {
 } from '../../types';
 import { dataCompleta, datasDaTela, datasParaTela } from './datasDeFeriado';
 
+/**
+ * Rótulos das chaves por clínica (Lote 2). Chave que a API mandar e a tela
+ * ainda não conhecer aparece pelo nome, em vez de sumir.
+ */
+const RECURSOS: Record<string, string> = {
+  automacoes:
+    'Automações: lembrete de consulta, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
+  retornoAoAtendente:
+    'Paciente que volta em até 7 dias é sugerido a quem o atendeu da última vez, se estiver online, e recebe um aviso',
+  nomeDoAtendente:
+    'Nome do atendente no começo de cada mensagem, em negrito (*Ana:*)',
+};
+
 const DIAS: Array<{ chave: string; nome: string }> = [
   { chave: '1', nome: 'Segunda' },
   { chave: '2', nome: 'Terça' },
@@ -41,6 +54,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
   const [fechada, setFechada] = useState('');
   const [abre, setAbre] = useState('');
   const [fuso, setFuso] = useState('');
+  const [recursos, setRecursos] = useState<Record<string, boolean>>({});
   const [phoneNumberId, setPhoneNumberId] = useState('');
   const [wabaId, setWabaId] = useState('');
   const [erro, setErro] = useState<string | null>(null);
@@ -57,6 +71,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
       setFechada(datasParaTela(atual.feriados.fechada));
       setAbre(datasParaTela(atual.feriados.abre));
       setFuso(atual.fusoHorario);
+      setRecursos(atual.recursos);
       setPhoneNumberId(atual.metaPhoneNumberId ?? '');
       setWabaId(atual.metaWabaId ?? '');
     } catch (causa) {
@@ -136,7 +151,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
             }
           : {}),
         ...(ehAdmin
-          ? { metaPhoneNumberId: phoneNumberId, metaWabaId: wabaId }
+          ? { metaPhoneNumberId: phoneNumberId, metaWabaId: wabaId, recursos }
           : {}),
       });
 
@@ -340,6 +355,31 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
           setSalvo(false);
         }}
       />
+
+      {ehAdmin && Object.keys(recursos).length > 0 && (
+        <>
+          <h3>Recursos</h3>
+          <p className="subtitle">
+            Liga ou desliga peças só nesta clínica, sem mexer nas outras.
+          </p>
+          {Object.entries(recursos).map(([nome, ligado]) => (
+            <label className="checkbox" key={nome}>
+              <input
+                type="checkbox"
+                checked={ligado}
+                onChange={(evento) => {
+                  setRecursos((atual) => ({
+                    ...atual,
+                    [nome]: evento.target.checked,
+                  }));
+                  setSalvo(false);
+                }}
+              />
+              {RECURSOS[nome] ?? nome}
+            </label>
+          ))}
+        </>
+      )}
 
       {ehAdmin && (
         <>

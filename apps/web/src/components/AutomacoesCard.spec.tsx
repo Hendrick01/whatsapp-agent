@@ -23,7 +23,11 @@ const regras = [
 
 describe('AutomacoesCard', () => {
   beforeEach(() => {
-    listarAutomacoes.mockResolvedValue({ ativas: true, regras });
+    listarAutomacoes.mockResolvedValue({
+      ativas: true,
+      ativasNaClinica: true,
+      regras,
+    });
   });
 
   it('lista o que o sistema dispara em nome da clinica', async () => {
@@ -46,12 +50,30 @@ describe('AutomacoesCard', () => {
   });
 
   it('avisa quando as automacoes estao desligadas', async () => {
-    listarAutomacoes.mockResolvedValue({ ativas: false, regras });
+    listarAutomacoes.mockResolvedValue({
+      ativas: false,
+      ativasNaClinica: true,
+      regras,
+    });
     render(<AutomacoesCard />);
 
     expect(
       await screen.findByRole('heading', { name: /desligadas/ }),
     ).toBeInTheDocument();
+  });
+
+  it('avisa quando a chave da clínica está desligada (Lote 2)', async () => {
+    listarAutomacoes.mockResolvedValue({
+      ativas: true,
+      ativasNaClinica: false,
+      regras,
+    });
+    render(<AutomacoesCard />);
+
+    expect(
+      await screen.findByRole('heading', { name: /desligadas/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Clínica → Recursos/)).toBeInTheDocument();
   });
 
   it('mostra o erro quando a consulta falha', async () => {

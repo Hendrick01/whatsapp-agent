@@ -8,6 +8,7 @@ import {
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RecursosService } from '../recursos/recursos.service';
 import { FilaService, MINUTOS_ATE_LIBERAR } from './fila.service';
 
 const CLINICA = 'clinica-1';
@@ -58,7 +59,7 @@ describe('FilaService', () => {
     count: jest.fn(),
   };
   const usuario = { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() };
-  const mensagem = { create: jest.fn() };
+  const mensagem = { create: jest.fn(), findFirst: jest.fn() };
   const escopado = { conversa, usuario, mensagem };
   // A varredura le pelo cliente de manutencao, que decifra `cliente.nome`
   // (ETP15). O cliente cru fica devolvendo texto cifrado de proposito: se
@@ -81,6 +82,7 @@ describe('FilaService', () => {
     },
   };
   const realtime = { broadcastParaClinica: jest.fn() };
+  const recursos = { ligado: jest.fn() };
 
   let service: FilaService;
 
@@ -97,9 +99,12 @@ describe('FilaService', () => {
     mensagem.create.mockResolvedValue({ id: 'nota-1' });
     manutencao.conversa.findMany.mockResolvedValue([]);
 
+    recursos.ligado.mockResolvedValue(true);
+
     service = new FilaService(
       prisma as unknown as PrismaService,
       realtime as unknown as RealtimeGateway,
+      recursos as unknown as RecursosService,
     );
   });
 
@@ -359,6 +364,105 @@ describe('FilaService', () => {
 
       expect(resultado).toEqual({ online: true, sugestoesRedistribuidas: 0 });
       expect(conversa.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('paciente que volta (Lote 2)', () => {
+    const AGORA = new Date('2026-08-20T12:00:00.000Z');
+    const respostaDaAna = {
+      usuarioId: 'ana',
+      enviadaEm: new Date('2026-08-17T12:10:00.000Z'),
+    };
+
+    beforeEach(() => {
+      mensagem.findFirst
+        .mockResolvedValueOnce(respostaDaAna) // ultima resposta de atendente
+        .mockResolvedValueOnce({ enviadaEm: new Date('2026-08-17T12:00:00.000Z') }); // paciente antes dela
+      usuario.findFirst.mockResolvedValue({ id: 'ana', nome: 'Ana Paula' });
+    });
+
+    it('sugere a quem respondeu da ultima vez e deixa nota', async () => {
+      const atendente = await service.sugerirNoRetorno(
+        CLINICA,
+        CONVERSA,
+        'mensagem-nova',
+        AGORA,
+      );
+
+      expect(atendente).toEqual({ id: 'ana', nome: 'Ana Paula' });
+      expect(recursos.ligado).toHaveBeenCalledWith(CLINICA, 'retornoAoAtendente');
+      expect(usuario.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: 'ana', ativo: true, online: true }),
+        }),
+      );
+      expect(conversa.update).toHaveBeenCalledWith({
+        where: { id: CONVERSA },
+        data: { atendenteSugeridoId: 'ana', sugeridoEm: AGORA },
+      });
+      expect(mensagem.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            remetente: RemetenteMensagem.SISTEMA,
+            texto: expect.stringContaining('Ana Paula, que atendeu'),
+          }),
+        }),
+      );
+    });
+
+    it('com a chave desligada, nao procura ninguem', async () => {
+      recursos.ligado.mockResolvedValue(false);
+
+      await expect(
+        service.sugerirNoRetorno(CLINICA, CONVERSA, 'mensagem-nova', AGORA),
+      ).resolves.toBeUndefined();
+      expect(conversa.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('paciente que ja esperava resposta nao e retorno', async () => {
+      mensagem.findFirst.mockReset();
+      mensagem.findFirst
+        .mockResolvedValueOnce(respostaDaAna)
+        .mockResolvedValueOnce({ enviadaEm: new Date('2026-08-18T09:00:00.000Z') });
+
+      await expect(
+        service.sugerirNoRetorno(CLINICA, CONVERSA, 'mensagem-nova', AGORA),
+      ).resolves.toBeUndefined();
+      expect(conversa.update).not.toHaveBeenCalled();
+    });
+
+    it('resposta de mais de 7 dias nao vale', async () => {
+      await expect(
+        service.sugerirNoRetorno(
+          CLINICA,
+          CONVERSA,
+          'mensagem-nova',
+          new Date('2026-08-25T12:10:01.000Z'),
+        ),
+      ).resolves.toBeUndefined();
+    });
+
+    it('quem atendeu fora do ar: fica a sugestao por carga', async () => {
+      usuario.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.sugerirNoRetorno(CLINICA, CONVERSA, 'mensagem-nova', AGORA),
+      ).resolves.toBeUndefined();
+      expect(conversa.update).not.toHaveBeenCalled();
+    });
+
+    it('conversa ja com atendente nao muda de mao', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({
+          status: StatusConversa.EM_ATENDIMENTO,
+          atendenteId: 'outro',
+        }),
+      );
+
+      await expect(
+        service.sugerirNoRetorno(CLINICA, CONVERSA, 'mensagem-nova', AGORA),
+      ).resolves.toBeUndefined();
+      expect(mensagem.findFirst).not.toHaveBeenCalled();
     });
   });
 

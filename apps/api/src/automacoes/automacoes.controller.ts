@@ -1,13 +1,18 @@
 import { Controller, Get, Post } from '@nestjs/common';
 import { PapelUsuario } from '@prisma/client';
-import { Roles } from '../auth/decorators';
+import { UsuarioAutenticado } from '../auth/auth.types';
+import { Roles, UsuarioAtual } from '../auth/decorators';
+import { RecursosService } from '../recursos/recursos.service';
 import { AutomacoesService, ResultadoDaVarredura } from './automacoes.service';
 import { Regra, REGRAS } from './regras';
 
 /** Automacoes da ETP14: regras fixas no codigo, varredura periodica. */
 @Controller('automacoes')
 export class AutomacoesController {
-  constructor(private readonly automacoes: AutomacoesService) {}
+  constructor(
+    private readonly automacoes: AutomacoesService,
+    private readonly recursos: RecursosService,
+  ) {}
 
   /**
    * O que esta automatizado hoje. Existe para a clinica saber o que o sistema
@@ -15,8 +20,20 @@ export class AutomacoesController {
    */
   @Get()
   @Roles(PapelUsuario.ADMIN, PapelUsuario.SUPERVISOR, PapelUsuario.ATENDENTE)
-  regras(): { ativas: boolean; regras: Regra[] } {
-    return { ativas: this.automacoes.ativas, regras: REGRAS };
+  async regras(@UsuarioAtual() autor: UsuarioAutenticado): Promise<{
+    ativas: boolean;
+    /** Chave da clinica (Lote 2); so vale com `ativas` tambem ligado. */
+    ativasNaClinica: boolean;
+    regras: Regra[];
+  }> {
+    return {
+      ativas: this.automacoes.ativas,
+      ativasNaClinica: await this.recursos.ligado(
+        autor.clinicaId,
+        'automacoes',
+      ),
+      regras: REGRAS,
+    };
   }
 
   /**

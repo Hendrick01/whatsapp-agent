@@ -24,6 +24,8 @@ export interface ResultadoProcessamento {
   mensagensAtualizadas?: number;
   /** Conversa que recebeu a mensagem, quando houve identificacao (Fase 5). */
   conversaId?: string;
+  /** Mensagem ja gravada cuja identificacao falhou antes e foi retomada. */
+  retomado?: boolean;
 }
 
 /**
@@ -62,8 +64,30 @@ export class WhatsappProcessor extends WorkerHost {
 
     const jaGravado = await prisma.webhookEvento.findUnique({
       where: { chaveDedup: evento.chaveDedup },
-      select: { id: true },
+      select: { id: true, processadoEm: true },
     });
+
+    // Mensagem gravada numa tentativa anterior cuja identificacao falhou (o
+    // banco caiu no meio, por exemplo): esta tentativa do BullMQ retoma dela.
+    // Antes do Lote 2 ela era tratada como duplicata, as tentativas restantes
+    // passavam em branco e so o `reprocessa:pendentes` manual a recuperava.
+    // Identificar de novo e seguro: a mensagem e unica pelo wamid.
+    if (
+      jaGravado &&
+      !jaGravado.processadoEm &&
+      evento.tipo === 'MENSAGEM_RECEBIDA'
+    ) {
+      this.logger.log(
+        `Evento ${evento.chaveDedup} ficou pendente — retomando a identificacao`,
+      );
+
+      return {
+        duplicado: false,
+        eventoId: jaGravado.id,
+        conversaId: await this.identificar(clinicaId, evento, jaGravado.id),
+        retomado: true,
+      };
+    }
 
     if (jaGravado) {
       this.logger.log(`Evento ${evento.chaveDedup} ja processado — ignorado`);

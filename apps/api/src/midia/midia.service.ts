@@ -132,6 +132,32 @@ export class MidiaService {
     return { baixada: true };
   }
 
+  /**
+   * Grava o arquivo que o atendente vai mandar (Lote 2) e devolve o caminho
+   * relativo. Fica na mesma pasta e com as mesmas regras da midia recebida: o
+   * painel mostra o que o paciente recebeu, e a anonimizacao apaga os dois.
+   */
+  async armazenarEnviada(
+    clinicaId: string,
+    conteudo: Buffer,
+    mime: string,
+  ): Promise<string> {
+    const relativo = caminhoRelativo(clinicaId, randomUUID(), mime);
+    const absoluto = join(this.config.pasta, relativo);
+
+    await mkdir(dirname(absoluto), { recursive: true });
+    await writeFile(absoluto, conteudo, { mode: 0o600 });
+
+    return relativo;
+  }
+
+  /** Apaga um arquivo enviado que nao chegou a virar mensagem. */
+  async descartarEnviada(relativo: string): Promise<void> {
+    if (!dentroDaPasta(this.config.pasta, relativo)) return;
+
+    await rm(join(this.config.pasta, relativo), { force: true });
+  }
+
   /** Localiza o arquivo de uma mensagem, ja escopado pela clinica do token. */
   async abrir(
     clinicaId: string,

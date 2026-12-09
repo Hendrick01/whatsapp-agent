@@ -7,6 +7,7 @@ import type {
   Metricas,
 } from '../../types';
 import { CustoMetaCard } from './CustoMetaCard';
+import { ResumoDoDiaCard } from './ResumoDoDiaCard';
 
 /** Atalhos de periodo: a pergunta da clinica quase sempre e "e neste mes?". */
 const ATALHOS: { rotulo: string; dias: number }[] = [
@@ -83,6 +84,8 @@ export function Dashboard() {
 
   return (
     <div className="container dashboard">
+      <ResumoDoDiaCard />
+
       <section className="card">
         <div className="dashboard-topo">
           <h2>Dashboard</h2>
@@ -137,7 +140,12 @@ export function Dashboard() {
               <Tile
                 rotulo="1ª resposta (média)"
                 valor={minutos(metricas.atendimento.tempoMedioPrimeiraRespostaMin)}
-                detalhe={`${metricas.atendimento.conversasNaMedia} conversas na média`}
+                detalhe={`em horário de atendimento · ${metricas.atendimento.conversasNaMedia} conversas`}
+              />
+              <Tile
+                rotulo={`Respondidas em até ${metricas.atendimento.prazoPrimeiraRespostaMin} min`}
+                valor={percentual(metricas.atendimento.taxaNoPrazo)}
+                detalhe={detalheDoPrazo(metricas.atendimento)}
               />
               <Tile rotulo="Agendamentos" valor={metricas.agenda.agendamentos} />
               <Tile
@@ -409,4 +417,25 @@ function Campanhas({
       )}
     </section>
   );
+}
+
+/**
+ * Conta do "no prazo" (Lote 2): a que nunca foi respondida entra como atraso
+ * assim que o prazo vence; antes disso fica de fora e aparece aqui.
+ */
+function detalheDoPrazo(atendimento: Metricas['atendimento']): string {
+  const semResposta =
+    atendimento.conversasComHumano -
+    atendimento.conversasRespondidas -
+    atendimento.aindaNoPrazo;
+  const partes = [
+    `${atendimento.respondidasNoPrazo} no prazo`,
+    `${semResposta} sem resposta`,
+  ];
+
+  if (atendimento.aindaNoPrazo > 0) {
+    partes.push(`${atendimento.aindaNoPrazo} ainda no prazo`);
+  }
+
+  return partes.join(' · ');
 }

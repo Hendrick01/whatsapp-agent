@@ -4,6 +4,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  PayloadTooLargeException,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import {
   EtapaBot,
@@ -16,10 +18,21 @@ import {
   TipoMensagem,
 } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
+import { nomeParaDownload, normalizarMime } from '../midia/armazenamento';
+import {
+  ArquivoDoUpload,
+  conteudoConfere,
+  LEGENDA_MAXIMA,
+  nomeDoUpload,
+  regraDeEnvio,
+} from '../midia/envio-de-midia';
+import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RecursosService } from '../recursos/recursos.service';
+import { assinar } from './assinatura';
 import {
   preencher,
   quantidadeDeParametros,
@@ -116,6 +129,8 @@ export class ConversasService {
     private readonly envio: EnvioService,
     private readonly realtime: RealtimeGateway,
     private readonly templates: TemplatesService,
+    private readonly recursos: RecursosService,
+    private readonly midia: MidiaService,
   ) {}
 
   /**
@@ -289,13 +304,16 @@ export class ConversasService {
       );
     }
 
+    // Gravado ja assinado: o painel mostra exatamente o que o paciente leu.
+    const enviado = await this.assinarSeLigado(prisma, autor, texto);
+
     let resultado;
 
     try {
       resultado = await this.envio.enviarTexto(
         autor.clinicaId,
         conversaId,
-        texto,
+        enviado,
         { remetente: RemetenteMensagem.ATENDENTE, usuarioId: autor.id },
       );
     } catch (erro) {
@@ -321,6 +339,161 @@ export class ConversasService {
       mensagemId: mensagem?.id ?? '',
       waMessageId: resultado.waMessageId,
     };
+  }
+
+  /**
+   * Arquivo do atendente para o paciente (Lote 2, item 12 do comparativo com
+   * o guia): foto, audio, video ou documento, com legenda opcional.
+   *
+   * O arquivo e conferido aqui, antes de gastar upload: tipo na lista da Meta,
+   * tamanho no teto do tipo e conteudo que bate com o tipo declarado. Depois
+   * fica gravado na pasta de midia, como o que o paciente manda, e o painel
+   * mostra exatamente o que saiu. Com a chave `nomeDoAtendente`, o nome vai na
+   * legenda (audio nao tem legenda, entao vai sem).
+   */
+  async responderComMidia(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+    arquivo: ArquivoDoUpload | undefined,
+    legenda?: string,
+  ): Promise<{ mensagemId: string; waMessageId: string }> {
+    if (!arquivo) {
+      throw new BadRequestException('Envie o arquivo no campo "arquivo"');
+    }
+
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    const conversa = await this.buscar(prisma, conversaId);
+
+    if (conversa.atendenteId !== autor.id) {
+      throw new ForbiddenException(
+        'Assuma a conversa antes de responder o paciente',
+      );
+    }
+
+    const mime = normalizarMime(arquivo.mimetype);
+    const regra = regraDeEnvio(mime);
+
+    if (!regra) {
+      throw new UnsupportedMediaTypeException(
+        `O WhatsApp nao aceita este tipo de arquivo: ${mime || 'desconhecido'}`,
+      );
+    }
+
+    if (arquivo.size > regra.limiteBytes) {
+      throw new PayloadTooLargeException(
+        `Arquivo acima do limite da Meta para este tipo (${Math.round(
+          regra.limiteBytes / (1024 * 1024),
+        )} MB)`,
+      );
+    }
+
+    if (!conteudoConfere(arquivo.buffer, mime)) {
+      throw new UnsupportedMediaTypeException(
+        'O conteudo do arquivo nao confere com o tipo dele',
+      );
+    }
+
+    const texto = legenda?.trim() || undefined;
+
+    if (texto && !regra.aceitaLegenda) {
+      throw new BadRequestException(
+        'Audio nao leva legenda no WhatsApp: mande o texto em outra mensagem',
+      );
+    }
+
+    const legendaFinal = regra.aceitaLegenda
+      ? await this.legendaAssinada(prisma, autor, texto)
+      : undefined;
+
+    if (legendaFinal && legendaFinal.length > LEGENDA_MAXIMA) {
+      throw new BadRequestException(
+        `A legenda passa de ${LEGENDA_MAXIMA} caracteres`,
+      );
+    }
+
+    const nome = nomeParaDownload(
+      nomeDoUpload(arquivo.originalname),
+      mime,
+      conversaId,
+    );
+    const caminho = await this.midia.armazenarEnviada(
+      autor.clinicaId,
+      arquivo.buffer,
+      mime,
+    );
+
+    let resultado;
+
+    try {
+      resultado = await this.envio.enviarMidia(
+        autor.clinicaId,
+        conversaId,
+        {
+          conteudo: arquivo.buffer,
+          mime,
+          nome,
+          tipo: regra.tipoMensagem,
+          tipoNaMeta: regra.tipoNaMeta,
+          caminho,
+        },
+        legendaFinal,
+        { remetente: RemetenteMensagem.ATENDENTE, usuarioId: autor.id },
+      );
+    } catch (erro) {
+      // Fora da janela a mensagem nem chega a ser criada: o arquivo gravado
+      // ficaria orfao no disco.
+      if (erro instanceof ForaDaJanelaDe24hError) {
+        await this.midia.descartarEnviada(caminho);
+        throw new BadRequestException(
+          'Fora da janela de 24 h da Meta: responda com um template aprovado',
+        );
+      }
+
+      throw erro;
+    }
+
+    const mensagem = await prisma.mensagem.findUnique({
+      where: { waMessageId: resultado.waMessageId },
+      select: { id: true },
+    });
+
+    return {
+      mensagemId: mensagem?.id ?? '',
+      waMessageId: resultado.waMessageId,
+    };
+  }
+
+  /**
+   * Legenda com o nome do atendente, se a clinica ligou. Sem legenda, o nome
+   * sozinho: e o que diz ao paciente quem mandou a foto.
+   */
+  private async legendaAssinada(
+    prisma: PrismaEscopado,
+    autor: UsuarioAutenticado,
+    texto: string | undefined,
+  ): Promise<string | undefined> {
+    const assinada = (await this.assinarSeLigado(prisma, autor, texto ?? ''))
+      .trimEnd();
+
+    return assinada || undefined;
+  }
+
+  /** Nome do atendente no comeco da mensagem, se a clinica ligou (Lote 2). */
+  private async assinarSeLigado(
+    prisma: PrismaEscopado,
+    autor: UsuarioAutenticado,
+    texto: string,
+  ): Promise<string> {
+    if (!(await this.recursos.ligado(autor.clinicaId, 'nomeDoAtendente'))) {
+      return texto;
+    }
+
+    const usuario = await prisma.usuario.findUnique({
+      where: { id: autor.id },
+      select: { nome: true },
+    });
+
+    return assinar(texto, usuario?.nome);
   }
 
   /**

@@ -43,6 +43,14 @@ export class AtualizarClinicaDto {
   @IsObject()
   feriados?: Record<string, unknown>;
 
+  /**
+   * Chaves liga/desliga (Lote 2), parcial: `{ "automacoes": false }`. So
+   * ADMIN; chaves e valores sao conferidos no servico.
+   */
+  @IsOptional()
+  @IsObject()
+  recursos?: Record<string, unknown>;
+
   /** Só ADMIN altera — ver a nota de permissao no ClinicaService. */
   @IsOptional()
   @IsString()

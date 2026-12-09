@@ -7,6 +7,7 @@ import { PapelUsuario, Prisma } from '@prisma/client';
 import { FERIADOS_PADRAO } from '../atendimento/feriados';
 import { HORARIO_PADRAO } from '../atendimento/horario';
 import { UsuarioAutenticado } from '../auth/auth.types';
+import { recursosPadrao } from '../recursos/recursos';
 import { PrismaService } from '../prisma/prisma.service';
 import { ClinicaService } from './clinica.service';
 
@@ -175,6 +176,44 @@ describe('ClinicaService (Fase 14.5)', () => {
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(clinica.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('recursos por clinica (Lote 2)', () => {
+    it('clinica que nunca configurou ve os padroes', async () => {
+      const configuracao = await criar().configuracao(CLINICA);
+
+      expect(configuracao.recursos).toEqual(recursosPadrao());
+    });
+
+    it('admin desliga uma chave sem mexer nas outras', async () => {
+      clinica.findUniqueOrThrow.mockResolvedValue(
+        clinicaFake({ recursos: { automacoes: true } }),
+      );
+
+      await criar().atualizar(admin, { recursos: { automacoes: false } });
+
+      expect(clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { recursos: { ...recursosPadrao(), automacoes: false } },
+        }),
+      );
+    });
+
+    it('supervisor nao liga nem desliga recurso', async () => {
+      await expect(
+        criar().atualizar(supervisor, { recursos: { automacoes: false } }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(clinica.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa chave desconhecida e valor que nao e booleano', async () => {
+      await expect(
+        criar().atualizar(admin, { recursos: { teletransporte: true } }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        criar().atualizar(admin, { recursos: { automacoes: 'nao' } }),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 

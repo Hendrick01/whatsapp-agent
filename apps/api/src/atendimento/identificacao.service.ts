@@ -205,6 +205,9 @@ export class IdentificacaoService {
             status: precisaTriagem
               ? StatusConversa.BOT
               : StatusConversa.AGUARDANDO,
+            // Quem dispensa triagem ja chega esperando gente (Lote 2).
+            escaladaEm: precisaTriagem ? null : evento.enviadaEm,
+            esperaDesde: precisaTriagem ? null : evento.enviadaEm,
             campanhaId,
             referral: (evento.referral ?? undefined) as Prisma.InputJsonValue,
             naoLidas: 1,
@@ -283,10 +286,16 @@ export class IdentificacaoService {
       referral: Prisma.JsonValue | null;
       naoLidas: number;
       ultimaMensagemEm: Date | null;
+      esperaDesde?: Date | null;
     },
     evento: EventoMensagemRecebida,
     campanhaId: string | undefined,
   ) {
+    // Paciente que escreve sem ninguem estar devendo resposta abre um ciclo de
+    // espera novo (Lote 2). Com o bot, quem responde e a triagem.
+    const abreEspera =
+      conversa.status !== StatusConversa.BOT && !conversa.esperaDesde;
+
     // Evento fora de ordem nao pode puxar a ultima mensagem para tras.
     const ultimaMensagemEm =
       conversa.ultimaMensagemEm && conversa.ultimaMensagemEm > evento.enviadaEm
@@ -305,6 +314,13 @@ export class IdentificacaoService {
         ...(!conversa.campanhaId && campanhaId ? { campanhaId } : {}),
         ...(!conversa.referral && evento.referral
           ? { referral: evento.referral as Prisma.InputJsonValue }
+          : {}),
+        ...(abreEspera
+          ? {
+              esperaDesde: evento.enviadaEm,
+              alertaSemRespostaEm: null,
+              alertaSupervisaoEm: null,
+            }
           : {}),
       },
     });

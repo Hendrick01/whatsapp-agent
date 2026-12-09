@@ -215,6 +215,135 @@ export function proximaAbertura(
   return undefined;
 }
 
+/**
+ * Minutos de expediente entre dois instantes (Lote 2, item 11).
+ *
+ * Paciente que escreve as 17:55 de sexta e recebe resposta as 08:05 de segunda
+ * esperou 10 minutos de expediente, e nao 62 horas: e assim que a clinica quer
+ * ser medida, e e o relogio dos alertas de espera. Feriado conta como fechado.
+ *
+ * `teto` encerra a conta assim que for alcancado: para saber se um prazo
+ * venceu, nao e preciso percorrer meses de uma conversa esquecida.
+ */
+export function minutosUteisEntre(
+  inicio: Date,
+  fim: Date,
+  horario: HorarioAtendimento = HORARIO_PADRAO,
+  fuso: string = FUSO_PADRAO,
+  feriados?: FeriadosDaClinica,
+  teto = Number.POSITIVE_INFINITY,
+): number {
+  if (fim.getTime() <= inicio.getTime()) {
+    return 0;
+  }
+
+  const ultimoDia = diaLocal(fim, fuso);
+  const limite = Date.UTC(ultimoDia.ano, ultimoDia.mes - 1, ultimoDia.dia);
+  let totalMs = 0;
+  let dia = diaLocal(inicio, fuso);
+
+  for (
+    let passos = 0;
+    passos < HORIZONTE_DA_CONTA &&
+    Date.UTC(dia.ano, dia.mes - 1, dia.dia) <= limite;
+    passos += 1, dia = somarDias(dia, 1)
+  ) {
+    if (feriados && feriadoDoDia(dia, feriados)) {
+      continue;
+    }
+
+    for (const janela of janelasDoDia(horario, diaDaSemana(dia))) {
+      const abre = Math.max(
+        instanteLocal(dia, janela.inicio, fuso),
+        inicio.getTime(),
+      );
+      const fecha = Math.min(
+        instanteLocal(dia, janela.fim, fuso),
+        fim.getTime(),
+      );
+
+      if (fecha > abre) {
+        totalMs += fecha - abre;
+      }
+    }
+
+    if (totalMs / 60000 >= teto) {
+      return teto;
+    }
+  }
+
+  return totalMs / 60000;
+}
+
+/** Mais de um ano de espera nao muda nenhuma decisao; a conta para ai. */
+const HORIZONTE_DA_CONTA = 400;
+
+const formatadores = new Map<string, Intl.DateTimeFormat>();
+
+/** Montar o formatador e o caro; a conta de um painel chama milhares de vezes. */
+function formatadorDe(fuso: string): Intl.DateTimeFormat {
+  let formatador = formatadores.get(fuso);
+
+  if (!formatador) {
+    formatador = new Intl.DateTimeFormat('en-US', {
+      timeZone: fuso,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    formatadores.set(fuso, formatador);
+  }
+
+  return formatador;
+}
+
+/** Quanto o relogio do fuso esta a frente do UTC naquele instante, em ms. */
+function deslocamento(instante: number, fuso: string): number {
+  const partes = new Map(
+    formatadorDe(fuso)
+      .formatToParts(new Date(instante))
+      .map((parte) => [parte.type, Number(parte.value)]),
+  );
+  const local = Date.UTC(
+    partes.get('year') ?? 1970,
+    (partes.get('month') ?? 1) - 1,
+    partes.get('day') ?? 1,
+    partes.get('hour') ?? 0,
+    partes.get('minute') ?? 0,
+    partes.get('second') ?? 0,
+  );
+
+  return local - (instante - (instante % 1000));
+}
+
+/** Instante (ms) em que o relogio do fuso marca `minutos` naquele dia. */
+function instanteLocal(
+  dia: { ano: number; mes: number; dia: number },
+  minutos: number,
+  fuso: string,
+): number {
+  const ingenuo = Date.UTC(dia.ano, dia.mes - 1, dia.dia, 0, minutos);
+  const primeiro = ingenuo - deslocamento(ingenuo, fuso);
+
+  // Segunda volta acerta o dia de troca de horario de verao.
+  return ingenuo - deslocamento(primeiro, fuso);
+}
+
+/**
+ * Meia-noite daquele dia no fuso da clinica (Lote 2): e onde comeca o "dia"
+ * do resumo da supervisao, que nao e o dia do servidor nem o do UTC.
+ */
+export function inicioDoDiaLocal(
+  dia: { ano: number; mes: number; dia: number },
+  fuso: string = FUSO_PADRAO,
+): Date {
+  return new Date(instanteLocal(dia, 0, fuso));
+}
+
 /** Le o JSON guardado na clinica, caindo no default se estiver ausente ou torto. */
 export function horarioDaClinica(valor: unknown): HorarioAtendimento {
   if (!valor || typeof valor !== 'object' || Array.isArray(valor)) {

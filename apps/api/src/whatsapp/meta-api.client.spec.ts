@@ -184,4 +184,120 @@ describe('MetaApiClient', () => {
     expect(resultado.simulado).toBe(true);
     expect(resultado.waMessageId).toContain('SIMULADO');
   });
+
+  describe('midia do atendente (Lote 2)', () => {
+    it('sobe o arquivo em multipart para /{numero}/media e devolve o id', async () => {
+      const buscar = jest.fn().mockResolvedValue(resposta({ id: 'media-42' }));
+
+      const subida = await cliente(CONFIGURADO, buscar).subirMidia(
+        Buffer.from([0xff, 0xd8, 0xff]),
+        'image/jpeg',
+        'raio-x.jpg',
+      );
+
+      expect(subida).toEqual({ mediaId: 'media-42', simulada: false });
+
+      const [url, opcoes] = buscar.mock.calls[0];
+      expect(url).toBe(
+        `https://graph.facebook.com/${VERSAO_GRAPH}/109876543210987/media`,
+      );
+      expect(opcoes.method).toBe('POST');
+      expect(opcoes.headers).toEqual({ Authorization: 'Bearer token-de-teste' });
+
+      const formulario = opcoes.body as FormData;
+      expect(formulario.get('messaging_product')).toBe('whatsapp');
+      expect(formulario.get('type')).toBe('image/jpeg');
+      const arquivo = formulario.get('file') as File;
+      expect(arquivo.name).toBe('raio-x.jpg');
+      expect(arquivo.size).toBe(3);
+    });
+
+    it('upload recusado vira ErroDaMetaApi com o codigo da Meta', async () => {
+      const buscar = jest.fn().mockResolvedValue(
+        resposta(
+          { error: { message: 'Media upload error', code: 131053 } },
+          false,
+          400,
+        ),
+      );
+
+      await expect(
+        cliente(CONFIGURADO, buscar).subirMidia(
+          Buffer.from('x'),
+          'image/png',
+          'a.png',
+        ),
+      ).rejects.toMatchObject({ status: 400, codigo: 131053 });
+    });
+
+    it('sem token, upload simulado e sem chamada HTTP', async () => {
+      const buscar = jest.fn();
+
+      const subida = await cliente({}, buscar).subirMidia(
+        Buffer.from('x'),
+        'image/png',
+        'a.png',
+      );
+
+      expect(buscar).not.toHaveBeenCalled();
+      expect(subida.simulada).toBe(true);
+    });
+
+    it('imagem vai pelo id com legenda', async () => {
+      const buscar = jest
+        .fn()
+        .mockResolvedValue(resposta({ messages: [{ id: 'wamid.FOTO' }] }));
+
+      await cliente(CONFIGURADO, buscar).enviarMidia(
+        TELEFONE,
+        'image',
+        'media-42',
+        { legenda: 'Segue', nomeDoArquivo: 'raio-x.jpg' },
+      );
+
+      expect(JSON.parse(buscar.mock.calls[0][1].body)).toEqual({
+        messaging_product: 'whatsapp',
+        to: TELEFONE,
+        type: 'image',
+        image: { id: 'media-42', caption: 'Segue' },
+      });
+    });
+
+    it('documento leva o nome do arquivo; audio nao leva legenda', async () => {
+      const buscar = jest
+        .fn()
+        .mockResolvedValue(resposta({ messages: [{ id: 'wamid.X' }] }));
+      const meta = cliente(CONFIGURADO, buscar);
+
+      await meta.enviarMidia(TELEFONE, 'document', 'm1', {
+        legenda: 'Orcamento',
+        nomeDoArquivo: 'orcamento.pdf',
+      });
+      await meta.enviarMidia(TELEFONE, 'audio', 'm2', { legenda: 'ignorada' });
+
+      expect(JSON.parse(buscar.mock.calls[0][1].body).document).toEqual({
+        id: 'm1',
+        caption: 'Orcamento',
+        filename: 'orcamento.pdf',
+      });
+      expect(JSON.parse(buscar.mock.calls[1][1].body).audio).toEqual({
+        id: 'm2',
+      });
+    });
+  });
+
+  it('corpo que nao e JSON vira erro com o status, e nao SyntaxError', async () => {
+    const buscar = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+      text: async () => '<html>Bad Gateway</html>',
+    } as unknown as Response);
+
+    const erro = await cliente(CONFIGURADO, buscar)
+      .enviarTexto(TELEFONE, 'Oi')
+      .catch((e: unknown) => e);
+
+    expect(erro).toBeInstanceOf(ErroDaMetaApi);
+    expect(erro).toMatchObject({ status: 502 });
+  });
 });

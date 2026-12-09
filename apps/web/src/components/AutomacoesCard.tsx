@@ -11,6 +11,7 @@ import type { RegraDeAutomacao } from '../types';
 export function AutomacoesCard() {
   const [regras, setRegras] = useState<RegraDeAutomacao[]>([]);
   const [ativas, setAtivas] = useState(true);
+  const [ativasNaClinica, setAtivasNaClinica] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
@@ -18,6 +19,7 @@ export function AutomacoesCard() {
       .then((resposta) => {
         setRegras(resposta.regras);
         setAtivas(resposta.ativas);
+        setAtivasNaClinica(resposta.ativasNaClinica);
       })
       .catch((falha: unknown) =>
         setErro(falha instanceof Error ? falha.message : 'Falha ao carregar'),
@@ -26,7 +28,14 @@ export function AutomacoesCard() {
 
   return (
     <section className="card">
-      <h2>Automações {ativas ? '' : '(desligadas)'}</h2>
+      <h2>Automações {ativas && ativasNaClinica ? '' : '(desligadas)'}</h2>
+
+      {ativas && !ativasNaClinica && (
+        <p className="aviso">
+          Desligadas para esta clínica pelo administrador, em Clínica → Recursos.
+          Nada abaixo é enviado enquanto a chave estiver desligada.
+        </p>
+      )}
 
       {erro && <p className="erro">{erro}</p>}
 

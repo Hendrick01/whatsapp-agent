@@ -7,7 +7,9 @@ import {
   listarConversas,
   listarFila,
   listarMensagens,
+  listarRespostasRapidas,
   marcarConversaComoLida,
+  enviarMidiaNaConversa,
   responderConversa,
   salvarDadosDoCliente,
 } from '../../lib/api';
@@ -15,6 +17,7 @@ import type {
   DetalheDaConversa,
   ItemDaFila,
   MensagemDoPainel,
+  RespostaRapida,
   ResumoDeConversa,
 } from '../../types';
 import { DadosDoCliente } from './DadosDoCliente';
@@ -58,6 +61,9 @@ export function PainelConversas({
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [respostasRapidas, setRespostasRapidas] = useState<RespostaRapida[]>(
+    [],
+  );
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -96,6 +102,13 @@ export function PainelConversas({
     void carregarLista();
   }, [carregarLista]);
 
+  // Sem as respostas o composer continua funcionando; so nao sugere nada.
+  useEffect(() => {
+    void listarRespostasRapidas()
+      .then(setRespostasRapidas)
+      .catch(() => setRespostasRapidas([]));
+  }, []);
+
   useEffect(() => {
     if (!conversaInicial) return;
 
@@ -133,14 +146,19 @@ export function PainelConversas({
       setAba('minhas');
     });
 
-  const enviar = async (texto: string) => {
+  const enviar = async (texto: string, arquivo?: File) => {
     if (!selecionada) return;
 
     setEnviando(true);
     setErro(null);
 
     try {
-      await responderConversa(selecionada, texto);
+      // Com arquivo, o texto vai como legenda dele (Lote 2).
+      if (arquivo) {
+        await enviarMidiaNaConversa(selecionada, arquivo, texto || undefined);
+      } else {
+        await responderConversa(selecionada, texto);
+      }
       await carregarConversa(selecionada);
       void carregarLista();
     } catch (falha) {
@@ -172,7 +190,8 @@ export function PainelConversas({
         usuarioId={usuarioId}
         enviando={enviando}
         erro={erro}
-        aoEnviar={(texto) => void enviar(texto)}
+        aoEnviar={(texto, arquivo) => void enviar(texto, arquivo)}
+        respostasRapidas={respostasRapidas}
         aoEnviarTemplate={() => {
           // O componente de template já enviou; aqui só recarregamos para a
           // mensagem aparecer no histórico e na prévia da lista.

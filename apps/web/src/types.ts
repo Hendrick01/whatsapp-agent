@@ -84,6 +84,21 @@ export interface FeriadosDaClinica {
   abre: string[];
 }
 
+/** Resposta pronta chamada com /atalho no composer (Lote 2). */
+export interface RespostaRapida {
+  id: string;
+  /** Sem a barra, minúsculo e sem acento. */
+  atalho: string;
+  texto: string;
+  atualizadoEm: string;
+}
+
+/**
+ * Chaves liga/desliga por clínica (Lote 2). As chaves vêm da API; a tela só
+ * conhece os rótulos.
+ */
+export type RecursosDaClinica = Record<string, boolean>;
+
 export interface ConfiguracaoDaClinica {
   id: string;
   nome: string;
@@ -94,6 +109,7 @@ export interface ConfiguracaoDaClinica {
   feriados: FeriadosDaClinica;
   /** Próximos dias fechados por feriado, `AAAA-MM-DD`. */
   proximosFeriados: Array<{ data: string; nome: string }>;
+  recursos: RecursosDaClinica;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
 }
@@ -303,6 +319,23 @@ export interface ItemDaFila {
 // Kanban do funil (ETP7)
 // ---------------------------------------------------------------------------
 
+/** Por que o lead foi perdido (Lote 2). */
+export type MotivoPerda =
+  | 'PRECO'
+  | 'PAGAMENTO'
+  | 'OUTRA_CLINICA'
+  | 'PAROU_DE_RESPONDER'
+  | 'DESISTIU'
+  | 'OUTRO';
+
+/** O que acompanha a mudança de coluna (Lote 2). */
+export interface DetalhesDaMudanca {
+  /** `AAAA-MM-DD`; `null` limpa. Só em Orçamento. */
+  retomarEm?: string | null;
+  /** Obrigatório indo para Perdido. */
+  motivoPerda?: MotivoPerda;
+}
+
 export interface CartaoDoFunil {
   clienteId: string;
   nome: string | null;
@@ -313,6 +346,10 @@ export interface CartaoDoFunil {
   conversaId: string | null;
   statusConversa: StatusConversa | null;
   atendenteId: string | null;
+  /** Orçamento: dia combinado para retomar o contato, `AAAA-MM-DD`. */
+  retomarEm: string | null;
+  /** Só em Perdido. */
+  motivoPerda: MotivoPerda | null;
 }
 
 export interface ColunaDoFunil {
@@ -431,6 +468,31 @@ export interface LinhaDeCusto {
   total: number | null;
 }
 
+/** Resumo do dia para a supervisão (Lote 2). */
+export interface ResumoDoDia {
+  /** `AAAA-MM-DD`, no calendário da clínica. */
+  dia: string;
+  periodo: { de: string; ate: string };
+  /** O dia ainda não acabou: números parciais. */
+  parcial: boolean;
+  leadsNovos: number;
+  atendimento: Metricas['atendimento'];
+  agenda: Metricas['agenda'];
+  equipe: {
+    usuarioId: string;
+    nome: string;
+    respostas: number;
+    conversas: number;
+  }[];
+  perdas: {
+    total: number;
+    porMotivo: { motivo: MotivoPerda | null; total: number }[];
+  };
+  orcamentos: { abertos: number; paraRetomar: number };
+  /** Retrato de agora, não do dia. */
+  esperandoAgora: { conversas: number; desde: string | null };
+}
+
 export interface CustoMeta {
   periodo: { de: string; ate: string };
   cobradas: number;
@@ -459,8 +521,14 @@ export interface Metricas {
     conversasComHumano: number;
     conversasRespondidas: number;
     taxaDeResposta: number | null;
+    /** Em minutos de expediente, desde que a conversa pediu gente (Lote 2). */
     tempoMedioPrimeiraRespostaMin: number | null;
     conversasNaMedia: number;
+    prazoPrimeiraRespostaMin: number;
+    respondidasNoPrazo: number;
+    /** Inclui no denominador as que nunca foram respondidas (Lote 2). */
+    taxaNoPrazo: number | null;
+    aindaNoPrazo: number;
   };
   agenda: {
     agendamentos: number;

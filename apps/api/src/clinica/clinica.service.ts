@@ -21,6 +21,11 @@ import {
   problemaNosFeriados,
   proximosFeriados,
 } from '../atendimento/feriados';
+import {
+  problemaNosRecursos,
+  RecursosDaClinica,
+  recursosDaClinica,
+} from '../recursos/recursos';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -35,6 +40,8 @@ export interface ConfiguracaoDaClinica {
   feriados: FeriadosDaClinica;
   /** Proximos dias fechados por feriado, para a tela conferir as regras. */
   proximosFeriados: Array<{ data: string; nome: string }>;
+  /** Chaves liga/desliga da clinica (Lote 2), ja com os padroes aplicados. */
+  recursos: RecursosDaClinica;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
 }
@@ -44,6 +51,8 @@ export interface AlteracaoDaClinica {
   fusoHorario?: string;
   horarioAtendimento?: unknown;
   feriados?: unknown;
+  /** Parcial: so as chaves que mudam. */
+  recursos?: unknown;
   metaPhoneNumberId?: string | null;
   metaWabaId?: string | null;
 }
@@ -96,6 +105,7 @@ export class ClinicaService {
         diaLocal(agora, clinica.fusoHorario),
         feriados,
       ),
+      recursos: recursosDaClinica(clinica.recursos),
       metaPhoneNumberId: clinica.metaPhoneNumberId,
       metaWabaId: clinica.metaWabaId,
     };
@@ -112,6 +122,35 @@ export class ClinicaService {
       throw new ForbiddenException(
         'Somente o administrador altera os dados da integracao com a Meta',
       );
+    }
+
+    // Ligar uma peca muda o que a clinica paga e o que o paciente recebe: e
+    // decisao de quem responde pela conta, como os ids da Meta.
+    if (dados.recursos !== undefined && autor.papel !== PapelUsuario.ADMIN) {
+      throw new ForbiddenException(
+        'Somente o administrador liga ou desliga recursos da clinica',
+      );
+    }
+
+    let recursos: RecursosDaClinica | undefined;
+
+    if (dados.recursos !== undefined) {
+      const problema = problemaNosRecursos(dados.recursos);
+
+      if (problema) {
+        throw new BadRequestException(problema);
+      }
+
+      // Parcial: o que nao veio fica como estava.
+      const atual = await this.prisma.clinica.findUniqueOrThrow({
+        where: { id: autor.clinicaId },
+        select: { recursos: true },
+      });
+
+      recursos = {
+        ...recursosDaClinica(atual.recursos),
+        ...(dados.recursos as Partial<RecursosDaClinica>),
+      };
     }
 
     if (dados.fusoHorario !== undefined && !fusoValido(dados.fusoHorario)) {
@@ -157,6 +196,9 @@ export class ClinicaService {
                   dados.feriados,
                 ) as unknown as Prisma.InputJsonValue,
               }
+            : {}),
+          ...(recursos !== undefined
+            ? { recursos: recursos as unknown as Prisma.InputJsonValue }
             : {}),
           ...(dados.metaPhoneNumberId !== undefined
             ? { metaPhoneNumberId: dados.metaPhoneNumberId?.trim() || null }

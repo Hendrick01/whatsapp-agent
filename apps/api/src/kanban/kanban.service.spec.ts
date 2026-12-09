@@ -1,5 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
+  MotivoPerda,
   PapelUsuario,
   RemetenteMensagem,
   StatusConversa,
@@ -28,6 +29,8 @@ function clienteBase(parcial: Record<string, unknown> = {}) {
     origem: 'Facebook',
     tratamento: 'Implante',
     statusFunil: StatusFunil.NOVO_LEAD,
+    retomarEm: null,
+    motivoPerda: null,
     atualizadoEm: new Date('2026-08-18T12:00:00.000Z'),
     conversas: [
       {
@@ -68,9 +71,9 @@ describe('KanbanService', () => {
       { statusFunil: StatusFunil.NOVO_LEAD, _count: { _all: 1 } },
     ]);
     cliente.findUnique.mockResolvedValue(clienteBase());
-    cliente.update.mockImplementation(async ({ data }: { data: { statusFunil: StatusFunil } }) => ({
+    cliente.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
       ...clienteBase(),
-      statusFunil: data.statusFunil,
+      ...data,
     }));
     mensagem.create.mockResolvedValue({ id: 'nota-1' });
 
@@ -228,27 +231,94 @@ describe('KanbanService', () => {
 
   describe('mover', () => {
     it('muda a coluna do cliente', async () => {
-      const cartao = await service.mover(ana, 'cliente-1', StatusFunil.ORCAMENTO);
+      const cartao = await service.mover(ana, 'cliente-1', StatusFunil.AGENDADO);
 
       expect(cliente.update).toHaveBeenCalledWith({
         where: { id: 'cliente-1' },
-        data: { statusFunil: StatusFunil.ORCAMENTO },
+        data: { statusFunil: StatusFunil.AGENDADO },
       });
       expect(cartao.clienteId).toBe('cliente-1');
     });
 
     it('registra a mudanca no historico da conversa aberta', async () => {
-      await service.mover(ana, 'cliente-1', StatusFunil.PERDIDO);
+      await service.mover(ana, 'cliente-1', StatusFunil.AGENDADO);
 
       expect(mensagem.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             remetente: RemetenteMensagem.SISTEMA,
             statusEntrega: StatusEntrega.INTERNA,
-            texto: 'Funil: Novos Leads → Perdido (por ana@clinica.local).',
+            texto: 'Funil: Novos Leads → Agendado (por ana@clinica.local).',
           }),
         }),
       );
+    });
+
+    describe('orcamento e perda (Lote 2)', () => {
+      it('orcamento guarda o dia de retomar e zera o lembrete', async () => {
+        const cartao = await service.mover(
+          ana,
+          'cliente-1',
+          StatusFunil.ORCAMENTO,
+          { retomarEm: '2026-12-15' },
+        );
+
+        expect(cliente.update).toHaveBeenCalledWith({
+          where: { id: 'cliente-1' },
+          data: {
+            statusFunil: StatusFunil.ORCAMENTO,
+            retomarEm: new Date('2026-12-15T00:00:00.000Z'),
+            retomarLembradoEm: null,
+          },
+        });
+        expect(mensagem.create.mock.calls[0][0].data.texto).toBe(
+          'Funil: Novos Leads → Orçamento, retomar em 15/12/2026 (por ana@clinica.local).',
+        );
+        expect(cartao.retomarEm).toBe('2026-12-15');
+      });
+
+      it('ja em orcamento, mudar so a data tambem grava', async () => {
+        cliente.findUnique.mockResolvedValue(
+          clienteBase({ statusFunil: StatusFunil.ORCAMENTO }),
+        );
+
+        await service.mover(ana, 'cliente-1', StatusFunil.ORCAMENTO, {
+          retomarEm: '2026-12-20',
+        });
+
+        expect(cliente.update).toHaveBeenCalled();
+      });
+
+      it('recusa data que nao existe', async () => {
+        await expect(
+          service.mover(ana, 'cliente-1', StatusFunil.ORCAMENTO, {
+            retomarEm: '2026-02-30',
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      });
+
+      it('perda exige o motivo', async () => {
+        await expect(
+          service.mover(ana, 'cliente-1', StatusFunil.PERDIDO),
+        ).rejects.toThrow('Informe o motivo da perda');
+        expect(cliente.update).not.toHaveBeenCalled();
+      });
+
+      it('perda guarda motivo e momento, e o historico diz o motivo', async () => {
+        const cartao = await service.mover(ana, 'cliente-1', StatusFunil.PERDIDO, {
+          motivoPerda: MotivoPerda.PRECO,
+        });
+
+        expect(cliente.update.mock.calls[0][0].data).toMatchObject({
+          statusFunil: StatusFunil.PERDIDO,
+          motivoPerda: MotivoPerda.PRECO,
+          perdidoEm: expect.any(Date),
+        });
+        expect(mensagem.create.mock.calls[0][0].data.texto).toBe(
+          'Funil: Novos Leads → Perdido: preço (por ana@clinica.local).',
+        );
+        expect(cartao.motivoPerda).toBe(MotivoPerda.PRECO);
+      });
     });
 
     it('avisa o painel para o quadro de todo mundo mexer junto', async () => {

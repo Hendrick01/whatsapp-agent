@@ -5,11 +5,14 @@ import type {
   CampanhaPublica,
   ConfiguracaoDaClinica,
   FeriadosDaClinica,
+  RecursosDaClinica,
+  RespostaRapida,
   HorarioAtendimento,
   ConcessaoDeManutencao,
   DesafioDeSegundoFator,
   LogDeAuditoria,
   ResultadoDeLogin,
+  ResumoDoDia,
   SituacaoDoSegundoFator,
   SituacaoLgpd,
   StatusAprovacaoMeta,
@@ -18,6 +21,7 @@ import type {
   CartaoDoFunil,
   ColunaDoFunil,
   DetalheDaConversa,
+  DetalhesDaMudanca,
   ItemDaFila,
   MensagemDoPainel,
   ResumoDeConversa,
@@ -73,7 +77,11 @@ async function requisitar<T>(
     // O cookie httpOnly do refresh so viaja com `credentials`.
     credentials: 'same-origin',
     headers: {
-      'Content-Type': 'application/json',
+      // Com FormData (upload de mídia, Lote 2) o navegador põe o multipart
+      // com a fronteira; um Content-Type fixo aqui quebraria o corpo.
+      ...(init.body instanceof FormData
+        ? {}
+        : { 'Content-Type': 'application/json' }),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...init.headers,
     },
@@ -332,6 +340,25 @@ export const responderConversa = (
     body: JSON.stringify({ texto }),
   });
 
+/**
+ * Foto, áudio, vídeo ou documento do atendente (Lote 2). O arquivo sobe para a
+ * nossa API, que o manda à Meta: nenhum link público no caminho.
+ */
+export const enviarMidiaNaConversa = (
+  id: string,
+  arquivo: File,
+  legenda?: string,
+): Promise<{ mensagemId: string; waMessageId: string }> => {
+  const formulario = new FormData();
+  formulario.append('arquivo', arquivo, arquivo.name);
+  if (legenda) formulario.append('legenda', legenda);
+
+  return apiFetch(`/api/conversas/${id}/midia`, {
+    method: 'POST',
+    body: formulario,
+  });
+};
+
 export const marcarConversaComoLida = (id: string): Promise<{ naoLidas: number }> =>
   apiFetch(`/api/conversas/${id}/lida`, { method: 'POST' });
 
@@ -376,6 +403,7 @@ export const salvarConfiguracaoDaClinica = (dados: {
   fusoHorario?: string;
   horarioAtendimento?: HorarioAtendimento;
   feriados?: FeriadosDaClinica;
+  recursos?: Partial<RecursosDaClinica>;
   metaPhoneNumberId?: string;
   metaWabaId?: string;
 }): Promise<ConfiguracaoDaClinica> =>
@@ -439,6 +467,34 @@ export const atualizarTemplate = (
 export const removerTemplate = (id: string): Promise<void> =>
   apiFetch(`/api/templates/${id}`, { method: 'DELETE' });
 
+// ---------------------------------------------------------------------------
+// Respostas rápidas (Lote 2)
+// ---------------------------------------------------------------------------
+
+export const listarRespostasRapidas = (): Promise<RespostaRapida[]> =>
+  apiFetch<RespostaRapida[]>('/api/respostas-rapidas');
+
+export const criarRespostaRapida = (dados: {
+  atalho: string;
+  texto: string;
+}): Promise<RespostaRapida> =>
+  apiFetch('/api/respostas-rapidas', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const atualizarRespostaRapida = (
+  id: string,
+  dados: { atalho?: string; texto?: string },
+): Promise<RespostaRapida> =>
+  apiFetch(`/api/respostas-rapidas/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const removerRespostaRapida = (id: string): Promise<void> =>
+  apiFetch(`/api/respostas-rapidas/${id}`, { method: 'DELETE' });
+
 export const listarFila = (): Promise<ItemDaFila[]> =>
   apiFetch<ItemDaFila[]>('/api/fila');
 
@@ -471,10 +527,11 @@ export const listarQuadro = (busca?: string): Promise<ColunaDoFunil[]> =>
 export const moverCartao = (
   clienteId: string,
   statusFunil: StatusFunil,
+  detalhes: DetalhesDaMudanca = {},
 ): Promise<CartaoDoFunil> =>
   apiFetch(`/api/kanban/${clienteId}`, {
     method: 'PATCH',
-    body: JSON.stringify({ statusFunil }),
+    body: JSON.stringify({ statusFunil, ...detalhes }),
   });
 
 // ---------------------------------------------------------------------------
@@ -552,6 +609,8 @@ export const criarDentista = (dados: {
 
 export const listarAutomacoes = (): Promise<{
   ativas: boolean;
+  /** Chave da clínica (Lote 2); só vale com `ativas` também ligado. */
+  ativasNaClinica: boolean;
   regras: RegraDeAutomacao[];
 }> => apiFetch('/api/automacoes');
 
@@ -581,6 +640,12 @@ export const obterMetricas = (periodo: {
 };
 
 /** Custo estimado das mensagens na Meta no período (Lote 1). */
+/** Sem `dia`, o servidor resume o "ontem" do calendário da clínica. */
+export const obterResumoDoDia = (dia?: 'hoje' | string): Promise<ResumoDoDia> =>
+  apiFetch(
+    `/api/metricas/resumo-do-dia${dia ? `?dia=${encodeURIComponent(dia)}` : ''}`,
+  );
+
 export const obterCustoMeta = (periodo: {
   de?: string;
   ate?: string;

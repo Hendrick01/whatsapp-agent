@@ -199,6 +199,36 @@ describe('MidiaService (Fase 15)', () => {
     });
   });
 
+  describe('arquivo enviado pelo atendente (Lote 2)', () => {
+    it('grava na pasta da clinica e devolve o caminho relativo', async () => {
+      const relativo = await criar().armazenarEnviada(
+        CLINICA,
+        Buffer.from('%PDF-1.7'),
+        'application/pdf',
+      );
+
+      expect(relativo).toMatch(/^clinica-1\/\d{4}-\d{2}\/[0-9a-f-]+\.pdf$/);
+      await expect(readFile(join(pasta, relativo), 'utf8')).resolves.toBe(
+        '%PDF-1.7',
+      );
+    });
+
+    it('descartar apaga o arquivo, e ignora caminho fora da pasta', async () => {
+      const servico = criar();
+      const relativo = await servico.armazenarEnviada(
+        CLINICA,
+        Buffer.from('x'),
+        'text/plain',
+      );
+
+      await servico.descartarEnviada(relativo);
+      await expect(readFile(join(pasta, relativo))).rejects.toThrow();
+      await expect(
+        servico.descartarEnviada('../../etc/passwd'),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   describe('abrir', () => {
     it('devolve caminho, tipo e nome para entrega', async () => {
       mensagem.findUnique.mockResolvedValue({

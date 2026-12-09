@@ -7,7 +7,10 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
@@ -16,8 +19,13 @@ import {
   EnviarTemplateDto,
   ListarConversasDto,
   ListarMensagensDto,
+  ResponderComMidiaDto,
   ResponderDto,
 } from './conversas.dto';
+import {
+  ArquivoDoUpload,
+  TAMANHO_MAXIMO_DO_ENVIO,
+} from '../midia/envio-de-midia';
 import {
   ConversasService,
   DetalheDaConversa,
@@ -73,6 +81,26 @@ export class ConversasController {
     @Body() dto: ResponderDto,
   ): Promise<{ mensagemId: string; waMessageId: string }> {
     return this.conversas.responder(autor, id, dto.texto);
+  }
+
+  /**
+   * Foto, audio, video ou documento do atendente (Lote 2). Multipart com o
+   * arquivo em `arquivo` e a legenda opcional em `legenda`. O arquivo fica em
+   * memoria (o teto e de 16 MB) e sobe para a Meta, nunca para um link publico.
+   */
+  @Post(':id/midia')
+  @UseInterceptors(
+    FileInterceptor('arquivo', {
+      limits: { fileSize: TAMANHO_MAXIMO_DO_ENVIO, files: 1, fields: 2 },
+    }),
+  )
+  responderComMidia(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() arquivo: ArquivoDoUpload | undefined,
+    @Body() dto: ResponderComMidiaDto,
+  ): Promise<{ mensagemId: string; waMessageId: string }> {
+    return this.conversas.responderComMidia(autor, id, arquivo, dto.legenda);
   }
 
   /**

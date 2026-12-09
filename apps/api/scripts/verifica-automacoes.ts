@@ -9,10 +9,12 @@
  *   docker compose exec api npm run verifica:automacoes -w @whatsapp-agent/api
  */
 import {
+  Prisma,
   PrismaClient,
   StatusAgendamento,
   StatusAprovacaoMeta,
   StatusConversa,
+  StatusFunil,
 } from '@prisma/client';
 import { abrir } from './cripto';
 
@@ -32,6 +34,8 @@ const conferir = (condicao: boolean, mensagem: string): void =>
 
 interface Resultado {
   AVISO_SEM_RESPOSTA: number;
+  AVISO_SUPERVISAO: number;
+  RETOMAR_ORCAMENTO: number;
   LEMBRETE_DE_CONSULTA: number;
   FOLLOWUP_DE_FALTA: number;
   PESQUISA_DE_SATISFACAO: number;
@@ -66,9 +70,43 @@ async function executarVarredura(token: string): Promise<Resultado> {
   return (await resposta.json()) as Resultado;
 }
 
+/**
+ * Desde o Lote 2 o aviso de espera conta minutos de expediente. Com o horario
+ * real da clinica o resultado dependeria da hora em que o script roda; durante
+ * a verificacao a clinica atende o dia todo, sem feriado, e o original volta
+ * no fim.
+ */
+const ABERTA_O_DIA_TODO = Object.fromEntries(
+  ['1', '2', '3', '4', '5', '6', '7'].map((dia) => [
+    dia,
+    [{ inicio: '00:00', fim: '23:59' }],
+  ]),
+);
+const SEM_FERIADO = {
+  nacionais: false,
+  carnaval: false,
+  corpusChristi: false,
+  fechada: [],
+  abre: [],
+};
+let restaurarClinica: (() => Promise<unknown>) | undefined;
+
 async function main(): Promise<void> {
   const clinica = await prisma.clinica.findFirstOrThrow();
   const token = await logar();
+
+  restaurarClinica = () =>
+    prisma.clinica.update({
+      where: { id: clinica.id },
+      data: {
+        horarioAtendimento: clinica.horarioAtendimento ?? Prisma.DbNull,
+        feriados: clinica.feriados ?? Prisma.DbNull,
+      },
+    });
+  await prisma.clinica.update({
+    where: { id: clinica.id },
+    data: { horarioAtendimento: ABERTA_O_DIA_TODO, feriados: SEM_FERIADO },
+  });
 
   console.log(`Verificando as automacoes da clinica "${clinica.nome}"\n`);
 
@@ -104,6 +142,8 @@ async function main(): Promise<void> {
       status: StatusConversa.AGUARDANDO,
       ultimaMensagemEm: new Date(agora - 20 * 60000),
       ultimaMensagemClienteEm: new Date(agora - 20 * 60000),
+      // Relogio do aviso (Lote 2): o inicio da espera atual.
+      esperaDesde: new Date(agora - 20 * 60000),
       naoLidas: 1,
     },
   });
@@ -140,6 +180,18 @@ async function main(): Promise<void> {
     }),
   ]);
 
+  // 5) Orcamento combinado para hoje, no calendario da clinica (Lote 2).
+  const hoje = new Date().toLocaleDateString('en-CA', {
+    timeZone: clinica.fusoHorario ?? 'America/Sao_Paulo',
+  });
+  await prisma.cliente.update({
+    where: { id: paciente.id },
+    data: {
+      statusFunil: StatusFunil.ORCAMENTO,
+      retomarEm: new Date(`${hoje}T00:00:00.000Z`),
+    },
+  });
+
   console.log('primeira varredura:');
   const primeira = await executarVarredura(token);
 
@@ -158,6 +210,10 @@ async function main(): Promise<void> {
   conferir(
     primeira.PESQUISA_DE_SATISFACAO >= 1,
     `atendimento de ontem gerou pesquisa (${primeira.PESQUISA_DE_SATISFACAO})`,
+  );
+  conferir(
+    primeira.RETOMAR_ORCAMENTO >= 1,
+    `orcamento combinado para hoje avisou a equipe (${primeira.RETOMAR_ORCAMENTO})`,
   );
 
   console.log('\nmarcas no banco:');
@@ -205,11 +261,34 @@ async function main(): Promise<void> {
   const segunda = await executarVarredura(token);
   conferir(
     segunda.AVISO_SEM_RESPOSTA === 0 &&
+      segunda.AVISO_SUPERVISAO === 0 &&
+      segunda.RETOMAR_ORCAMENTO === 0 &&
       segunda.LEMBRETE_DE_CONSULTA === 0 &&
       segunda.FOLLOWUP_DE_FALTA === 0 &&
       segunda.PESQUISA_DE_SATISFACAO === 0,
     `nada e reenviado na rodada seguinte (${JSON.stringify(segunda)})`,
   );
+
+  console.log('\nsegundo degrau do aviso (Lote 2):');
+  await prisma.conversa.update({
+    where: { id: conversa.id },
+    data: { esperaDesde: new Date(agora - 40 * 60000) },
+  });
+  const comSupervisao = await executarVarredura(token);
+  conferir(
+    comSupervisao.AVISO_SUPERVISAO >= 1 && comSupervisao.AVISO_SEM_RESPOSTA === 0,
+    `espera de 40 min com a equipe ja avisada chega a supervisao (${comSupervisao.AVISO_SUPERVISAO})`,
+  );
+
+  // Resposta do atendente encerra a espera: nada mais e avisado.
+  await prisma.conversa.update({
+    where: { id: conversa.id },
+    data: {
+      esperaDesde: null,
+      alertaSemRespostaEm: null,
+      alertaSupervisaoEm: null,
+    },
+  });
 
   console.log('\ntemplate nao aprovado (ETP2):');
   await prisma.templateMensagem.updateMany({
@@ -267,8 +346,8 @@ async function main(): Promise<void> {
     regras: { nome: string; template: string | null }[];
   };
   conferir(
-    corpo.regras.length === 4 && corpo.ativas === true,
-    `a clinica consegue ver as quatro regras ativas (${corpo.regras.length})`,
+    corpo.regras.length === 6 && corpo.ativas === true,
+    `a clinica consegue ver as seis regras ativas (${corpo.regras.length})`,
   );
 
   console.log('\nlimpeza:');
@@ -295,6 +374,10 @@ main()
     falhas += 1;
   })
   .finally(async () => {
+    await restaurarClinica?.().catch((erro) => {
+      console.error('Nao consegui restaurar o horario da clinica:', erro);
+      falhas += 1;
+    });
     await prisma.$disconnect();
     console.log(
       falhas === 0

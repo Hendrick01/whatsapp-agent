@@ -16,12 +16,19 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RecursosService } from '../recursos/recursos.service';
 import { escolherAtendente } from './distribuicao';
 
 /** Prazo da auto-liberacao, travado na ETP8 em 2026-08-12. */
 export const MINUTOS_ATE_LIBERAR = 15;
 
 /** Papeis que atendem no WhatsApp. Dentista nao entra na fila. */
+/**
+ * Ate quantos dias depois da ultima resposta a volta do paciente ainda vai
+ * para quem o atendeu (Lote 2). Uma semana cobre o "vou ver e te falo" comum.
+ */
+export const DIAS_DO_RETORNO = 7;
+
 export const PAPEIS_DE_ATENDIMENTO: PapelUsuario[] = [
   PapelUsuario.ADMIN,
   PapelUsuario.SUPERVISOR,
@@ -72,6 +79,7 @@ export class FilaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
+    private readonly recursos: RecursosService,
   ) {}
 
   async listar(autor: UsuarioAutenticado): Promise<ItemDaFila[]> {
@@ -382,6 +390,105 @@ export class FilaService {
     });
 
     return escolhido;
+  }
+
+  /**
+   * Paciente que volta e sugerido a quem o atendeu (Lote 2, item 10).
+   *
+   * Aqui o atendente nao encerra conversa, e a auto-liberacao devolve a
+   * conversa a fila 15 minutos depois da ultima resposta: quem volta dias
+   * depois cai na mesma conversa, ja na fila, sugerida por carga para qualquer
+   * um. Com a chave `retornoAoAtendente`, se a ultima resposta de atendente
+   * respondeu o paciente (ele nao estava esperando) ha ate
+   * `DIAS_DO_RETORNO` dias, e essa pessoa esta online, a sugestao vai para
+   * ela. Continua sendo sugestao (ETP9): qualquer um ainda pode assumir.
+   *
+   * Devolve quem recebeu a sugestao, para o aviso ao paciente.
+   */
+  async sugerirNoRetorno(
+    clinicaId: string,
+    conversaId: string,
+    mensagemAtualId: string | undefined,
+    agora: Date = new Date(),
+  ): Promise<{ id: string; nome: string } | undefined> {
+    if (!(await this.recursos.ligado(clinicaId, 'retornoAoAtendente'))) {
+      return undefined;
+    }
+
+    const prisma = this.prisma.paraClinica(clinicaId);
+    const conversa = await prisma.conversa.findUnique({
+      where: { id: conversaId },
+      select: { status: true, atendenteId: true },
+    });
+
+    if (conversa?.status !== StatusConversa.AGUARDANDO || conversa.atendenteId) {
+      return undefined;
+    }
+
+    const ultimaResposta = await prisma.mensagem.findFirst({
+      where: {
+        conversaId,
+        remetente: RemetenteMensagem.ATENDENTE,
+        usuarioId: { not: null },
+      },
+      orderBy: { enviadaEm: 'desc' },
+      select: { usuarioId: true, enviadaEm: true },
+    });
+
+    const limite = new Date(
+      agora.getTime() - DIAS_DO_RETORNO * 24 * 60 * 60 * 1000,
+    );
+
+    if (!ultimaResposta?.usuarioId || ultimaResposta.enviadaEm < limite) {
+      return undefined;
+    }
+
+    // Se o paciente ja tinha escrito depois dessa resposta, ele estava
+    // esperando, e nao voltando: a sugestao por carga continua valendo.
+    const anteriorDoPaciente = await prisma.mensagem.findFirst({
+      where: {
+        conversaId,
+        remetente: RemetenteMensagem.CLIENTE,
+        ...(mensagemAtualId ? { id: { not: mensagemAtualId } } : {}),
+      },
+      orderBy: { enviadaEm: 'desc' },
+      select: { enviadaEm: true },
+    });
+
+    if (
+      anteriorDoPaciente &&
+      anteriorDoPaciente.enviadaEm > ultimaResposta.enviadaEm
+    ) {
+      return undefined;
+    }
+
+    const atendente = await prisma.usuario.findFirst({
+      where: {
+        id: ultimaResposta.usuarioId,
+        ativo: true,
+        online: true,
+        papel: { in: PAPEIS_DE_ATENDIMENTO },
+      },
+      select: { id: true, nome: true },
+    });
+
+    if (!atendente) {
+      return undefined;
+    }
+
+    await prisma.conversa.update({
+      where: { id: conversaId },
+      data: { atendenteSugeridoId: atendente.id, sugeridoEm: agora },
+    });
+
+    await this.registrarNota(
+      prisma,
+      clinicaId,
+      conversaId,
+      `Paciente voltou: conversa sugerida para ${atendente.nome}, que atendeu da última vez.`,
+    );
+
+    return atendente;
   }
 
   /**

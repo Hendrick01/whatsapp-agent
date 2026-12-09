@@ -1,7 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { DetalheDaConversa, MensagemDoPainel } from '../../types';
+import type {
+  DetalheDaConversa,
+  MensagemDoPainel,
+  RespostaRapida,
+} from '../../types';
 import { HistoricoDaConversa } from './HistoricoDaConversa';
 
 const detalhe: DetalheDaConversa = {
@@ -73,6 +77,21 @@ const mensagens: MensagemDoPainel[] = [
   },
 ];
 
+const respostasRapidas: RespostaRapida[] = [
+  {
+    id: 'r1',
+    atalho: 'pix',
+    texto: 'Nossa chave pix é o CNPJ 12.345.678/0001-90.',
+    atualizadoEm: new Date().toISOString(),
+  },
+  {
+    id: 'r2',
+    atalho: 'preparo',
+    texto: 'Venha em jejum de 2 horas.',
+    atualizadoEm: new Date().toISOString(),
+  },
+];
+
 function montar(props: Partial<Parameters<typeof HistoricoDaConversa>[0]> = {}) {
   const aoEnviar = vi.fn();
   const aoAssumir = vi.fn();
@@ -118,6 +137,69 @@ describe('HistoricoDaConversa', () => {
     montar();
 
     expect(screen.getByText(/131047 - fora da janela/)).toBeInTheDocument();
+  });
+
+  describe('anexo (Lote 2)', () => {
+    const foto = () =>
+      new File([new Uint8Array([0xff, 0xd8, 0xff])], 'raio-x.jpg', {
+        type: 'image/jpeg',
+      });
+
+    it('manda o arquivo com o texto como legenda', async () => {
+      const { aoEnviar } = montar();
+
+      await userEvent.upload(screen.getByLabelText('Escolher arquivo'), foto());
+      expect(screen.getByText(/raio-x\.jpg/)).toBeInTheDocument();
+
+      await userEvent.type(
+        screen.getByPlaceholderText('Legenda (opcional)'),
+        'Segue o exame{Enter}',
+      );
+
+      expect(aoEnviar).toHaveBeenCalledWith('Segue o exame', expect.any(File));
+      expect(aoEnviar.mock.calls[0][1].name).toBe('raio-x.jpg');
+      expect(screen.queryByText(/raio-x\.jpg/)).not.toBeInTheDocument();
+    });
+
+    it('arquivo sem legenda tambem pode sair', async () => {
+      const { aoEnviar } = montar();
+
+      await userEvent.upload(screen.getByLabelText('Escolher arquivo'), foto());
+      await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+      expect(aoEnviar).toHaveBeenCalledWith('', expect.any(File));
+    });
+
+    it('remover tira o anexo antes de enviar', async () => {
+      const { aoEnviar } = montar();
+
+      await userEvent.upload(screen.getByLabelText('Escolher arquivo'), foto());
+      await userEvent.click(screen.getByRole('button', { name: 'Remover anexo' }));
+      await userEvent.type(
+        screen.getByPlaceholderText(/Escreva sua resposta/),
+        'So texto{Enter}',
+      );
+
+      expect(aoEnviar).toHaveBeenCalledWith('So texto');
+    });
+
+    it('arquivo grande demais nem e anexado', async () => {
+      montar();
+      const grande = new File([new Uint8Array(17 * 1024 * 1024)], 'video.mp4', {
+        type: 'video/mp4',
+      });
+
+      await userEvent.upload(screen.getByLabelText('Escolher arquivo'), grande);
+
+      expect(screen.getByText('Arquivo acima de 16 MB')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled();
+    });
+
+    it('sem a conversa assumida, nao da para anexar', () => {
+      montar({ usuarioId: 'outra-pessoa' });
+
+      expect(screen.getByRole('button', { name: 'Anexar arquivo' })).toBeDisabled();
+    });
   });
 
   it('envia com Enter e limpa o campo', async () => {
@@ -171,6 +253,59 @@ describe('HistoricoDaConversa', () => {
 
     expect(screen.getByText(/Fora da janela de 24 h/)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Escreva sua resposta/)).toBeDisabled();
+  });
+
+  describe('respostas rápidas (Lote 2)', () => {
+    it('com "/" a lista abre; Enter põe o texto no campo sem enviar', async () => {
+      const { aoEnviar } = montar({ respostasRapidas });
+      const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+
+      await userEvent.type(campo, '/p');
+      expect(screen.getAllByRole('option')).toHaveLength(2);
+
+      await userEvent.keyboard('{Enter}');
+
+      expect(aoEnviar).not.toHaveBeenCalled();
+      expect(campo).toHaveValue('Nossa chave pix é o CNPJ 12.345.678/0001-90.');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+      await userEvent.keyboard('{Enter}');
+      expect(aoEnviar).toHaveBeenCalledWith(
+        'Nossa chave pix é o CNPJ 12.345.678/0001-90.',
+      );
+    });
+
+    it('setas escolhem outra opção', async () => {
+      montar({ respostasRapidas });
+      const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+
+      await userEvent.type(campo, '/{ArrowDown}{Tab}');
+
+      expect(campo).toHaveValue('Venha em jejum de 2 horas.');
+    });
+
+    it('Esc fecha a lista e o Enter volta a enviar', async () => {
+      const { aoEnviar } = montar({ respostasRapidas });
+
+      await userEvent.type(
+        screen.getByPlaceholderText(/Escreva sua resposta/),
+        '/pix{Escape}',
+      );
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+      await userEvent.keyboard('{Enter}');
+      expect(aoEnviar).toHaveBeenCalledWith('/pix');
+    });
+
+    it('clique na opção também escolhe', async () => {
+      montar({ respostasRapidas });
+      const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+
+      await userEvent.type(campo, '/');
+      await userEvent.click(screen.getByText('/preparo'));
+
+      expect(campo).toHaveValue('Venha em jejum de 2 horas.');
+    });
   });
 
   it('mostra o erro devolvido pelo servidor', () => {

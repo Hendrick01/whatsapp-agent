@@ -1,5 +1,11 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  MotivoPerda,
   RemetenteMensagem,
   StatusConversa,
   StatusEntrega,
@@ -53,7 +59,28 @@ export interface CartaoDoFunil {
   conversaId: string | null;
   statusConversa: StatusConversa | null;
   atendenteId: string | null;
+  /** Orcamento (Lote 2): dia de retomar, `AAAA-MM-DD`. So em ORCAMENTO. */
+  retomarEm: string | null;
+  /** So em PERDIDO (Lote 2). */
+  motivoPerda: MotivoPerda | null;
 }
+
+/** O que acompanha a mudanca de coluna (Lote 2). */
+export interface DetalhesDaMudanca {
+  /** `AAAA-MM-DD`; so vale indo para (ou ja estando em) ORCAMENTO. */
+  retomarEm?: string | null;
+  /** Obrigatorio indo para PERDIDO. */
+  motivoPerda?: MotivoPerda;
+}
+
+export const ROTULOS_DA_PERDA: Record<MotivoPerda, string> = {
+  [MotivoPerda.PRECO]: 'preço',
+  [MotivoPerda.PAGAMENTO]: 'forma de pagamento',
+  [MotivoPerda.OUTRA_CLINICA]: 'escolheu outra clínica',
+  [MotivoPerda.PAROU_DE_RESPONDER]: 'parou de responder',
+  [MotivoPerda.DESISTIU]: 'desistiu do tratamento',
+  [MotivoPerda.OUTRO]: 'outro motivo',
+};
 
 export interface ColunaDoFunil {
   status: StatusFunil;
@@ -184,6 +211,7 @@ export class KanbanService {
     autor: UsuarioAutenticado,
     clienteId: string,
     status: StatusFunil,
+    detalhes: DetalhesDaMudanca = {},
   ): Promise<CartaoDoFunil> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
 
@@ -203,15 +231,34 @@ export class KanbanService {
       throw new NotFoundException('Cliente nao encontrado');
     }
 
-    if (cliente.statusFunil === status) {
+    // Orcamento: mudar so a data de retomar, sem trocar de coluna, tambem vale.
+    const novaData =
+      status === StatusFunil.ORCAMENTO && detalhes.retomarEm !== undefined;
+
+    if (cliente.statusFunil === status && !novaData) {
       return this.paraCartao(cliente, cliente.conversas[0]);
     }
 
+    // Lote 2: sem motivo, a perda nao entra na conta do resumo e ninguem
+    // aprende nada com ela.
+    if (status === StatusFunil.PERDIDO && !detalhes.motivoPerda) {
+      throw new BadRequestException('Informe o motivo da perda');
+    }
+
+    const retomarEm = dataDoCalendario(detalhes.retomarEm);
     const anterior = cliente.statusFunil;
 
     const atualizado = await prisma.cliente.update({
       where: { id: clienteId },
-      data: { statusFunil: status },
+      data: {
+        statusFunil: status,
+        ...(status === StatusFunil.ORCAMENTO
+          ? { retomarEm, retomarLembradoEm: null }
+          : {}),
+        ...(status === StatusFunil.PERDIDO
+          ? { motivoPerda: detalhes.motivoPerda, perdidoEm: new Date() }
+          : {}),
+      },
     });
 
     const conversa = cliente.conversas[0];
@@ -223,7 +270,11 @@ export class KanbanService {
           conversaId: conversa.id,
           remetente: RemetenteMensagem.SISTEMA,
           tipo: TipoMensagem.TEXTO,
-          texto: `Funil: ${rotulo(anterior)} → ${rotulo(status)} (por ${autor.email}).`,
+          texto: `Funil: ${rotulo(anterior)} → ${rotulo(status)}${complemento(
+            status,
+            retomarEm,
+            detalhes.motivoPerda,
+          )} (por ${autor.email}).`,
           statusEntrega: StatusEntrega.INTERNA,
         },
       });
@@ -251,6 +302,9 @@ export class KanbanService {
       origem: string;
       tratamento: string | null;
       atualizadoEm: Date;
+      statusFunil: StatusFunil;
+      retomarEm: Date | null;
+      motivoPerda: MotivoPerda | null;
     },
     conversa?: { id: string; status: StatusConversa; atendenteId: string | null },
   ): CartaoDoFunil {
@@ -264,8 +318,53 @@ export class KanbanService {
       conversaId: conversa?.id ?? null,
       statusConversa: conversa?.status ?? null,
       atendenteId: conversa?.atendenteId ?? null,
+      // Valores de uma passagem anterior pela coluna nao aparecem fora dela.
+      retomarEm:
+        cliente.statusFunil === StatusFunil.ORCAMENTO && cliente.retomarEm
+          ? cliente.retomarEm.toISOString().slice(0, 10)
+          : null,
+      motivoPerda:
+        cliente.statusFunil === StatusFunil.PERDIDO ? cliente.motivoPerda : null,
     };
   }
+}
+
+/**
+ * `AAAA-MM-DD` vira a data guardada em coluna `date` (meia-noite UTC, como o
+ * Prisma le e grava esse tipo). Nulo ou vazio limpa a data.
+ */
+function dataDoCalendario(valor: string | null | undefined): Date | null {
+  if (!valor) return null;
+
+  const data = new Date(`${valor}T00:00:00.000Z`);
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(valor) ||
+    Number.isNaN(data.getTime()) ||
+    data.toISOString().slice(0, 10) !== valor
+  ) {
+    throw new BadRequestException('Data para retomar invalida');
+  }
+
+  return data;
+}
+
+/** O que vai na nota de historico depois da seta (Lote 2). */
+function complemento(
+  status: StatusFunil,
+  retomarEm: Date | null,
+  motivo: MotivoPerda | undefined,
+): string {
+  if (status === StatusFunil.ORCAMENTO && retomarEm) {
+    const [ano, mes, dia] = retomarEm.toISOString().slice(0, 10).split('-');
+    return `, retomar em ${dia}/${mes}/${ano}`;
+  }
+
+  if (status === StatusFunil.PERDIDO && motivo) {
+    return `: ${ROTULOS_DA_PERDA[motivo]}`;
+  }
+
+  return '';
 }
 
 /** Rotulos da ETP7, usados na nota de historico. */

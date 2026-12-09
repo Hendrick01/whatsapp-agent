@@ -20,6 +20,8 @@ import { NotificacoesModule } from './notificacoes/notificacoes.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QueueModule } from './queue/queue.module';
 import { RealtimeModule } from './realtime/realtime.module';
+import { RecursosModule } from './recursos/recursos.module';
+import { RespostasRapidasModule } from './respostas-rapidas/respostas-rapidas.module';
 import { RedisModule } from './redis/redis.module';
 import { SystemModule } from './system/system.module';
 import { TemplatesModule } from './templates/templates.module';
@@ -38,7 +40,9 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     }),
     CriptoModule,
     PrismaModule,
+    RecursosModule,
     RedisModule,
+    RespostasRapidasModule,
     AuthModule,
     AuditoriaModule,
     UsuariosModule,

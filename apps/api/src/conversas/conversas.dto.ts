@@ -52,6 +52,14 @@ export class ResponderDto {
   texto!: string;
 }
 
+/** Campos de texto do upload de midia (Lote 2). O arquivo vem em `arquivo`. */
+export class ResponderComMidiaDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  legenda?: string;
+}
+
 export class EnviarTemplateDto {
   @IsUUID()
   templateId!: string;

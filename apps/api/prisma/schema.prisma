@@ -57,6 +57,17 @@ enum StatusFunil {
   PERDIDO
 }
 
+/// Por que o lead foi perdido (Lote 2). Lista curta de proposito: e o que
+/// permite somar no resumo; o detalhe vai na nota do historico.
+enum MotivoPerda {
+  PRECO
+  PAGAMENTO
+  OUTRA_CLINICA
+  PAROU_DE_RESPONDER
+  DESISTIU
+  OUTRO
+}
+
 /// Estado da conversa na fila da ETP8.
 enum StatusConversa {
   /// Passou pela triagem do bot e espera alguem assumir.
@@ -196,6 +207,9 @@ model Clinica {
   /// Nulo = fecha nos feriados nacionais. Feriado fecha o dia inteiro, por
   /// cima do horario da semana.
   feriados Json?
+  /// Chaves liga/desliga por clinica (Lote 2): `{ "automacoes": false, ... }`.
+  /// Chave ausente vale o padrao do codigo (`src/recursos/recursos.ts`).
+  recursos Json?
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
@@ -213,6 +227,7 @@ model Clinica {
   webhookEventos WebhookEvento[]
   logsAuditoria      LogAuditoria[]
   acessosManutencao  AcessoManutencao[]
+  respostasRapidas   RespostaRapida[]
 
   @@map("clinicas")
 }
@@ -372,6 +387,14 @@ model Cliente {
   /// Tratamento de interesse, preenchido pela triagem da ETP11.
   tratamento  String?
   statusFunil StatusFunil @default(NOVO_LEAD) @map("status_funil")
+  /// Orcamento (Lote 2): dia combinado para retomar o contato, no calendario
+  /// da clinica. So vale enquanto o cliente esta em ORCAMENTO.
+  retomarEm         DateTime?    @map("retomar_em") @db.Date
+  /// Quando o lembrete do dia saiu, para nao repetir.
+  retomarLembradoEm DateTime?    @map("retomar_lembrado_em")
+  /// Motivo e momento da perda (Lote 2). So valem em PERDIDO.
+  motivoPerda       MotivoPerda? @map("motivo_perda")
+  perdidoEm         DateTime?    @map("perdido_em")
 
   /// Cidade do paciente, para o "leads por cidade" da ETP12. Preenchida pelo
   /// atendente no painel; quando vazia, a metrica estima pelo DDD do telefone.
@@ -416,6 +439,9 @@ model Cliente {
   // cadastro na retencao (ETP15) — os dois filtram faixa de `criadoEm`.
   @@index([clinicaId, criadoEm])
   @@index([clinicaId, campanhaId])
+  // Lembrete do orcamento (Lote 2): a varredura procura, em todas as clinicas,
+  // quem esta em ORCAMENTO com data vencida.
+  @@index([statusFunil, retomarEm])
   @@map("clientes")
 }
 
@@ -434,6 +460,24 @@ model Tag {
 
   @@unique([clinicaId, nome])
   @@map("tags")
+}
+
+/// Resposta pronta que o atendente chama com /atalho no painel (Lote 2):
+/// endereco, chave pix, preparo para extracao. Supervisao cadastra.
+model RespostaRapida {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  /// Sem a barra, minusculo e sem acento: "pix", "preparo-extracao".
+  atalho       String
+  texto        String
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicaId, atalho])
+  @@map("respostas_rapidas")
 }
 
 /// Join explicito em vez de implicito para carregar `clinica_id` (a extension de
@@ -487,6 +531,12 @@ model Conversa {
   atendenteSugeridoId String?   @map("atendente_sugerido_id") @db.Uuid
   sugeridoEm          DateTime? @map("sugerido_em")
 
+  /// Quando a conversa saiu do bot e passou a esperar gente (Lote 2): fim da
+  /// triagem, ou a chegada do paciente que dispensa triagem. E o inicio do
+  /// relogio da primeira resposta. Nulo enquanto esta com o bot, e tambem nas
+  /// que o bot encerrou sozinho (fora do horario, consentimento recusado).
+  escaladaEm DateTime? @map("escalada_em")
+
   /// Momento em que o atendente assumiu (ETP8).
   assumidaEm DateTime? @map("assumida_em")
   /// Ultima vez que o atendente respondeu. Junto com `assumida_em`, e o relogio
@@ -499,9 +549,16 @@ model Conversa {
   ultimaMensagemClienteEm DateTime? @map("ultima_mensagem_cliente_em")
   /// Contador de nao lidas para o badge da ETP13.
   naoLidas   Int       @default(0) @map("nao_lidas")
-  /// Quando o aviso de "esperando ha muito tempo" foi disparado (ETP14). Evita
-  /// repetir o alerta a cada varredura enquanto ninguem assume.
+  /// Inicio da espera atual (Lote 2): primeira mensagem do paciente que ainda
+  /// nao teve resposta de atendente. Nulo quando ninguem esta esperando. A
+  /// resposta do atendente zera; o paciente que escreve de novo depois disso
+  /// abre outro ciclo. Mensagens seguidas ("alo?") nao reiniciam o relogio.
+  esperaDesde DateTime? @map("espera_desde")
+  /// Primeiro degrau do aviso de espera: a equipe (ETP14, Lote 2). Evita
+  /// repetir o alerta a cada varredura; volta a nulo a cada ciclo.
   alertaSemRespostaEm DateTime? @map("alerta_sem_resposta_em")
+  /// Segundo degrau: a supervisao, quando a equipe nao respondeu (Lote 2).
+  alertaSupervisaoEm DateTime? @map("alerta_supervisao_em")
   encerradaEm DateTime? @map("encerrada_em")
 
   criadoEm     DateTime @default(now()) @map("criado_em")
@@ -518,12 +575,15 @@ model Conversa {
   @@index([clinicaId, status, ultimaMensagemEm])
   @@index([clinicaId, atendenteId])
   @@index([clienteId])
-  // Taxa de resposta e tempo de primeira resposta do dashboard (ETP12) contam
-  // as conversas nascidas no periodo.
   @@index([clinicaId, criadoEm])
+  // Taxa de resposta e primeira resposta do dashboard contam as conversas que
+  // pediram gente no periodo (Lote 2).
+  @@index([clinicaId, escaladaEm])
   // A varredura de auto-liberacao roda para todas as clinicas de uma vez, entao
   // o indice nao comeca por `clinica_id`.
   @@index([status, assumidaEm])
+  // Varredura dos avisos de espera, para todas as clinicas (Lote 2).
+  @@index([status, esperaDesde])
   @@map("conversas")
 }
 
