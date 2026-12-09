@@ -98,8 +98,8 @@ function daMensagem(payload: PayloadMensagem, usuarioId: string): Aviso | null {
     return {
       tipo: 'FILA',
       titulo: payload.novoCliente
-        ? 'Novo paciente na fila'
-        : 'Paciente aguardando na fila',
+        ? 'Novo cliente na fila'
+        : 'Cliente aguardando na fila',
       corpo: `${quem} · ${previa(payload.texto, payload.tipoMensagem)}`,
       tag: `fila:${conversaId ?? quem}`,
       conversaId,
@@ -160,8 +160,8 @@ function doAlerta(payload: PayloadAlerta, papel?: string): Aviso | null {
   return {
     tipo: 'ALERTA',
     titulo: supervisao
-      ? 'Supervisão: paciente ainda sem resposta'
-      : 'Paciente esperando sem resposta',
+      ? 'Supervisão: cliente ainda sem resposta'
+      : 'Cliente esperando sem resposta',
     corpo: `${quem} está esperando há ${payload.esperaMin ?? 0} minutos de expediente`,
     tag: `alerta:${payload.conversaId ?? quem}`,
     conversaId: payload.conversaId,
@@ -185,7 +185,7 @@ function identificar(
   nome: string | null | undefined,
   telefone: string | undefined,
 ): string {
-  return nome?.trim() || telefone || 'Paciente';
+  return nome?.trim() || telefone || 'Cliente';
 }
 
 /** Mensagem sem texto (audio, imagem, documento) precisa de um resumo proprio. */

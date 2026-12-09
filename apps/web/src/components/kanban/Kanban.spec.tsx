@@ -249,7 +249,7 @@ describe('Kanban', () => {
       render(<Kanban aoAbrirConversa={vi.fn()} />);
 
       expect(
-        await screen.findByText('Motivo: Escolheu outra clínica'),
+        await screen.findByText('Motivo: Escolheu outra empresa'),
       ).toBeInTheDocument();
     });
   });

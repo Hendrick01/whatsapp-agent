@@ -177,7 +177,7 @@ export function Dashboard() {
             <h2>Leads por cidade</h2>
             <Barras linhas={metricas.leads.porCidade} />
             <p className="item-previa">
-              Cidade preenchida no cadastro do paciente; quando falta, é estimada
+              Cidade preenchida no cadastro do cliente; quando falta, é estimada
               pelo DDD do telefone.
             </p>
           </section>

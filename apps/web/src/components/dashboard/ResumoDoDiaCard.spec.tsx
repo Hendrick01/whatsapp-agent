@@ -78,7 +78,7 @@ describe('ResumoDoDiaCard', () => {
     expect(screen.getByText('Respondidas em até 10 min')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
     expect(
-      screen.getByText('Preço: 3 · Escolheu outra clínica: 1'),
+      screen.getByText('Preço: 3 · Escolheu outra empresa: 1'),
     ).toBeInTheDocument();
     expect(screen.getByText('de 9 em aberto')).toBeInTheDocument();
   });
@@ -117,7 +117,7 @@ describe('ResumoDoDiaCard', () => {
     render(<ResumoDoDiaCard />);
 
     expect(
-      await screen.findByText(/Agora: 3 pacientes esperando resposta/),
+      await screen.findByText(/Agora: 3 clientes esperando resposta/),
     ).toBeInTheDocument();
   });
 
@@ -126,7 +126,7 @@ describe('ResumoDoDiaCard', () => {
     render(<ResumoDoDiaCard />);
 
     expect(
-      await screen.findByText('Ninguém da equipe respondeu pacientes no dia.'),
+      await screen.findByText('Ninguém da equipe respondeu clientes no dia.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });

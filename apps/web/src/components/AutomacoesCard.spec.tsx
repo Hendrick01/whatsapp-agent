@@ -73,7 +73,7 @@ describe('AutomacoesCard', () => {
     expect(
       await screen.findByRole('heading', { name: /desligadas/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Clínica → Recursos/)).toBeInTheDocument();
+    expect(screen.getByText(/Empresa → Recursos/)).toBeInTheDocument();
   });
 
   it('mostra o erro quando a consulta falha', async () => {

@@ -183,10 +183,10 @@ export function RoteiroDoBotCard() {
       <h2>Roteiro do bot</h2>
       <p className="subtitle">
         O que o bot escreve na triagem e a lista de serviços. Use{' '}
-        <code>{'{nome}'}</code> para o nome do paciente; um trecho entre
+        <code>{'{nome}'}</code> para o nome do cliente; um trecho entre
         colchetes some quando falta o dado dele, como em{' '}
         <code>{'[Obrigado, {nome}! ]Qual a sua idade?'}</code>. O pedido de
-        consentimento não é editável: é a prova do aceite do paciente.
+        consentimento não é editável: é a prova do aceite do cliente.
       </p>
       <p className="muted">
         {dados.numero === null

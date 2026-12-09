@@ -245,7 +245,7 @@ describe('AgendamentosService', () => {
       await service.registrarStatus(ana, 'agendamento-1', StatusAgendamento.FALTOU);
 
       expect(mensagem.create.mock.calls[0][0].data.texto).toContain(
-        'paciente faltou',
+        'cliente faltou',
       );
     });
   });
@@ -390,8 +390,8 @@ describe('AgendamentosService', () => {
 
 describe('rotuloDoStatus', () => {
   it('descreve o desfecho em portugues, para a nota do historico', () => {
-    expect(rotuloDoStatus(StatusAgendamento.ATENDIDO)).toBe('paciente compareceu');
-    expect(rotuloDoStatus(StatusAgendamento.FALTOU)).toBe('paciente faltou');
+    expect(rotuloDoStatus(StatusAgendamento.ATENDIDO)).toBe('cliente compareceu');
+    expect(rotuloDoStatus(StatusAgendamento.FALTOU)).toBe('cliente faltou');
     expect(rotuloDoStatus(StatusAgendamento.CANCELADO)).toBe('cancelada');
   });
 });

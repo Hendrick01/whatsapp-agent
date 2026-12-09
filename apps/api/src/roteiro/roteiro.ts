@@ -103,7 +103,7 @@ export const TEXTOS_EDITAVEIS = {
   servicoInvalido: {
     rotulo: 'Serviço não entendido',
     quando:
-      'Quando o paciente escreve algo que não casa com nenhum serviço; a lista vai de novo logo depois.',
+      'Quando o cliente escreve algo que não casa com nenhum serviço; a lista vai de novo logo depois.',
     padrao:
       'Não consegui identificar o serviço. Toque em "{rotuloLista}" e escolha uma opção, ou escreva só o nome dele (por exemplo: implante).',
     variaveis: ['rotuloLista'],
@@ -112,7 +112,7 @@ export const TEXTOS_EDITAVEIS = {
   perguntaUnidade: {
     rotulo: 'Pergunta da unidade',
     quando:
-      'Só em clínica com duas ou mais unidades ativas, depois do serviço, e quando a conversa ainda não tem unidade (link da unidade ou atendimento anterior). Vai junto com o botão "Ver unidades".',
+      'Só em empresa com duas ou mais unidades ativas, depois do serviço, e quando a conversa ainda não tem unidade (link da unidade ou atendimento anterior). Vai junto com o botão "Ver unidades".',
     padrao:
       '[{nome}, ]em qual unidade você prefere ser atendido(a)? Toque em "Ver unidades" ou, se preferir, mande sua localização que eu indico a mais perto.',
     variaveis: ['nome'],
@@ -130,7 +130,7 @@ export const TEXTOS_EDITAVEIS = {
   unidadePelaLocalizacao: {
     rotulo: 'Unidade pela localização',
     quando:
-      'Quando o paciente manda a localização: a unidade mais perto em linha reta, no mesmo balão da passagem para a equipe. O trecho entre colchetes some quando a unidade não tem endereço.',
+      'Quando o cliente manda a localização: a unidade mais perto em linha reta, no mesmo balão da passagem para a equipe. O trecho entre colchetes some quando a unidade não tem endereço.',
     padrao:
       'A unidade mais perto de você é a {unidade}[ ({endereco})], a uns {km} km.',
     variaveis: ['unidade', 'endereco', 'km'],
@@ -147,7 +147,7 @@ export const TEXTOS_EDITAVEIS = {
   handoffSemTriagem: {
     rotulo: 'Passagem sem triagem',
     quando:
-      'Quando o paciente não usa a lista depois de três tentativas: melhor uma pessoa do que repetir a pergunta.',
+      'Quando o cliente não usa a lista depois de três tentativas: melhor uma pessoa do que repetir a pergunta.',
     padrao:
       'Sem problema — vou te passar para um atendente da nossa equipe agora. É só aguardar aqui neste chat.',
     variaveis: [],
@@ -156,16 +156,16 @@ export const TEXTOS_EDITAVEIS = {
   handoffForaDeHorario: {
     rotulo: 'Passagem fora do horário',
     quando:
-      'Fim da triagem fora do expediente, ou paciente da casa que escreve com a clínica fechada: a conversa fica na fila para a abertura. {retorno} é a próxima abertura, como "amanhã às 08:00"; o trecho entre colchetes some quando o horário não permite calcular.',
+      'Fim da triagem fora do expediente, ou cliente da casa que escreve com a empresa fechada: a conversa fica na fila para a abertura. {retorno} é a próxima abertura, como "amanhã às 08:00"; o trecho entre colchetes some quando o horário não permite calcular.',
     padrao:
       'Pronto[, {nome}]! Sua mensagem ficou registrada. O atendimento da {clinica} está fechado agora[ e volta {retorno}]: nossa equipe responde aqui mesmo assim que abrir, sem você precisar escrever de novo.',
     variaveis: ['nome', 'clinica', 'retorno'],
     maximo: AVISO_MAXIMO,
   },
   retornoAoAtendente: {
-    rotulo: 'Paciente que volta',
+    rotulo: 'Cliente que volta',
     quando:
-      'Quando o paciente volta e a conversa é sugerida a quem o atendeu (chave "Paciente que volta").',
+      'Quando o cliente volta e a conversa é sugerida a quem o atendeu (chave "Cliente que volta").',
     padrao:
       'Oi de novo! Sua mensagem já foi para {atendente}, que te atendeu da última vez. É só aguardar por aqui.',
     variaveis: ['atendente'],
@@ -426,7 +426,7 @@ function problemasDosBaloes(
     problemas.push({
       campo: 'textos.saudacao',
       mensagem:
-        'Com um nome de clínica longo, a saudação e o pedido de consentimento passam de 1024 caracteres no mesmo balão; encurte a saudação ou use {clinica} menos vezes',
+        'Com um nome de empresa longo, a saudação e o pedido de consentimento passam de 1024 caracteres no mesmo balão; encurte a saudação ou use {clinica} menos vezes',
     });
   }
 

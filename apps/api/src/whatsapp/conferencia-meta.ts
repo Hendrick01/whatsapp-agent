@@ -77,7 +77,7 @@ export function explicarErroDaGraph(
     case 190:
       return 'token invalido ou expirado: gere um token permanente de System User no Business Manager e troque META_ACCESS_TOKEN';
     case 100:
-      return 'id inexistente, ou o token nao enxerga esse objeto: confira META_PHONE_NUMBER_ID / META_WABA_ID (ou os ids da clinica) e se o System User tem acesso a essa WABA';
+      return 'id inexistente, ou o token nao enxerga esse objeto: confira META_PHONE_NUMBER_ID / META_WABA_ID (ou os ids da empresa) e se o System User tem acesso a essa WABA';
     case 10:
     case 200:
       return 'permissao faltando: o token precisa de whatsapp_business_management e whatsapp_business_messaging';
@@ -311,7 +311,7 @@ export async function conferirMeta(
     if (numero.name_status && numero.name_status !== 'APPROVED') {
       itens.push({
         nivel: 'aviso',
-        texto: `nome de exibicao com status ${numero.name_status}: ate aprovar, o paciente ve so o numero`,
+        texto: `nome de exibicao com status ${numero.name_status}: ate aprovar, o cliente ve so o numero`,
       });
     }
   });
@@ -351,7 +351,7 @@ export async function conferirMeta(
       itens.push({
         nivel: 'erro',
         texto:
-          'o numero nao pertence a essa WABA: templates e eventos da WABA nao vao casar com a clinica',
+          'o numero nao pertence a essa WABA: templates e eventos da WABA nao vao casar com a empresa',
       });
     }
   });

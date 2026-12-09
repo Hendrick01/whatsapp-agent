@@ -26,7 +26,7 @@ const SAIDAS: StatusFunil[] = ['FALTOU', 'PERDIDO'];
 export const MOTIVOS_DA_PERDA: Record<MotivoPerda, string> = {
   PRECO: 'Preço',
   PAGAMENTO: 'Forma de pagamento',
-  OUTRA_CLINICA: 'Escolheu outra clínica',
+  OUTRA_CLINICA: 'Escolheu outra empresa',
   PAROU_DE_RESPONDER: 'Parou de responder',
   DESISTIU: 'Desistiu do tratamento',
   OUTRO: 'Outro motivo',

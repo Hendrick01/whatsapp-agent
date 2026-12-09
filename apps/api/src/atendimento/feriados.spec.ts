@@ -76,13 +76,13 @@ describe('feriadoDoDia (Lote 1)', () => {
     };
 
     expect(feriadoDoDia(dia('2026-01-25'), feriados)).toBe(
-      'Feriado da clínica',
+      'Feriado da empresa',
     );
     expect(feriadoDoDia(dia('2031-01-25'), feriados)).toBe(
-      'Feriado da clínica',
+      'Feriado da empresa',
     );
     expect(feriadoDoDia(dia('2026-12-24'), feriados)).toBe(
-      'Feriado da clínica',
+      'Feriado da empresa',
     );
     expect(feriadoDoDia(dia('2027-12-24'), feriados)).toBeUndefined();
   });

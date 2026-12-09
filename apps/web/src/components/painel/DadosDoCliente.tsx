@@ -88,7 +88,7 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
 
   return (
     <aside className="painel-coluna painel-dados">
-      <h2>Paciente</h2>
+      <h2>Cliente</h2>
 
       <label htmlFor="cliente-nome">Nome</label>
       <input
@@ -161,7 +161,7 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
           disabled={salvando}
           onClick={() => void aoSalvar({ consentimento: true })}
         >
-          Registrar consentimento do paciente
+          Registrar consentimento do cliente
         </button>
       )}
 

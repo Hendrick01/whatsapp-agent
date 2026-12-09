@@ -17,11 +17,11 @@ const RECURSOS: Record<string, string> = {
   automacoes:
     'Automações: lembrete de consulta, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
   retornoAoAtendente:
-    'Paciente que volta em até 7 dias é sugerido a quem o atendeu da última vez, se estiver online, e recebe um aviso',
+    'Cliente que volta em até 7 dias é sugerido a quem o atendeu da última vez, se estiver online, e recebe um aviso',
   nomeDoAtendente:
     'Nome do atendente no começo de cada mensagem, em negrito (*Ana:*)',
   transcricaoDeAudio:
-    'Transcrição dos áudios do paciente, visível só para a equipe. O áudio vai para o servidor de transcrição configurado (TRANSCRICAO_URL)',
+    'Transcrição dos áudios do cliente, visível só para a equipe. O áudio vai para o servidor de transcrição configurado (TRANSCRICAO_URL)',
 };
 
 const DIAS: Array<{ chave: string; nome: string }> = [
@@ -169,7 +169,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
   if (!configuracao) {
     return (
       <section className="card">
-        <h2>Clínica</h2>
+        <h2>Empresa</h2>
         {erro ? <p className="erro">{erro}</p> : <p className="muted">Carregando…</p>}
       </section>
     );
@@ -177,19 +177,19 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
 
   return (
     <section className="card">
-      <h2>Clínica</h2>
+      <h2>Empresa</h2>
       <p className="subtitle">{configuracao.nome}</p>
 
       {configuracao.horarioPadrao && (
         <p className="aviso">
           O horário abaixo é o padrão do sistema, não uma configuração da
-          clínica. Salve para que ele passe a valer de verdade.
+          empresa. Salve para que ele passe a valer de verdade.
         </p>
       )}
 
       <h3>Horário de atendimento</h3>
       <p className="subtitle">
-        Fora dele o bot informa quando a clínica volta e encerra a conversa. Dois
+        Fora dele o bot informa quando a empresa volta e encerra a conversa. Dois
         blocos no mesmo dia servem para o intervalo de almoço.
       </p>
 
@@ -272,7 +272,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
         <>
           <h3>Feriados</h3>
           <p className="subtitle">
-            Em feriado a clínica fica fechada o dia inteiro: o bot avisa e diz
+            Em feriado a empresa fica fechada o dia inteiro: o bot avisa e diz
             quando ela volta, como fora do expediente.
           </p>
 
@@ -308,7 +308,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
           </label>
 
           <label htmlFor="feriados-fechada">
-            Outras datas em que a clínica fecha
+            Outras datas em que a empresa fecha
           </label>
           <textarea
             id="feriados-fechada"
@@ -321,7 +321,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
             }}
           />
 
-          <label htmlFor="feriados-abre">Feriados em que a clínica abre</label>
+          <label htmlFor="feriados-abre">Feriados em que a empresa abre</label>
           <textarea
             id="feriados-abre"
             rows={2}
@@ -362,7 +362,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
         <>
           <h3>Recursos</h3>
           <p className="subtitle">
-            Liga ou desliga peças só nesta clínica, sem mexer nas outras.
+            Liga ou desliga peças só nesta empresa, sem mexer nas outras.
           </p>
           {Object.entries(recursos).map(([nome, ligado]) => (
             <label className="checkbox" key={nome}>
@@ -388,7 +388,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
           <h3>Integração com a Meta</h3>
           <p className="subtitle">
             É por estes ids que o webhook descobre de quem é a mensagem. Mexa
-            apenas ao trocar o número da clínica.
+            apenas ao trocar o número da empresa.
           </p>
 
           <label htmlFor="phone-number-id">Phone number ID</label>

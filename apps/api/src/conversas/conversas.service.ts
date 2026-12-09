@@ -324,7 +324,7 @@ export class ConversasService {
 
     if (conversa.atendenteId !== autor.id) {
       throw new ForbiddenException(
-        'Assuma a conversa antes de responder o paciente',
+        'Assuma a conversa antes de responder o cliente',
       );
     }
 
@@ -399,7 +399,7 @@ export class ConversasService {
 
     if (conversa.atendenteId !== autor.id) {
       throw new ForbiddenException(
-        'Assuma a conversa antes de responder o paciente',
+        'Assuma a conversa antes de responder o cliente',
       );
     }
 
@@ -553,7 +553,7 @@ export class ConversasService {
 
     if (conversa.atendenteId !== autor.id) {
       throw new ForbiddenException(
-        'Assuma a conversa antes de responder o paciente',
+        'Assuma a conversa antes de responder o cliente',
       );
     }
 

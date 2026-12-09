@@ -80,7 +80,7 @@ describe('QrCard (Lote 3)', () => {
   it('canal: so libera com link de canal valido', async () => {
     render(<QrCard />);
     await userEvent.click(
-      screen.getByLabelText('O canal do WhatsApp da clínica'),
+      screen.getByLabelText('O canal do WhatsApp da empresa'),
     );
 
     const canal = screen.getByLabelText('Link do canal');
@@ -174,7 +174,7 @@ describe('QrCard: link por unidade (Lote 5)', () => {
     expect(api.gerarQr).toHaveBeenCalledWith(
       'https://wa.me/551187654321?text=' +
         encodeURIComponent(
-          'Olá! Vi o QR da clínica e quero atendimento. #zona-sul',
+          'Olá! Vi o QR code e quero atendimento. #zona-sul',
         ),
     );
   });

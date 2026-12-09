@@ -26,7 +26,7 @@ export const RECURSOS = {
   retornoAoAtendente: {
     padrao: false,
     descricao:
-      'Paciente que volta em até 7 dias é sugerido a quem o atendeu da última vez, se estiver online, e recebe um aviso',
+      'Cliente que volta em até 7 dias é sugerido a quem o atendeu da última vez, se estiver online, e recebe um aviso',
   },
   nomeDoAtendente: {
     padrao: false,
@@ -36,7 +36,7 @@ export const RECURSOS = {
   transcricaoDeAudio: {
     padrao: false,
     descricao:
-      'Transcrição dos áudios do paciente, visível só para a equipe. O áudio vai para o servidor de transcrição configurado (TRANSCRICAO_URL)',
+      'Transcrição dos áudios do cliente, visível só para a equipe. O áudio vai para o servidor de transcrição configurado (TRANSCRICAO_URL)',
   },
 } as const satisfies Record<string, DefinicaoDeRecurso>;
 

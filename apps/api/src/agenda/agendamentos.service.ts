@@ -491,9 +491,9 @@ export class AgendamentosService {
 export function rotuloDoStatus(status: StatusAgendamento): string {
   const rotulos: Record<StatusAgendamento, string> = {
     [StatusAgendamento.AGENDADO]: 'agendada',
-    [StatusAgendamento.CONFIRMADO]: 'confirmada pelo paciente',
-    [StatusAgendamento.ATENDIDO]: 'paciente compareceu',
-    [StatusAgendamento.FALTOU]: 'paciente faltou',
+    [StatusAgendamento.CONFIRMADO]: 'confirmada pelo cliente',
+    [StatusAgendamento.ATENDIDO]: 'cliente compareceu',
+    [StatusAgendamento.FALTOU]: 'cliente faltou',
     [StatusAgendamento.CANCELADO]: 'cancelada',
   };
 

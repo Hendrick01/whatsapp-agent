@@ -103,7 +103,7 @@ export interface DetalhesDaMudanca {
 export const ROTULOS_DA_PERDA: Record<MotivoPerda, string> = {
   [MotivoPerda.PRECO]: 'preço',
   [MotivoPerda.PAGAMENTO]: 'forma de pagamento',
-  [MotivoPerda.OUTRA_CLINICA]: 'escolheu outra clínica',
+  [MotivoPerda.OUTRA_CLINICA]: 'escolheu outra empresa',
   [MotivoPerda.PAROU_DE_RESPONDER]: 'parou de responder',
   [MotivoPerda.DESISTIU]: 'desistiu do tratamento',
   [MotivoPerda.OUTRO]: 'outro motivo',

@@ -234,7 +234,7 @@ export class AutomacoesService {
         prisma,
         conversa.clinicaId,
         conversa.id,
-        `Automacao: paciente esperando ha ${esperaMin} minutos de expediente sem resposta. ${
+        `Automacao: cliente esperando ha ${esperaMin} minutos de expediente sem resposta. ${
           primeiro ? 'Equipe avisada.' : 'Supervisao avisada.'
         }`,
       );

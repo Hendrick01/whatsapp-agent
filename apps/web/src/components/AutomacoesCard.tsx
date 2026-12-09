@@ -32,7 +32,7 @@ export function AutomacoesCard() {
 
       {ativas && !ativasNaClinica && (
         <p className="aviso">
-          Desligadas para esta clínica pelo administrador, em Clínica → Recursos.
+          Desligadas para esta empresa pelo administrador, em Empresa → Recursos.
           Nada abaixo é enviado enquanto a chave estiver desligada.
         </p>
       )}

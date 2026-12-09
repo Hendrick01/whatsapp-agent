@@ -14,7 +14,7 @@ import type { Unidade } from '../../types';
 
 type Destino = 'numero' | 'canal';
 
-const MENSAGEM_PADRAO = 'Olá! Vi o QR da clínica e quero atendimento.';
+const MENSAGEM_PADRAO = 'Olá! Vi o QR code e quero atendimento.';
 const MENSAGEM_MAXIMA = 200;
 const LOGO_MAXIMA_KB = 1024;
 const TAMANHO_DO_PNG = 2048;
@@ -147,7 +147,7 @@ export function QrCard() {
             checked={destino === 'numero'}
             onChange={() => mudar(() => setDestino('numero'))}
           />
-          O número da clínica, com uma mensagem pronta
+          O número da empresa, com uma mensagem pronta
         </label>
         <label className="checkbox">
           <input
@@ -156,7 +156,7 @@ export function QrCard() {
             checked={destino === 'canal'}
             onChange={() => mudar(() => setDestino('canal'))}
           />
-          O canal do WhatsApp da clínica
+          O canal do WhatsApp da empresa
         </label>
       </fieldset>
 

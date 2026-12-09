@@ -105,7 +105,7 @@ export function LoginForm() {
     <div className="tela-login">
       <form className="card login" onSubmit={enviar}>
         <h1>Agente de WhatsApp</h1>
-        <p className="subtitle">Entre com sua conta da clinica</p>
+        <p className="subtitle">Entre com sua conta da empresa</p>
 
         <label htmlFor="email">E-mail</label>
         <input

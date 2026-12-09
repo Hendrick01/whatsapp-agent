@@ -51,7 +51,7 @@ export class RespostasRapidasService {
 
     if ((await prisma.respostaRapida.count()) >= RESPOSTAS_POR_CLINICA) {
       throw new BadRequestException(
-        `A clínica já tem ${RESPOSTAS_POR_CLINICA} respostas rápidas; apague as que não usa`,
+        `A empresa já tem ${RESPOSTAS_POR_CLINICA} respostas rápidas; apague as que não usa`,
       );
     }
 

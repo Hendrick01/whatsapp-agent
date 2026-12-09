@@ -270,7 +270,7 @@ export class FilaService {
 
     if (!destino) {
       throw new NotFoundException(
-        'Atendente de destino nao encontrado nesta clinica',
+        'Atendente de destino nao encontrado nesta empresa',
       );
     }
 
@@ -520,7 +520,7 @@ export class FilaService {
       prisma,
       clinicaId,
       conversaId,
-      `Paciente voltou: conversa sugerida para ${atendente.nome}, que atendeu da última vez.`,
+      `Cliente voltou: conversa sugerida para ${atendente.nome}, que atendeu da última vez.`,
     );
 
     return { id: atendente.id, nome: atendente.nome };
