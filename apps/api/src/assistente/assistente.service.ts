@@ -31,12 +31,17 @@ import {
   ModoDoAssistente,
   NOMES_DOS_ASSUNTOS,
   NOMES_DAS_CONFIRMACOES,
+  NOMES_DOS_TONS,
+  PerfilDaSecretaria,
   problemaNaAlteracao,
+  TONS,
 } from './assistente';
 import { ModeloClient } from './modelo.client';
 
 export interface PainelDoAssistente {
   modo: ModoDoAssistente;
+  perfil: PerfilDaSecretaria;
+  tons: { chave: string; rotulo: string }[];
   fatos: Record<Assunto, string>;
   confirmacao: { por: string | null; em: string } | null;
   servidor: { configurado: boolean; modelo: string | null };
@@ -154,6 +159,8 @@ export class AssistenteService {
 
     return {
       modo: config.modo,
+      perfil: config.perfil,
+      tons: NOMES_DOS_TONS.map((chave) => ({ chave, rotulo: TONS[chave] })),
       fatos: config.fatos,
       confirmacao,
       servidor: {
@@ -174,7 +181,7 @@ export class AssistenteService {
 
   /**
    * Modo é do administrador, como as chaves da clínica: liga leitura de
-   * conversa por um modelo. Os fatos, a supervisão também edita.
+   * conversa por um modelo. Perfil e fatos, a supervisão também edita.
    */
   async alterar(
     autor: UsuarioAutenticado,
@@ -207,13 +214,19 @@ export class AssistenteService {
       fatos[assunto as Assunto] = fato.trim();
     }
 
+    const recebido = (alteracao.perfil ?? {}) as Partial<PerfilDaSecretaria>;
+    const perfil: PerfilDaSecretaria = {
+      ramo: recebido.ramo?.trim() ?? atual.perfil.ramo,
+      tom: recebido.tom ?? atual.perfil.tom,
+    };
+
     const confirmacao =
       atual.confirmacao ??
       (modo !== 'DESLIGADO'
         ? { usuarioId: autor.id, em: new Date().toISOString() }
         : null);
 
-    const nova: ConfigDoAssistente = { modo, fatos, confirmacao };
+    const nova: ConfigDoAssistente = { modo, perfil, fatos, confirmacao };
 
     await this.prisma.clinica.update({
       where: { id: autor.clinicaId },
@@ -298,6 +311,7 @@ export class AssistenteService {
         role: 'system',
         content: instrucoes(
           clinica.nome,
+          config.perfil,
           config.fatos,
           roteiro.servicos.map((s) => s.titulo),
         ),
@@ -433,7 +447,7 @@ export class AssistenteService {
         conversaId,
         remetente: RemetenteMensagem.SISTEMA,
         tipo: TipoMensagem.TEXTO,
-        texto: `Assistente respondeu sozinho (${ASSUNTOS[assunto]}) com o texto do arquivo de fatos da clínica.`,
+        texto: `Assistente respondeu sozinho (${ASSUNTOS[assunto]}) com o texto do arquivo de fatos da empresa.`,
         statusEntrega: StatusEntrega.INTERNA,
       },
     });

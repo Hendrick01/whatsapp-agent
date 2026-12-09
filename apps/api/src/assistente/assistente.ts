@@ -41,19 +41,41 @@ export const NOMES_DOS_ASSUNTOS = Object.keys(ASSUNTOS) as Assunto[];
 export const FATO_MAXIMO = 600;
 
 /**
+ * Lote 6: a secretária nasce sem ramo. A empresa diz o que faz e o tom; o
+ * resto ela aprende pelo que a equipe cadastra.
+ */
+export const TONS = {
+  CORDIAL: 'cordial e direta',
+  FORMAL: 'formal, tratando o cliente por senhor ou senhora',
+  DESCONTRAIDO: 'descontraída e próxima, sem gíria',
+} as const;
+
+export type Tom = keyof typeof TONS;
+
+export const NOMES_DOS_TONS = Object.keys(TONS) as Tom[];
+
+export const RAMO_MAXIMO = 80;
+
+export interface PerfilDaSecretaria {
+  /** O que a empresa faz, nas palavras dela. Vazio: a secretária não supõe. */
+  ramo: string;
+  tom: Tom;
+}
+
+/**
  * O que a clínica confirma antes de ligar o assistente (aviso "Dado de saúde
  * e IA" do comparativo). Não substitui a revisão jurídica: registra quem disse
  * que ela foi feita.
  */
 export const CONFIRMACOES = {
   avisoDePrivacidade:
-    'O aviso de privacidade da clínica diz que um assistente automatizado lê a conversa.',
+    'O aviso de privacidade da empresa diz que um assistente automatizado lê a conversa.',
   contratoSemTreino:
     'O contrato com quem roda o modelo proíbe usar as conversas para treinar modelo.',
   transferencia:
-    'Se o modelo roda fora do Brasil, a clínica tem base legal para a transferência dos dados.',
+    'Se o modelo roda fora do Brasil, a empresa tem base legal para a transferência dos dados.',
   revisaoJuridica:
-    'Houve revisão jurídica antes de ligar o assistente para pacientes.',
+    'Houve revisão jurídica antes de ligar o assistente para clientes.',
 } as const;
 
 export type Confirmacao = keyof typeof CONFIRMACOES;
@@ -64,6 +86,7 @@ export const NOMES_DAS_CONFIRMACOES = Object.keys(
 
 export interface ConfigDoAssistente {
   modo: ModoDoAssistente;
+  perfil: PerfilDaSecretaria;
   fatos: Record<Assunto, string>;
   /** Quem confirmou os itens de `CONFIRMACOES`, e quando. */
   confirmacao: { usuarioId: string; em: string } | null;
@@ -71,6 +94,7 @@ export interface ConfigDoAssistente {
 
 export const CONFIG_PADRAO: ConfigDoAssistente = {
   modo: 'DESLIGADO',
+  perfil: { ramo: '', tom: 'CORDIAL' },
   fatos: { endereco: '', horario: '', convenios: '', pagamento: '' },
   confirmacao: null,
 };
@@ -89,6 +113,9 @@ const ehObjeto = (valor: unknown): valor is Record<string, unknown> =>
 
 const ehModo = (valor: unknown): valor is ModoDoAssistente =>
   typeof valor === 'string' && (MODOS as readonly string[]).includes(valor);
+
+const ehTom = (valor: unknown): valor is Tom =>
+  typeof valor === 'string' && (NOMES_DOS_TONS as string[]).includes(valor);
 
 /** Leitura tolerante do JSON da clínica: o que não serve fica no padrão. */
 export function configGuardada(valor: unknown): ConfigDoAssistente {
@@ -113,11 +140,19 @@ export function configGuardada(valor: unknown): ConfigDoAssistente {
   // Sem confirmação registrada, ligado não vale: volta a desligado.
   const modo = ehModo(valor.modo) && confirmacao ? valor.modo : 'DESLIGADO';
 
-  return { modo, fatos, confirmacao };
+  const perfil = { ...CONFIG_PADRAO.perfil };
+
+  if (ehObjeto(valor.perfil)) {
+    if (typeof valor.perfil.ramo === 'string') perfil.ramo = valor.perfil.ramo;
+    if (ehTom(valor.perfil.tom)) perfil.tom = valor.perfil.tom;
+  }
+
+  return { modo, perfil, fatos, confirmacao };
 }
 
 export interface AlteracaoDoAssistente {
   modo?: unknown;
+  perfil?: unknown;
   fatos?: unknown;
   confirmacoes?: unknown;
 }
@@ -132,6 +167,21 @@ export function problemaNaAlteracao(
 ): string | null {
   if (alteracao.modo !== undefined && !ehModo(alteracao.modo)) {
     return `Modo desconhecido: use ${MODOS.join(', ')}`;
+  }
+
+  if (alteracao.perfil !== undefined) {
+    const perfil = alteracao.perfil;
+
+    if (!ehObjeto(perfil)) return 'Informe o perfil como um objeto';
+    if (perfil.ramo !== undefined) {
+      if (typeof perfil.ramo !== 'string') return 'Informe o ramo como texto';
+      if (perfil.ramo.trim().length > RAMO_MAXIMO) {
+        return `O ramo passou de ${RAMO_MAXIMO} caracteres`;
+      }
+    }
+    if (perfil.tom !== undefined && !ehTom(perfil.tom)) {
+      return `Tom desconhecido: use ${NOMES_DOS_TONS.join(', ')}`;
+    }
   }
 
   if (alteracao.fatos !== undefined) {
@@ -330,8 +380,14 @@ export function falasParaOModelo(falas: FalaDaConversa[]): MensagemDoChat[] {
     }));
 }
 
+/**
+ * O que o modelo recebe como papel. Lote 6: uma secretária nova, sem ramo
+ * suposto. Ela só sabe o que está escrito aqui; o que não souber, a equipe
+ * confirma.
+ */
 export function instrucoes(
-  nomeDaClinica: string,
+  nomeDaEmpresa: string,
+  perfil: PerfilDaSecretaria,
   fatos: Record<Assunto, string>,
   servicos: string[],
 ): string {
@@ -339,23 +395,26 @@ export function instrucoes(
     (assunto) =>
       `- ${ASSUNTOS[assunto]}: ${fatos[assunto].trim() || '(não informado)'}`,
   ).join('\n');
+  const ramo = perfil.ramo.trim();
 
   return [
-    `Você ajuda a equipe de atendimento da ${nomeDaClinica}, uma clínica odontológica, no WhatsApp.`,
-    'Escreva a próxima resposta que um atendente da clínica mandaria ao paciente: em português, cordial, com no máximo três frases.',
+    `Você é a secretária de atendimento da ${nomeDaEmpresa} no WhatsApp.${
+      ramo ? ` A empresa: ${ramo}.` : ''
+    }`,
+    'Você é nova na empresa e só sabe o que está escrito abaixo.',
+    `Escreva a próxima resposta ao cliente: em português, ${TONS[perfil.tom]}, com no máximo três frases.`,
     'Regras:',
-    '- Nunca fale de sintoma, dor, diagnóstico, remédio ou urgência. Nesses casos, diga só que uma pessoa da equipe vai responder em instantes.',
-    '- Não invente preço, horário de consulta, endereço ou qualquer informação que não esteja nos fatos abaixo. Sem a informação, diga que a equipe confirma.',
-    '- Não marque nem confirme consulta: quem marca é a equipe.',
+    '- Não invente preço, prazo, horário, endereço, estoque ou qualquer informação que não esteja escrita abaixo. Se não souber, diga que vai confirmar com a equipe e que alguém responde em instantes.',
+    '- Não feche venda, não marque horário e não confirme pagamento: quem faz isso é a equipe.',
+    '- Nunca oriente sobre sintoma, dor, diagnóstico, remédio ou urgência. Nesses casos, diga só que uma pessoa da equipe vai responder em instantes.',
     '',
-    'Fatos da clínica:',
+    'Fatos da empresa:',
     linhasDeFato,
-    '',
-    `Serviços: ${servicos.join(', ')}.`,
+    ...(servicos.length ? ['', `Serviços do menu: ${servicos.join(', ')}.`] : []),
     '',
     'Responda só com um JSON, sem texto fora dele:',
     `{"resposta": "<texto>", "assunto": "<${NOMES_DOS_ASSUNTOS.join('|')}|nenhum>", "variosAssuntos": <true|false>, "saude": <true|false>}`,
-    '"assunto" é o fato que a última mensagem do paciente pergunta, se for um só; "saude" é true se a conversa fala de sintoma, dor, tratamento em curso ou urgência.',
+    '"assunto" é o fato que a última mensagem do cliente pergunta, se for um só; "saude" é true se a conversa fala de sintoma, dor, tratamento de saúde em curso ou urgência.',
   ].join('\n');
 }
 

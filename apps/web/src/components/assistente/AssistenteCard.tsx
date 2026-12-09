@@ -6,6 +6,7 @@ import type {
   ComparacaoDoAssistente,
   ModoDoAssistente,
   PainelDoAssistente,
+  PerfilDaSecretaria,
 } from '../../types';
 
 const MODOS: { valor: ModoDoAssistente; rotulo: string; descricao: string }[] =
@@ -19,7 +20,7 @@ const MODOS: { valor: ModoDoAssistente; rotulo: string; descricao: string }[] =
       valor: 'SOMBRA',
       rotulo: 'Sombra',
       descricao:
-        'O assistente escreve o que responderia numa nota que só a equipe vê. Nada sai para o paciente. Serve para comparar com o que a equipe respondeu.',
+        'A secretária escreve o que responderia numa nota que só a equipe vê. Nada sai para o cliente. Serve para comparar com o que a equipe respondeu.',
     },
     {
       valor: 'COPILOTO',
@@ -36,18 +37,24 @@ const MODOS: { valor: ModoDoAssistente; rotulo: string; descricao: string }[] =
   ];
 
 const FATO_MAXIMO = 600;
+const RAMO_MAXIMO = 80;
 
 const percentual = (parte: number, todo: number): string =>
   todo === 0 ? '—' : `${Math.round((parte / todo) * 100)}%`;
 
 /**
- * Assistente de IA (Lote 3, item 18). Modo é do administrador; fatos, também
- * da supervisão. Ligar pela primeira vez pede as confirmações de privacidade
- * e contrato, e fica registrado quem confirmou.
+ * Assistente de IA (Lote 3, item 18), que no Lote 6 vira uma secretária nova
+ * sem ramo suposto. Modo é do administrador; perfil e fatos, também da
+ * supervisão. Ligar pela primeira vez pede as confirmações de privacidade e
+ * contrato, e fica registrado quem confirmou.
  */
 export function AssistenteCard() {
   const [painel, setPainel] = useState<PainelDoAssistente | null>(null);
   const [modo, setModo] = useState<ModoDoAssistente>('DESLIGADO');
+  const [perfil, setPerfil] = useState<PerfilDaSecretaria>({
+    ramo: '',
+    tom: 'CORDIAL',
+  });
   const [fatos, setFatos] = useState<Record<AssuntoDoAssistente, string>>({
     endereco: '',
     horario: '',
@@ -65,6 +72,7 @@ export function AssistenteCard() {
   const aplicar = useCallback((novo: PainelDoAssistente) => {
     setPainel(novo);
     setModo(novo.modo);
+    setPerfil(novo.perfil);
     setFatos(novo.fatos);
     setConfirmadas([]);
   }, []);
@@ -83,7 +91,7 @@ export function AssistenteCard() {
   if (!painel) {
     return (
       <section className="card">
-        <h2>Assistente de IA</h2>
+        <h2>Secretária de IA</h2>
         {erro ? (
           <p className="erro">{erro}</p>
         ) : (
@@ -96,8 +104,11 @@ export function AssistenteCard() {
   const pedeConfirmacao = modo !== 'DESLIGADO' && !painel.confirmacao;
   const faltaConfirmar =
     pedeConfirmacao && confirmadas.length < painel.confirmacoes.length;
+  const perfilAlterado =
+    perfil.ramo !== painel.perfil.ramo || perfil.tom !== painel.perfil.tom;
   const alterado =
     modo !== painel.modo ||
+    perfilAlterado ||
     painel.assuntos.some(({ chave }) => fatos[chave] !== painel.fatos[chave]);
 
   const salvar = async () => {
@@ -109,11 +120,12 @@ export function AssistenteCard() {
       aplicar(
         await api.alterarAssistente({
           ...(modo !== painel.modo ? { modo } : {}),
+          ...(perfilAlterado ? { perfil } : {}),
           fatos,
           ...(pedeConfirmacao ? { confirmacoes: confirmadas } : {}),
         }),
       );
-      setSucesso('Salvo. Vale a partir da próxima mensagem do paciente.');
+      setSucesso('Salvo. Vale a partir da próxima mensagem do cliente.');
     } catch (causa) {
       setErro(causa instanceof ApiError ? causa.message : 'Falha ao salvar');
     } finally {
@@ -138,11 +150,13 @@ export function AssistenteCard() {
 
   return (
     <section className="card assistente">
-      <h2>Assistente de IA</h2>
+      <h2>Secretária de IA</h2>
       <p className="subtitle">
+        Ela começa como uma secretária nova: não sabe nada da empresa além do
+        que está escrito aqui, e o que não souber diz que a equipe confirma.
         Ligue em degraus: sombra primeiro, compare com o que a equipe respondeu,
         e só então suba. O modelo recebe as últimas mensagens da conversa, sem
-        notas internas, sem o nome e sem o telefone do paciente.
+        notas internas, sem o nome e sem o telefone do cliente.
       </p>
 
       {painel.servidor.configurado ? (
@@ -209,7 +223,46 @@ export function AssistenteCard() {
         </p>
       )}
 
-      <h3>Fatos da clínica</h3>
+      <h3>Quem é a secretária</h3>
+      <div className="roteiro-texto">
+        <label htmlFor="secretaria-ramo">O que a empresa faz</label>
+        <input
+          id="secretaria-ramo"
+          type="text"
+          maxLength={RAMO_MAXIMO}
+          placeholder="Ex.: loja de roupas femininas, escritório de contabilidade"
+          value={perfil.ramo}
+          onChange={(e) => {
+            setPerfil({ ...perfil, ramo: e.target.value });
+            setSucesso(null);
+          }}
+        />
+        <span className="muted">
+          Em branco, ela não supõe o ramo. {perfil.ramo.length}/{RAMO_MAXIMO}
+        </span>
+      </div>
+      <div className="roteiro-texto">
+        <label htmlFor="secretaria-tom">Jeito de falar</label>
+        <select
+          id="secretaria-tom"
+          value={perfil.tom}
+          onChange={(e) => {
+            setPerfil({
+              ...perfil,
+              tom: e.target.value as PerfilDaSecretaria['tom'],
+            });
+            setSucesso(null);
+          }}
+        >
+          {painel.tons.map((tom) => (
+            <option key={tom.chave} value={tom.chave}>
+              {tom.rotulo.charAt(0).toUpperCase() + tom.rotulo.slice(1)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <h3>Fatos da empresa</h3>
       <p className="muted">
         É daqui que sai o texto do modo sozinha, sem passar pelo modelo. Em
         branco, o assistente não responde sozinho sobre o assunto.
@@ -274,10 +327,10 @@ export function AssistenteCard() {
             {comparacao.itens.map((item) => (
               <li key={item.id}>
                 <p>
-                  <strong>Paciente:</strong> {item.perguntaDoPaciente ?? '—'}
+                  <strong>Cliente:</strong> {item.perguntaDoPaciente ?? '—'}
                 </p>
                 <p>
-                  <strong>Assistente:</strong> {item.texto}
+                  <strong>Secretária:</strong> {item.texto}
                 </p>
                 <p>
                   <strong>Equipe:</strong>{' '}

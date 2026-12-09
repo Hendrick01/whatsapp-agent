@@ -22,6 +22,12 @@ const CONFIRMACOES = [
 function painel(parcial: Partial<PainelDoAssistente> = {}): PainelDoAssistente {
   return {
     modo: 'DESLIGADO',
+    perfil: { ramo: '', tom: 'CORDIAL' },
+    tons: [
+      { chave: 'CORDIAL', rotulo: 'cordial e direta' },
+      { chave: 'FORMAL', rotulo: 'formal, tratando o cliente por senhor ou senhora' },
+      { chave: 'DESCONTRAIDO', rotulo: 'descontraída e próxima, sem gíria' },
+    ],
     fatos: { endereco: '', horario: '', convenios: '', pagamento: '' },
     confirmacao: null,
     servidor: { configurado: true, modelo: 'qwen2.5-7b-instruct' },
@@ -71,6 +77,36 @@ describe('AssistenteCard (Lote 3)', () => {
     expect(
       await screen.findByText(/confirmados por Dra. Ana/),
     ).toBeInTheDocument();
+  });
+
+  it('secretaria nova: diz o que a empresa faz e o jeito de falar (Lote 6)', async () => {
+    render(<AssistenteCard />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Secretária de IA' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Em branco, ela não supõe o ramo/)).toBeInTheDocument();
+
+    await userEvent.type(
+      screen.getByLabelText('O que a empresa faz'),
+      'loja de roupas',
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText('Jeito de falar'),
+      'DESCONTRAIDO',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(api.alterarAssistente).toHaveBeenCalledWith(
+        expect.objectContaining({
+          perfil: { ramo: 'loja de roupas', tom: 'DESCONTRAIDO' },
+        }),
+      ),
+    );
+    expect(api.alterarAssistente).not.toHaveBeenCalledWith(
+      expect.objectContaining({ modo: expect.anything() }),
+    );
   });
 
   it('edita um fato sem mexer no modo', async () => {

@@ -7,6 +7,11 @@ export class AlterarAssistenteDto {
   @IsIn(MODOS)
   modo?: string;
 
+  /** Lote 6: o que a empresa faz e o tom da secretária. */
+  @IsOptional()
+  @IsObject()
+  perfil?: Record<string, unknown>;
+
   @IsOptional()
   @IsObject()
   fatos?: Record<string, unknown>;

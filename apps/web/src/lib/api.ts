@@ -14,6 +14,7 @@ import type {
   SugestaoDoAssistente,
   ComparacaoDoAssistente,
   ModoDoAssistente,
+  PerfilDaSecretaria,
   AssuntoDoAssistente,
   VersaoDoRoteiro,
   HorarioAtendimento,
@@ -587,6 +588,7 @@ export const obterAssistente = (): Promise<PainelDoAssistente> =>
 
 export const alterarAssistente = (dados: {
   modo?: ModoDoAssistente;
+  perfil?: Partial<PerfilDaSecretaria>;
   fatos?: Partial<Record<AssuntoDoAssistente, string>>;
   confirmacoes?: string[];
 }): Promise<PainelDoAssistente> =>

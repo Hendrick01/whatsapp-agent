@@ -215,13 +215,63 @@ describe('assistente de IA (Lote 3)', () => {
   });
 
   it('as instrucoes levam os fatos e marcam o que falta', () => {
-    const texto = instrucoes('Clínica Sorriso', FATOS, ['Limpeza', 'Implante']);
+    const texto = instrucoes('Clínica Sorriso', CONFIG_PADRAO.perfil, FATOS, [
+      'Limpeza',
+      'Implante',
+    ]);
 
     expect(texto).toContain('Clínica Sorriso');
     expect(texto).toContain('Endereço e como chegar: Rua das Flores, 100');
     expect(texto).toContain('Convênios aceitos: (não informado)');
-    expect(texto).toContain('Serviços: Limpeza, Implante.');
-    expect(texto).toMatch(/Nunca fale de sintoma/);
+    expect(texto).toContain('Serviços do menu: Limpeza, Implante.');
+    expect(texto).toMatch(/Nunca oriente sobre sintoma/);
+  });
+
+  describe('secretaria padrao, sem ramo (Lote 6)', () => {
+    it('nao supoe clinica nem paciente: e uma secretaria nova', () => {
+      const texto = instrucoes('Loja da Bia', CONFIG_PADRAO.perfil, FATOS, []);
+
+      expect(texto).toContain('Você é a secretária de atendimento da Loja da Bia');
+      expect(texto).toContain('Você é nova na empresa');
+      expect(texto).toMatch(/Se não souber, diga que vai confirmar com a equipe/);
+      expect(texto).not.toMatch(/odontol|clínica|paciente|consulta/i);
+      // Sem menu de servicos, a linha nem aparece.
+      expect(texto).not.toContain('Serviços do menu');
+    });
+
+    it('o ramo e o tom da empresa entram quando preenchidos', () => {
+      const texto = instrucoes(
+        'Escritório Lima',
+        { ramo: 'advocacia trabalhista', tom: 'FORMAL' },
+        FATOS,
+        [],
+      );
+
+      expect(texto).toContain('A empresa: advocacia trabalhista.');
+      expect(texto).toContain('formal, tratando o cliente por senhor ou senhora');
+    });
+
+    it('perfil guardado e lido com padrao para o que nao serve', () => {
+      expect(configGuardada(null).perfil).toEqual({ ramo: '', tom: 'CORDIAL' });
+      expect(
+        configGuardada({ perfil: { ramo: 'padaria', tom: 'GRITANDO' } }).perfil,
+      ).toEqual({ ramo: 'padaria', tom: 'CORDIAL' });
+    });
+
+    it('valida o ramo e o tom na alteracao', () => {
+      expect(
+        problemaNaAlteracao({ perfil: { ramo: 'x'.repeat(81) } }, CONFIG_PADRAO),
+      ).toMatch(/80 caracteres/);
+      expect(
+        problemaNaAlteracao({ perfil: { tom: 'GRITANDO' } }, CONFIG_PADRAO),
+      ).toMatch(/Tom desconhecido/);
+      expect(
+        problemaNaAlteracao(
+          { perfil: { ramo: 'padaria', tom: 'DESCONTRAIDO' } },
+          CONFIG_PADRAO,
+        ),
+      ).toBeNull();
+    });
   });
 
   describe('lerResposta', () => {

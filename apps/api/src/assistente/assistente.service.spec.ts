@@ -396,6 +396,7 @@ describe('AssistenteService (Lote 3)', () => {
         data: {
           assistente: {
             modo: 'SOMBRA',
+            perfil: { ramo: '', tom: 'CORDIAL' },
             fatos: {
               endereco: 'Rua A',
               horario: '',
@@ -425,6 +426,25 @@ describe('AssistenteService (Lote 3)', () => {
 
       await service.alterar(supervisor, { fatos: { pagamento: 'Pix' } });
       expect(prisma.clinica.update).toHaveBeenCalled();
+    });
+
+    it('supervisao diz o que a empresa faz e o tom (Lote 6)', async () => {
+      comModo('COPILOTO');
+
+      await service.alterar(supervisor, {
+        perfil: { ramo: '  loja de roupas  ', tom: 'DESCONTRAIDO' },
+      });
+
+      expect(prisma.clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            assistente: expect.objectContaining({
+              modo: 'COPILOTO',
+              perfil: { ramo: 'loja de roupas', tom: 'DESCONTRAIDO' },
+            }),
+          },
+        }),
+      );
     });
   });
 

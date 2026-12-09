@@ -670,8 +670,18 @@ export type AssuntoDoAssistente =
   | 'convenios'
   | 'pagamento';
 
+export type TomDaSecretaria = 'CORDIAL' | 'FORMAL' | 'DESCONTRAIDO';
+
+/** Lote 6: o que a empresa faz e o tom; o resto a secretária aprende. */
+export interface PerfilDaSecretaria {
+  ramo: string;
+  tom: TomDaSecretaria;
+}
+
 export interface PainelDoAssistente {
   modo: ModoDoAssistente;
+  perfil: PerfilDaSecretaria;
+  tons: { chave: TomDaSecretaria; rotulo: string }[];
   fatos: Record<AssuntoDoAssistente, string>;
   confirmacao: { por: string | null; em: string } | null;
   servidor: { configurado: boolean; modelo: string | null };
