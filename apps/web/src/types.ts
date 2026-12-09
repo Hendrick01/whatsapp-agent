@@ -142,6 +142,8 @@ export interface TemplateDoPainel {
   usadoPorAutomacao: boolean;
   /** Último motivo que a Meta informou pelo webhook (rejeição, pausa...). */
   metaMotivo: string | null;
+  /** Utilidade com cara de oferta, que a Meta pode cobrar como marketing (Lote 4). */
+  avisoDeCategoria: string | null;
   /** Quando a Meta mandou a última notificação aplicada. */
   metaAtualizadoEm: string | null;
   atualizadoEm: string;

@@ -41,6 +41,7 @@ function template(parcial: Partial<TemplateDoPainel> = {}): TemplateDoPainel {
     parametros: 3,
     usadoPorAutomacao: true,
     metaMotivo: null,
+    avisoDeCategoria: null,
     metaAtualizadoEm: null,
     atualizadoEm: '2026-08-20T12:00:00.000Z',
     ...parcial,
@@ -162,6 +163,21 @@ describe('TemplatesCard (ETP2/ETP14, Fase 14.5)', () => {
 
     expect(
       await screen.findByText('Rejeitado pela Meta (INCORRECT_CATEGORY)'),
+    ).toBeInTheDocument();
+  });
+
+  it('avisa quando a utilidade tem cara de oferta (Lote 4)', async () => {
+    vi.mocked(api.listarTemplates).mockResolvedValue([
+      template({
+        avisoDeCategoria:
+          'O texto tem cara de oferta ("desconto"): a Meta pode classificar como marketing',
+      }),
+    ]);
+
+    render(<TemplatesCard />);
+
+    expect(
+      await screen.findByText(/cara de oferta \("desconto"\)/),
     ).toBeInTheDocument();
   });
 

@@ -63,7 +63,9 @@ const TEMPLATES: {
     nome: 'retorno_falta',
     categoria: CategoriaTemplate.UTILITY,
     texto:
-      'Olá, {{1}}! Sentimos sua falta na consulta de {{2}}. Quer que eu veja um novo horário para você?',
+      // Preso a consulta que nao aconteceu, sem "sentimos sua falta": com cara
+      // de reengajamento, a Meta cobra como marketing (Lote 4, armadilha 18).
+      'Olá, {{1}}. Sua consulta de {{2}} ficou em aberto. Quer remarcar? É só responder esta mensagem.',
   },
   {
     nome: 'pesquisa_satisfacao',

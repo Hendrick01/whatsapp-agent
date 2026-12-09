@@ -111,7 +111,7 @@ export const parametros = {
     quando,
     clinica,
   ],
-  /** "Ola, {{1}}! Sentimos sua falta na consulta de {{2}}." */
+  /** "Ola, {{1}}. Sua consulta de {{2}} ficou em aberto. Quer remarcar?" */
   falta: (nome: string, quando: string): string[] => [nome, quando],
   /** "Ola, {{1}}! Como foi seu atendimento na {{2}}?" */
   pesquisa: (nome: string, clinica: string): string[] => [nome, clinica],

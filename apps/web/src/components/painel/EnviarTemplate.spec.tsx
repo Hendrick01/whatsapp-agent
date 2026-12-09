@@ -30,6 +30,7 @@ function template(parcial: Partial<TemplateDoPainel> = {}): TemplateDoPainel {
     parametros: 2,
     usadoPorAutomacao: true,
     metaMotivo: null,
+    avisoDeCategoria: null,
     metaAtualizadoEm: null,
     atualizadoEm: '2026-08-20T12:00:00.000Z',
     ...parcial,

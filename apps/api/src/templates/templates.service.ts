@@ -12,6 +12,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { EventoTemplate } from '../whatsapp/payload';
+import { avisoDeCategoria } from './cara-de-oferta';
 import { MudancaDeTemplate, mudancaDoEvento } from './eventos-meta';
 import {
   PARAMETROS_DAS_AUTOMACOES,
@@ -36,6 +37,8 @@ export interface TemplateDoPainel {
   parametros: number;
   /** Template chamado por uma automacao da ETP14: nome e formato travados. */
   usadoPorAutomacao: boolean;
+  /** Utilidade com cara de oferta, que a Meta pode cobrar como marketing (Lote 4). */
+  avisoDeCategoria: string | null;
   atualizadoEm: Date;
 }
 
@@ -320,6 +323,7 @@ function paraPainel(template: {
     metaMotivo: template.metaMotivo,
     metaAtualizadoEm: template.metaAtualizadoEm,
     parametros: quantidadeDeParametros(template.texto),
+    avisoDeCategoria: avisoDeCategoria(template.categoria, template.texto),
     usadoPorAutomacao: TEMPLATES_DAS_AUTOMACOES.includes(template.nome),
     atualizadoEm: template.atualizadoEm,
   };

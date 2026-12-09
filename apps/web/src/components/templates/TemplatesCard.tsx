@@ -132,6 +132,12 @@ export function TemplatesCard() {
               <p className="aviso template-motivo">{template.metaMotivo}</p>
             )}
 
+            {template.avisoDeCategoria && (
+              <p className="aviso template-motivo">
+                {template.avisoDeCategoria}
+              </p>
+            )}
+
             {emEdicao === template.id ? (
               <div className="template-edicao">
                 <label htmlFor={`texto-${template.id}`}>Texto</label>
