@@ -128,7 +128,7 @@ export class ClinicaService {
     // decisao de quem responde pela conta, como os ids da Meta.
     if (dados.recursos !== undefined && autor.papel !== PapelUsuario.ADMIN) {
       throw new ForbiddenException(
-        'Somente o administrador liga ou desliga recursos da clinica',
+        'Somente o administrador liga ou desliga recursos da empresa',
       );
     }
 
@@ -222,7 +222,7 @@ export class ClinicaService {
         // `meta_phone_number_id` e unico global: dois tenants nunca dividem o
         // mesmo numero, senao o webhook nao saberia de quem e a mensagem.
         throw new ConflictException(
-          'Esse numero da Meta ja esta vinculado a outra clinica',
+          'Esse numero da Meta ja esta vinculado a outra empresa',
         );
       }
 

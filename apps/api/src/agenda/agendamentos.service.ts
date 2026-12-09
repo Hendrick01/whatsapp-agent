@@ -159,7 +159,7 @@ export class AgendamentosService {
       prisma,
       autor.clinicaId,
       dados.clienteId,
-      `Consulta marcada para ${formatar(dados.inicioEm)}${
+      `Horario marcado para ${formatar(dados.inicioEm)}${
         agendamento.dentista ? ` com ${agendamento.dentista.nome}` : ''
       } (por ${autor.email}).`,
     );
@@ -198,7 +198,7 @@ export class AgendamentosService {
 
     if (atual.status === StatusAgendamento.ATENDIDO) {
       throw new ConflictException(
-        'Consulta ja atendida nao pode ser remarcada; crie uma nova',
+        'Horario ja atendido nao pode ser remarcado; marque um novo',
       );
     }
 
@@ -260,7 +260,7 @@ export class AgendamentosService {
         prisma,
         autor.clinicaId,
         atual.clienteId,
-        `Consulta remarcada de ${formatar(atual.inicioEm)} para ${formatar(
+        `Horario remarcado de ${formatar(atual.inicioEm)} para ${formatar(
           inicioEm,
         )} (por ${autor.email}).`,
       );
@@ -312,7 +312,7 @@ export class AgendamentosService {
       prisma,
       autor.clinicaId,
       atual.clienteId,
-      `Consulta de ${formatar(atual.inicioEm)}: ${rotuloDoStatus(status)} (por ${autor.email}).`,
+      `Horario de ${formatar(atual.inicioEm)}: ${rotuloDoStatus(status)} (por ${autor.email}).`,
     );
 
     this.avisar(autor.clinicaId, 'agenda:atualizada', {
@@ -366,7 +366,7 @@ export class AgendamentosService {
 
     if (conflito) {
       throw new ConflictException(
-        `O dentista ja tem consulta as ${formatar(conflito.inicioEm)}`,
+        `O profissional ja tem horario marcado as ${formatar(conflito.inicioEm)}`,
       );
     }
   }
@@ -385,7 +385,7 @@ export class AgendamentosService {
     });
 
     if (!dentista) {
-      throw new BadRequestException('Dentista nao encontrado ou inativo');
+      throw new BadRequestException('Profissional nao encontrado ou inativo');
     }
   }
 
@@ -491,9 +491,9 @@ export class AgendamentosService {
 export function rotuloDoStatus(status: StatusAgendamento): string {
   const rotulos: Record<StatusAgendamento, string> = {
     [StatusAgendamento.AGENDADO]: 'agendada',
-    [StatusAgendamento.CONFIRMADO]: 'confirmada pelo paciente',
-    [StatusAgendamento.ATENDIDO]: 'paciente compareceu',
-    [StatusAgendamento.FALTOU]: 'paciente faltou',
+    [StatusAgendamento.CONFIRMADO]: 'confirmada pelo cliente',
+    [StatusAgendamento.ATENDIDO]: 'cliente compareceu',
+    [StatusAgendamento.FALTOU]: 'cliente faltou',
     [StatusAgendamento.CANCELADO]: 'cancelada',
   };
 

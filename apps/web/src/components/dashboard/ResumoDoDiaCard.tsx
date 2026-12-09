@@ -94,8 +94,8 @@ export function ResumoDoDiaCard() {
               <p className="aviso">
                 Agora: {resumo.esperandoAgora.conversas}{' '}
                 {resumo.esperandoAgora.conversas === 1
-                  ? 'paciente esperando'
-                  : 'pacientes esperando'}{' '}
+                  ? 'cliente esperando'
+                  : 'clientes esperando'}{' '}
                 resposta, o mais antigo desde{' '}
                 {hora(resumo.esperandoAgora.desde)}.
               </p>
@@ -121,7 +121,7 @@ export function ResumoDoDiaCard() {
               </span>
             </div>
             <div className="tile">
-              <span className="tile-rotulo">Consultas do dia</span>
+              <span className="tile-rotulo">Horários do dia</span>
               <strong className="tile-valor">
                 {resumo.agenda.agendamentos}
               </strong>
@@ -167,7 +167,7 @@ export function ResumoDoDiaCard() {
 
           {resumo.equipe.length === 0 ? (
             <p className="vazio">
-              Ninguém da equipe respondeu pacientes no dia.
+              Ninguém da equipe respondeu clientes no dia.
             </p>
           ) : (
             <table className="tabela">

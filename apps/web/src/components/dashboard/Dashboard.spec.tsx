@@ -316,7 +316,7 @@ describe('Dashboard (ETP12)', () => {
     render(<Dashboard />);
 
     expect(
-      await screen.findByText('Nenhuma consulta marcada no período.'),
+      await screen.findByText('Nenhum horário marcado no período.'),
     ).toBeInTheDocument();
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(3);
   });

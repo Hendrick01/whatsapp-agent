@@ -27,15 +27,11 @@ function slugificar(valor: string): string {
     .replace(/(^-|-$)/g, '');
 }
 
-/** Tags iniciais listadas na ETP4. */
-const TAGS = [
-  'novo lead',
-  'agendamento',
-  'orçamento',
-  'implante',
-  'limpeza',
-  'urgente',
-];
+/**
+ * Tags iniciais (ETP4). Desde o Lote 7 sem ramo: implante e limpeza eram de
+ * clinica. Quem ja tem as antigas fica com elas; o seed so acrescenta.
+ */
+const TAGS = ['novo lead', 'agendamento', 'orçamento', 'retorno', 'urgente'];
 
 /**
  * Templates que as automacoes da ETP14 precisam para falar com quem esta fora
@@ -51,21 +47,21 @@ const TEMPLATES: {
     nome: 'confirmacao_agendamento',
     categoria: CategoriaTemplate.UTILITY,
     texto:
-      'Olá, {{1}}! Sua consulta na {{2}} está confirmada para {{3}}. Se precisar remarcar, responda esta mensagem.',
+      'Olá, {{1}}! Seu horário na {{2}} está confirmado para {{3}}. Se precisar remarcar, responda esta mensagem.',
   },
   {
     nome: 'lembrete_consulta',
     categoria: CategoriaTemplate.UTILITY,
     texto:
-      'Olá, {{1}}! Passando para lembrar da sua consulta amanhã, {{2}}, na {{3}}. Podemos confirmar?',
+      'Olá, {{1}}! Passando para lembrar do seu horário amanhã, {{2}}, na {{3}}. Podemos confirmar?',
   },
   {
     nome: 'retorno_falta',
     categoria: CategoriaTemplate.UTILITY,
     texto:
-      // Preso a consulta que nao aconteceu, sem "sentimos sua falta": com cara
+      // Preso ao horario que nao aconteceu, sem "sentimos sua falta": com cara
       // de reengajamento, a Meta cobra como marketing (Lote 4, armadilha 18).
-      'Olá, {{1}}. Sua consulta de {{2}} ficou em aberto. Quer remarcar? É só responder esta mensagem.',
+      'Olá, {{1}}. Seu horário de {{2}} ficou em aberto. Quer remarcar? É só responder esta mensagem.',
   },
   {
     nome: 'pesquisa_satisfacao',
@@ -143,7 +139,14 @@ async function semearDominio(clinica: Clinica): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const nomeClinica = process.env.SEED_CLINICA_NOME ?? 'Clinica Modelo';
+  // Sem nome no .env, o seed reaproveita a primeira empresa que existir:
+  // rodar de novo depois do Lote 7, que trocou o nome padrao de "Clinica
+  // Modelo" para "Empresa Modelo", nao pode criar uma segunda empresa.
+  const nomeDado = process.env.SEED_CLINICA_NOME?.trim();
+  const existente = nomeDado
+    ? null
+    : await prisma.clinica.findFirst({ orderBy: { criadoEm: 'asc' } });
+  const nomeClinica = nomeDado || existente?.nome || 'Empresa Modelo';
 
   // O webhook descobre a clinica pelo `phone_number_id` do evento, entao o
   // numero configurado no `.env` precisa estar gravado na clinica (ETP5).
@@ -151,7 +154,7 @@ async function main(): Promise<void> {
   const metaWabaId = process.env.META_WABA_ID?.trim() || null;
 
   const clinica = await prisma.clinica.upsert({
-    where: { slug: slugificar(nomeClinica) },
+    where: existente ? { id: existente.id } : { slug: slugificar(nomeClinica) },
     update: {
       ...(metaPhoneNumberId ? { metaPhoneNumberId } : {}),
       ...(metaWabaId ? { metaWabaId } : {}),
@@ -167,7 +170,7 @@ async function main(): Promise<void> {
     },
   });
 
-  console.log(`Clinica "${clinica.nome}" pronta (${clinica.id}).`);
+  console.log(`Empresa "${clinica.nome}" pronta (${clinica.id}).`);
 
   if (!clinica.horarioAtendimento) {
     await prisma.clinica.update({
@@ -183,7 +186,7 @@ async function main(): Promise<void> {
     console.log(`Numero da Meta vinculado: ${clinica.metaPhoneNumberId}.`);
   } else {
     console.log(
-      'Sem META_PHONE_NUMBER_ID no .env: o webhook vai descartar eventos ate a clinica ter um numero vinculado.',
+      'Sem META_PHONE_NUMBER_ID no .env: o webhook vai descartar eventos ate a empresa ter um numero vinculado.',
     );
   }
 

@@ -252,7 +252,7 @@ export class TemplatesService {
     if (count === 0) {
       this.logger.warn(
         `Notificacao da Meta para o template ${descricao} nao alterou nada: ` +
-          'nao ha template com esse nome nesta clinica, ou ja foi aplicada uma notificacao mais nova',
+          'nao ha template com esse nome nesta empresa, ou ja foi aplicada uma notificacao mais nova',
       );
     } else {
       this.logger.log(

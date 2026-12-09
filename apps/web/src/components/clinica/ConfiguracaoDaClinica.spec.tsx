@@ -37,7 +37,7 @@ function configuracao(parcial: Partial<Configuracao> = {}): Configuracao {
     },
     recursos: { automacoes: true },
     proximosFeriados: [
-      { data: '2026-12-24', nome: 'Feriado da clínica' },
+      { data: '2026-12-24', nome: 'Feriado da empresa' },
       { data: '2026-12-25', nome: 'Natal' },
     ],
     metaPhoneNumberId: '000000000000000',
@@ -181,7 +181,7 @@ describe('ConfiguracaoDaClinica (Fase 14.5)', () => {
         screen.getByLabelText('Fechar no Carnaval (segunda e terça)'),
       ).not.toBeChecked();
       expect(
-        screen.getByLabelText('Outras datas em que a clínica fecha'),
+        screen.getByLabelText('Outras datas em que a empresa fecha'),
       ).toHaveValue('25/01\n24/12/2026');
       expect(screen.getByText('25/12/2026 — Natal')).toBeInTheDocument();
     });
@@ -192,7 +192,7 @@ describe('ConfiguracaoDaClinica (Fase 14.5)', () => {
       await userEvent.click(
         await screen.findByLabelText('Fechar no Carnaval (segunda e terça)'),
       );
-      const abre = screen.getByLabelText('Feriados em que a clínica abre');
+      const abre = screen.getByLabelText('Feriados em que a empresa abre');
       await userEvent.type(abre, '20/11');
       await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
@@ -213,7 +213,7 @@ describe('ConfiguracaoDaClinica (Fase 14.5)', () => {
       render(<ConfiguracaoDaClinica ehAdmin={false} />);
 
       const fechada = await screen.findByLabelText(
-        'Outras datas em que a clínica fecha',
+        'Outras datas em que a empresa fecha',
       );
       await userEvent.type(fechada, '{enter}31/02');
       await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));

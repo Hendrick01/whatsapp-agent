@@ -49,7 +49,7 @@ describe('AgendarConsulta', () => {
     montar();
 
     expect(
-      await screen.findByText('Nenhuma consulta marcada.'),
+      await screen.findByText('Nenhum horário marcado.'),
     ).toBeInTheDocument();
   });
 
@@ -93,7 +93,7 @@ describe('AgendarConsulta', () => {
     montar();
 
     expect(
-      await screen.findByText('Nenhuma consulta marcada.'),
+      await screen.findByText('Nenhum horário marcado.'),
     ).toBeInTheDocument();
   });
 
@@ -101,26 +101,26 @@ describe('AgendarConsulta', () => {
     montar('Ortodontia');
 
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Agendar consulta' }),
+      await screen.findByRole('button', { name: 'Marcar horário' }),
     );
 
-    expect(screen.getByLabelText('Procedimento')).toHaveValue('Ortodontia');
+    expect(screen.getByLabelText('Serviço')).toHaveValue('Ortodontia');
   });
 
   it('marca a consulta com data, dentista e procedimento', async () => {
     montar();
 
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Agendar consulta' }),
+      await screen.findByRole('button', { name: 'Marcar horário' }),
     );
     await userEvent.type(
       screen.getByLabelText('Data e hora'),
       '2026-08-19T10:00',
     );
     await waitFor(() =>
-      expect(screen.getByLabelText('Dentista')).toBeInTheDocument(),
+      expect(screen.getByLabelText('Profissional')).toBeInTheDocument(),
     );
-    await userEvent.selectOptions(screen.getByLabelText('Dentista'), 'd1');
+    await userEvent.selectOptions(screen.getByLabelText('Profissional'), 'd1');
     await userEvent.click(screen.getByRole('button', { name: 'Marcar' }));
 
     expect(criarAgendamento).toHaveBeenCalledWith(
@@ -137,7 +137,7 @@ describe('AgendarConsulta', () => {
     montar();
 
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Agendar consulta' }),
+      await screen.findByRole('button', { name: 'Marcar horário' }),
     );
 
     expect(screen.getByRole('button', { name: 'Marcar' })).toBeDisabled();
@@ -145,12 +145,12 @@ describe('AgendarConsulta', () => {
 
   it('mostra o conflito de horario devolvido pelo servidor', async () => {
     criarAgendamento.mockRejectedValue(
-      new Error('O dentista ja tem consulta as 19/08 10:00'),
+      new Error('O profissional ja tem horario marcado as 19/08 10:00'),
     );
     montar();
 
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Agendar consulta' }),
+      await screen.findByRole('button', { name: 'Marcar horário' }),
     );
     await userEvent.type(
       screen.getByLabelText('Data e hora'),
@@ -159,7 +159,7 @@ describe('AgendarConsulta', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Marcar' }));
 
     expect(
-      await screen.findByText(/O dentista ja tem consulta/),
+      await screen.findByText(/O profissional ja tem horario marcado/),
     ).toBeInTheDocument();
   });
 });

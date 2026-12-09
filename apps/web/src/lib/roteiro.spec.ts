@@ -6,9 +6,9 @@ import { formatarComoWhatsapp, renderizar, textoDoBot } from './roteiro';
 describe('renderizar (mesma regra da API)', () => {
   it('troca as variaveis', () => {
     expect(
-      renderizar('Oi, {nome}! Aqui é a {clinica}.', {
+      renderizar('Oi, {nome}! Aqui é a {empresa}.', {
         nome: 'Ana',
-        clinica: 'Sorriso',
+        empresa: 'Sorriso',
       }),
     ).toBe('Oi, Ana! Aqui é a Sorriso.');
   });

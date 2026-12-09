@@ -1,12 +1,16 @@
 import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { ROTEIRO_PADRAO, RoteiroDoBot, textoDoBot } from '../roteiro/roteiro';
+import {
+  RoteiroDoBot,
+  roteiroPadrao,
+  textoDoBot,
+} from '../roteiro/roteiro';
 import { RoteiroService } from '../roteiro/roteiro.service';
 import { UnidadePublica, UnidadesService } from '../unidades/unidades.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { HORARIO_PADRAO } from './horario';
-import { Textos } from './triagem.mensagens';
+import { Textos, VERSAO_DO_CONSENTIMENTO } from './triagem.mensagens';
 import {
   interpretarIdade,
   MAX_TENTATIVAS,
@@ -38,6 +42,10 @@ function evento(
     ...parcial,
   };
 }
+
+// Os casos abaixo sao de clinica odontologica, o modelo de quem ja usava o
+// produto antes do Lote 7; o geral tem teste proprio.
+const ROTEIRO_PADRAO = roteiroPadrao('ODONTOLOGIA');
 
 describe('TriagemService', () => {
   const conversa = { findUnique: jest.fn(), update: jest.fn() };
@@ -487,7 +495,7 @@ describe('TriagemService', () => {
       // proximaAbertura (coberta em horario.spec.ts).
       const semRetorno = textoDoBot(ROTEIRO_PADRAO, 'handoffForaDeHorario', {
         nome: 'Maria',
-        clinica: 'Clinica Modelo',
+        empresa: 'Clinica Modelo',
       });
 
       expect(semRetorno).toContain('está fechado agora: nossa equipe');
@@ -533,7 +541,7 @@ describe('TriagemService', () => {
       // Lote 2, item 13: a saudacao vai no topo da lista, nao num texto antes.
       expect(envio.enviarTexto).not.toHaveBeenCalled();
       expect(envio.enviarLista.mock.calls[0][2]).toBe(
-        `${textoDoBot(ROTEIRO_PADRAO, 'saudacao', { clinica: 'Clinica Modelo' })}
+        `${textoDoBot(ROTEIRO_PADRAO, 'saudacao', { empresa: 'Clinica Modelo' })}
 
 ${textoDoBot(ROTEIRO_PADRAO, 'perguntaServico', { nome: 'Maria' })}`,
       );
@@ -605,7 +613,7 @@ ${textoDoBot(ROTEIRO_PADRAO, 'perguntaServico', { nome: 'Maria' })}`,
       expect(envio.enviarBotoes).toHaveBeenCalledWith(
         CLINICA,
         CONVERSA,
-        `${textoDoBot(ROTEIRO_PADRAO, 'saudacao', { clinica: 'Clinica Modelo' })}
+        `${textoDoBot(ROTEIRO_PADRAO, 'saudacao', { empresa: 'Clinica Modelo' })}
 
 ${Textos.consentimento('Clinica Modelo')}`,
         expect.arrayContaining([
@@ -635,6 +643,8 @@ ${Textos.consentimento('Clinica Modelo')}`,
         where: { id: CLIENTE },
         data: {
           consentimentoEm: expect.any(Date),
+          // Lote 7: prova qual texto foi aceito, e nao so quando.
+          consentimentoVersao: VERSAO_DO_CONSENTIMENTO,
           consentimentoRecusadoEm: null,
         },
       });
@@ -659,6 +669,7 @@ ${Textos.consentimento('Clinica Modelo')}`,
         data: {
           consentimentoRecusadoEm: expect.any(Date),
           consentimentoEm: null,
+          consentimentoVersao: null,
         },
       });
       expect(conversa.update).toHaveBeenCalledWith(
@@ -864,6 +875,50 @@ ${Textos.consentimento('Clinica Modelo')}`,
   });
 
   describe('escolha do servico e handoff', () => {
+    it('pergunta da idade desligada: depois do nome vai direto ao assunto (Lote 7)', async () => {
+      roteiro.doBot.mockResolvedValue(roteiroPadrao('GERAL'));
+      conversaNoBot(EtapaBot.NAO_INICIADA, { idade: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_SERVICO');
+      expect(envio.enviarLista).toHaveBeenCalled();
+      expect(conversa.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ etapaBot: EtapaBot.AGUARDANDO_IDADE }),
+        }),
+      );
+    });
+
+    it('empresa nova: a lista geral vale do mesmo jeito (Lote 7)', async () => {
+      roteiro.doBot.mockResolvedValue(roteiroPadrao('GERAL'));
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({
+          tipoMensagem: TipoMensagem.INTERATIVO,
+          respostaId: 'assunto_orcamento',
+          texto: 'Orçamento ou compra',
+        }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: CLIENTE },
+        data: { tratamento: 'Orçamento ou compra' },
+      });
+      expect(resultado).toEqual(
+        expect.objectContaining({ acao: 'ESCALOU', etapa: EtapaBot.CONCLUIDA }),
+      );
+    });
+
     it('grava o tratamento e escala para a fila humana', async () => {
       conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
 

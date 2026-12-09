@@ -55,6 +55,19 @@ describe('UsuariosCard — reset de senha e bloqueio (Fase 14.5)', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('mostra o papel em palavras de qualquer ramo (Lote 7)', async () => {
+    vi.mocked(api.listarEquipe).mockResolvedValue([
+      usuario(),
+      usuario({ id: 'prof-1', nome: 'Caio Silva', papel: 'DENTISTA' }),
+    ]);
+    render(<UsuariosCard />);
+
+    await screen.findByText(/Caio Silva/);
+    expect(screen.getByText('Atendente')).toBeInTheDocument();
+    expect(screen.getByText('Profissional')).toBeInTheDocument();
+    expect(screen.queryByText(/DENTISTA|Dentista/)).not.toBeInTheDocument();
+  });
+
   it('mostra a senha temporária uma única vez', async () => {
     render(<UsuariosCard ehAdmin />);
 

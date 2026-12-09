@@ -70,6 +70,6 @@ export function avisoDeCategoria(
   return (
     `O texto tem cara de oferta (${sinais.map((s) => `"${s}"`).join(', ')}): ` +
     'a Meta pode classificar como marketing, que custa cerca de 10 vezes mais. ' +
-    'Prenda o texto a uma consulta ou pagamento do paciente, ou cadastre como MARKETING.'
+    'Prenda o texto a um horário marcado ou pagamento do cliente, ou cadastre como MARKETING.'
   );
 }

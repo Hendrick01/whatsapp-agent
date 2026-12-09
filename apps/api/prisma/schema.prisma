@@ -45,6 +45,14 @@ enum PapelUsuario {
   DENTISTA
 }
 
+/// De onde vem o roteiro padrao do bot de cada empresa (Lote 7). Quem ja usava
+/// o produto quando ele era so de clinica odontologica ficou com aquele
+/// roteiro; empresa nova comeca no geral, sem supor ramo.
+enum ModeloDoRoteiro {
+  GERAL
+  ODONTOLOGIA
+}
+
 /// Colunas do kanban da ETP7. FALTOU e PERDIDO sao os dois estados terminais
 /// fora do fluxo felizes.
 enum StatusFunil {
@@ -189,6 +197,10 @@ model Clinica {
   nome         String
   slug         String   @unique
   ativa        Boolean  @default(true)
+
+  /// Padrao do roteiro do bot (Lote 7): vale para o texto que a empresa ainda
+  /// nao editou e para o "Voltar tudo ao padrao".
+  modeloDoRoteiro ModeloDoRoteiro @default(GERAL) @map("modelo_do_roteiro")
 
   /// Numero da Cloud API que atende esta clinica. E por ele que o webhook
   /// descobre de quem e a mensagem (`metadata.phone_number_id`), entao precisa
@@ -459,6 +471,10 @@ model Cliente {
   /// Consentimento LGPD (ETP15), pedido pelo bot antes de coletar qualquer dado.
   /// A data fica registrada porque a LGPD exige provar quando o aceite ocorreu.
   consentimentoEm DateTime? @map("consentimento_em")
+  /// Versao do texto de consentimento aceito (Lote 7). Os textos de cada versao
+  /// ficam em CONSENTIMENTOS (triagem.mensagens.ts): com a data, prova o que
+  /// o cliente aceitou, e nao so quando.
+  consentimentoVersao Int? @map("consentimento_versao")
   /// Recusa explicita. Encerra a conversa e adianta a anonimizacao: sem aceite
   /// nao ha base legal para guardar o cadastro.
   consentimentoRecusadoEm DateTime? @map("consentimento_recusado_em")

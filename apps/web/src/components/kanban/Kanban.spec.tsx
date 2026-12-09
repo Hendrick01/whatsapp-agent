@@ -90,12 +90,12 @@ describe('Kanban', () => {
     expect(within(novos).getByText('Marina Alves')).toBeInTheDocument();
   });
 
-  it('cartao sem nome cai no telefone, e sem tratamento avisa', async () => {
+  it('cartao sem nome cai no telefone, e sem assunto avisa', async () => {
     render(<Kanban aoAbrirConversa={vi.fn()} />);
 
     expect(await screen.findByText('5511970000102')).toBeInTheDocument();
     expect(
-      screen.getByText(/Sem tratamento informado · Facebook/),
+      screen.getByText(/Sem assunto informado · Facebook/),
     ).toBeInTheDocument();
   });
 
@@ -249,7 +249,7 @@ describe('Kanban', () => {
       render(<Kanban aoAbrirConversa={vi.fn()} />);
 
       expect(
-        await screen.findByText('Motivo: Escolheu outra clínica'),
+        await screen.findByText('Motivo: Escolheu outra empresa'),
       ).toBeInTheDocument();
     });
   });

@@ -320,6 +320,8 @@ export interface DetalheDaConversa {
     criadoEm: string;
     /** Consentimento LGPD (ETP15), pedido pelo bot no inicio da triagem. */
     consentimentoEm: string | null;
+    /** Versao do texto de consentimento aceito (Lote 7). */
+    consentimentoVersao: number | null;
     consentimentoRecusadoEm: string | null;
     anonimizadoEm: string | null;
   };
@@ -582,7 +584,7 @@ export interface CampanhaPublica {
 // Roteiro do bot (Lote 3)
 
 export type VariavelDoTexto =
-  | 'clinica'
+  | 'empresa'
   | 'nome'
   | 'atendente'
   | 'retorno'
@@ -619,6 +621,8 @@ export interface RoteiroDoBot {
   textos: Record<ChaveDeTexto, string>;
   servicos: ServicoDoRoteiro[];
   rotuloLista: string;
+  /** Lote 7: a triagem pergunta a idade? */
+  perguntarIdade: boolean;
 }
 
 export interface DefinicaoDeTexto {

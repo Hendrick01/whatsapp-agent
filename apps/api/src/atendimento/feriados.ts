@@ -178,7 +178,7 @@ export function feriadoDoDia(
     feriados.fechada.includes(recorrente) ||
     feriados.fechada.includes(unica)
   ) {
-    return 'Feriado da clínica';
+    return 'Feriado da empresa';
   }
 
   if (feriados.nacionais && NACIONAIS_FIXOS[recorrente]) {

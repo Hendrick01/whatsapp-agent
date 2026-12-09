@@ -152,7 +152,7 @@ describe('NotificacoesProvider (ETP13)', () => {
     emitir('atendimento:mensagem', mensagemNaFila);
 
     await waitFor(() => expect(tocarAviso).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText('Novo paciente na fila')).toBeInTheDocument();
+    expect(await screen.findByText('Novo cliente na fila')).toBeInTheDocument();
   });
 
   it('nao toca de novo em rajada de mensagens', async () => {
@@ -175,7 +175,7 @@ describe('NotificacoesProvider (ETP13)', () => {
     );
     emitir('atendimento:mensagem', mensagemNaFila);
 
-    await screen.findByText('Novo paciente na fila');
+    await screen.findByText('Novo cliente na fila');
     expect(tocarAviso).not.toHaveBeenCalled();
   });
 
@@ -191,7 +191,7 @@ describe('NotificacoesProvider (ETP13)', () => {
     await screen.findByText('3 pendentes');
 
     emitir('atendimento:mensagem', mensagemNaFila);
-    await screen.findByText('Novo paciente na fila');
+    await screen.findByText('Novo cliente na fila');
     expect(mostrarNotificacao).not.toHaveBeenCalled();
 
     definirAbaOculta(true);

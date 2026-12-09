@@ -25,7 +25,7 @@ describe('decidirAviso (ETP13)', () => {
 
     expect(aviso).toMatchObject({
       tipo: 'FILA',
-      titulo: 'Novo paciente na fila',
+      titulo: 'Novo cliente na fila',
       conversaId: 'conversa-1',
     });
     expect(aviso?.corpo).toContain('Marina');
@@ -177,7 +177,7 @@ describe('decidirAviso (ETP13)', () => {
       decidirAviso('automacao:alerta', alerta, EU, 'SUPERVISOR'),
     ).toMatchObject({
       tipo: 'ALERTA',
-      titulo: 'Supervisão: paciente ainda sem resposta',
+      titulo: 'Supervisão: cliente ainda sem resposta',
     });
     expect(
       decidirAviso('automacao:alerta', alerta, EU, 'ADMIN'),

@@ -15,7 +15,7 @@ const regras = [
   },
   {
     nome: 'LEMBRETE_DE_CONSULTA',
-    descricao: 'Consulta nas proximas 24h recebe lembrete',
+    descricao: 'Horario marcado nas proximas 24h recebe lembrete',
     template: 'lembrete_consulta',
     minutos: 1440,
   },
@@ -34,7 +34,7 @@ describe('AutomacoesCard', () => {
     render(<AutomacoesCard />);
 
     expect(
-      await screen.findByText(/Consulta nas proximas 24h recebe lembrete/),
+      await screen.findByText(/Horario marcado nas proximas 24h recebe lembrete/),
     ).toBeInTheDocument();
   });
 
@@ -73,7 +73,7 @@ describe('AutomacoesCard', () => {
     expect(
       await screen.findByRole('heading', { name: /desligadas/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Clínica → Recursos/)).toBeInTheDocument();
+    expect(screen.getByText(/Empresa → Recursos/)).toBeInTheDocument();
   });
 
   it('mostra o erro quando a consulta falha', async () => {

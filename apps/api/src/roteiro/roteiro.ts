@@ -2,8 +2,10 @@ import { normalizar } from '../atendimento/escolha-digitada';
 import {
   IDADE_MAXIMA,
   IDADE_MINIMA,
-  ROTULO_LISTA,
-  SERVICOS,
+  ROTULO_LISTA_GERAL,
+  ROTULO_LISTA_ODONTOLOGIA,
+  SERVICOS_GERAIS,
+  SERVICOS_ODONTOLOGIA,
   Textos,
 } from '../atendimento/triagem.mensagens';
 
@@ -20,10 +22,17 @@ import {
  * O consentimento (ETP15) nao entra aqui de proposito: ele e a prova do aceite
  * informado, e mudar o que o paciente aceitou e decisao juridica, nao de
  * recepcao. Fica no codigo, versionado com ele.
+ *
+ * Desde o Lote 7 o padrao depende do modelo da empresa: quem ja usava o
+ * produto quando ele era so de clinica odontologica ficou com aquele roteiro
+ * (servicos de dentista, "duas perguntas"); empresa nova comeca no geral.
  */
 
+/** Espelha o enum `ModeloDoRoteiro` do banco. */
+export type ModeloDoRoteiro = 'GERAL' | 'ODONTOLOGIA';
+
 export type VariavelDoTexto =
-  | 'clinica'
+  | 'empresa'
   | 'nome'
   | 'atendente'
   | 'retorno'
@@ -59,8 +68,8 @@ export const TEXTOS_EDITAVEIS = {
     quando:
       'Abre a conversa, no mesmo balão do pedido de consentimento ou da primeira pergunta.',
     padrao:
-      'Olá! Aqui é o atendimento da {clinica}. Vou fazer duas perguntas rápidas para já encaminhar você ao atendente certo.',
-    variaveis: ['clinica'],
+      'Olá! Aqui é o atendimento da {empresa}. Vou fazer umas perguntas rápidas para já encaminhar você ao atendente certo.',
+    variaveis: ['empresa'],
     maximo: SAUDACAO_MAXIMA,
   },
   perguntaNome: {
@@ -72,7 +81,7 @@ export const TEXTOS_EDITAVEIS = {
   },
   perguntaIdade: {
     rotulo: 'Pergunta da idade',
-    quando: 'Depois do nome.',
+    quando: 'Depois do nome, quando a pergunta da idade está ligada.',
     padrao: '[Obrigado, {nome}! ]Qual a sua idade?',
     variaveis: ['nome'],
     maximo: PERGUNTA_MAXIMA,
@@ -80,7 +89,7 @@ export const TEXTOS_EDITAVEIS = {
   perguntaServico: {
     rotulo: 'Pergunta do serviço',
     quando: 'Vai junto com o botão que abre a lista de serviços.',
-    padrao: '[{nome}, ]qual desses serviços você procura?',
+    padrao: '[{nome}, ]como podemos ajudar? Escolha uma das opções.',
     variaveis: ['nome'],
     maximo: PERGUNTA_MAXIMA,
   },
@@ -103,16 +112,16 @@ export const TEXTOS_EDITAVEIS = {
   servicoInvalido: {
     rotulo: 'Serviço não entendido',
     quando:
-      'Quando o paciente escreve algo que não casa com nenhum serviço; a lista vai de novo logo depois.',
+      'Quando o cliente escreve algo que não casa com nenhum serviço; a lista vai de novo logo depois.',
     padrao:
-      'Não consegui identificar o serviço. Toque em "{rotuloLista}" e escolha uma opção, ou escreva só o nome dele (por exemplo: implante).',
+      'Não consegui identificar a opção. Toque em "{rotuloLista}" e escolha uma, ou escreva só o nome dela.',
     variaveis: ['rotuloLista'],
     maximo: AVISO_MAXIMO,
   },
   perguntaUnidade: {
     rotulo: 'Pergunta da unidade',
     quando:
-      'Só em clínica com duas ou mais unidades ativas, depois do serviço, e quando a conversa ainda não tem unidade (link da unidade ou atendimento anterior). Vai junto com o botão "Ver unidades".',
+      'Só em empresa com duas ou mais unidades ativas, depois do serviço, e quando a conversa ainda não tem unidade (link da unidade ou atendimento anterior). Vai junto com o botão "Ver unidades".',
     padrao:
       '[{nome}, ]em qual unidade você prefere ser atendido(a)? Toque em "Ver unidades" ou, se preferir, mande sua localização que eu indico a mais perto.',
     variaveis: ['nome'],
@@ -130,7 +139,7 @@ export const TEXTOS_EDITAVEIS = {
   unidadePelaLocalizacao: {
     rotulo: 'Unidade pela localização',
     quando:
-      'Quando o paciente manda a localização: a unidade mais perto em linha reta, no mesmo balão da passagem para a equipe. O trecho entre colchetes some quando a unidade não tem endereço.',
+      'Quando o cliente manda a localização: a unidade mais perto em linha reta, no mesmo balão da passagem para a equipe. O trecho entre colchetes some quando a unidade não tem endereço.',
     padrao:
       'A unidade mais perto de você é a {unidade}[ ({endereco})], a uns {km} km.',
     variaveis: ['unidade', 'endereco', 'km'],
@@ -147,7 +156,7 @@ export const TEXTOS_EDITAVEIS = {
   handoffSemTriagem: {
     rotulo: 'Passagem sem triagem',
     quando:
-      'Quando o paciente não usa a lista depois de três tentativas: melhor uma pessoa do que repetir a pergunta.',
+      'Quando o cliente não usa a lista depois de três tentativas: melhor uma pessoa do que repetir a pergunta.',
     padrao:
       'Sem problema — vou te passar para um atendente da nossa equipe agora. É só aguardar aqui neste chat.',
     variaveis: [],
@@ -156,16 +165,16 @@ export const TEXTOS_EDITAVEIS = {
   handoffForaDeHorario: {
     rotulo: 'Passagem fora do horário',
     quando:
-      'Fim da triagem fora do expediente, ou paciente da casa que escreve com a clínica fechada: a conversa fica na fila para a abertura. {retorno} é a próxima abertura, como "amanhã às 08:00"; o trecho entre colchetes some quando o horário não permite calcular.',
+      'Fim da triagem fora do expediente, ou cliente da casa que escreve com a empresa fechada: a conversa fica na fila para a abertura. {retorno} é a próxima abertura, como "amanhã às 08:00"; o trecho entre colchetes some quando o horário não permite calcular.',
     padrao:
-      'Pronto[, {nome}]! Sua mensagem ficou registrada. O atendimento da {clinica} está fechado agora[ e volta {retorno}]: nossa equipe responde aqui mesmo assim que abrir, sem você precisar escrever de novo.',
-    variaveis: ['nome', 'clinica', 'retorno'],
+      'Pronto[, {nome}]! Sua mensagem ficou registrada. O atendimento da {empresa} está fechado agora[ e volta {retorno}]: nossa equipe responde aqui mesmo assim que abrir, sem você precisar escrever de novo.',
+    variaveis: ['nome', 'empresa', 'retorno'],
     maximo: AVISO_MAXIMO,
   },
   retornoAoAtendente: {
-    rotulo: 'Paciente que volta',
+    rotulo: 'Cliente que volta',
     quando:
-      'Quando o paciente volta e a conversa é sugerida a quem o atendeu (chave "Paciente que volta").',
+      'Quando o cliente volta e a conversa é sugerida a quem o atendeu (chave "Cliente que volta").',
     padrao:
       'Oi de novo! Sua mensagem já foi para {atendente}, que te atendeu da última vez. É só aguardar por aqui.',
     variaveis: ['atendente'],
@@ -196,6 +205,11 @@ export interface RoteiroDoBot {
   textos: Record<ChaveDeTexto, string>;
   servicos: ServicoDoRoteiro[];
   rotuloLista: string;
+  /**
+   * Lote 7: empresa nova nao pergunta a idade (nem todo ramo precisa dela);
+   * quem ja usava continua perguntando.
+   */
+  perguntarIdade: boolean;
 }
 
 export interface ProblemaDoRoteiro {
@@ -204,17 +218,54 @@ export interface ProblemaDoRoteiro {
   mensagem: string;
 }
 
-export const ROTEIRO_PADRAO: RoteiroDoBot = {
-  textos: Object.fromEntries(
-    CHAVES_DE_TEXTO.map((chave) => [chave, TEXTOS_EDITAVEIS[chave].padrao]),
-  ) as Record<ChaveDeTexto, string>,
-  servicos: SERVICOS.map(({ id, titulo, descricao }) => ({
+/**
+ * Textos de quem ja usava o produto antes do Lote 7, exatamente como eram. So
+ * o que difere do padrao geral.
+ */
+const TEXTOS_ODONTOLOGIA: Partial<Record<ChaveDeTexto, string>> = {
+  saudacao:
+    'Olá! Aqui é o atendimento da {empresa}. Vou fazer duas perguntas rápidas para já encaminhar você ao atendente certo.',
+  perguntaServico: '[{nome}, ]qual desses serviços você procura?',
+  servicoInvalido:
+    'Não consegui identificar o serviço. Toque em "{rotuloLista}" e escolha uma opção, ou escreva só o nome dele (por exemplo: implante).',
+};
+
+const TEXTOS_GERAIS = Object.fromEntries(
+  CHAVES_DE_TEXTO.map((chave) => [chave, TEXTOS_EDITAVEIS[chave].padrao]),
+) as Record<ChaveDeTexto, string>;
+
+function comoServicos(
+  lista: readonly { id: string; titulo: string; descricao?: string }[],
+): ServicoDoRoteiro[] {
+  return lista.map(({ id, titulo, descricao }) => ({
     id,
     titulo,
     ...(descricao ? { descricao } : {}),
-  })),
-  rotuloLista: ROTULO_LISTA,
+  }));
+}
+
+/** Roteiro de partida de cada modelo (Lote 7). */
+export const ROTEIROS_PADRAO: Record<ModeloDoRoteiro, RoteiroDoBot> = {
+  GERAL: {
+    textos: TEXTOS_GERAIS,
+    servicos: comoServicos(SERVICOS_GERAIS),
+    rotuloLista: ROTULO_LISTA_GERAL,
+    perguntarIdade: false,
+  },
+  ODONTOLOGIA: {
+    textos: { ...TEXTOS_GERAIS, ...TEXTOS_ODONTOLOGIA },
+    servicos: comoServicos(SERVICOS_ODONTOLOGIA),
+    rotuloLista: ROTULO_LISTA_ODONTOLOGIA,
+    perguntarIdade: true,
+  },
 };
+
+/** Empresa nova comeca no geral. */
+export const ROTEIRO_PADRAO: RoteiroDoBot = ROTEIROS_PADRAO.GERAL;
+
+export function roteiroPadrao(modelo: ModeloDoRoteiro): RoteiroDoBot {
+  return ROTEIROS_PADRAO[modelo] ?? ROTEIRO_PADRAO;
+}
 
 /** Corpo de mensagem com botoes ou lista na Cloud API. */
 export const CORPO_INTERATIVO_MAXIMO = 1024;
@@ -225,7 +276,7 @@ export const CORPO_INTERATIVO_MAXIMO = 1024;
  * frase do retorno. E com eles que se confere se os baloes cabem.
  */
 const PIOR_CASO: Record<VariavelDoTexto, string> = {
-  clinica: 'C'.repeat(120),
+  empresa: 'C'.repeat(120),
   nome: 'N'.repeat(80),
   atendente: 'A'.repeat(40),
   retorno: 'R'.repeat(40),
@@ -238,6 +289,15 @@ const PIOR_CASO: Record<VariavelDoTexto, string> = {
 };
 
 const VARIAVEL = /\{([A-Za-z]+)\}/g;
+
+/**
+ * Ate o Lote 7 a variavel com o nome da empresa se chamava `{clinica}`. Versao
+ * guardada com ela continua valendo: na leitura e na validacao vira `{empresa}`,
+ * e o bot diz o mesmo de antes.
+ */
+function comNomesAtuais(texto: string): string {
+  return texto.replace(/\{clinica\}/g, '{empresa}');
+}
 const OPCIONAL = /\[([^\]]*)\]/g;
 const ID_DE_SERVICO = /^[a-z0-9_]{1,64}$/;
 
@@ -306,7 +366,7 @@ export function textoDoBot(
   chave: ChaveDeTexto,
   valores: Partial<Record<VariavelDoTexto, string | undefined>> = {},
 ): string {
-  return renderizar(roteiro.textos[chave], {
+  return renderizar(comNomesAtuais(roteiro.textos[chave]), {
     rotuloLista: roteiro.rotuloLista,
     idadeMinima: String(IDADE_MINIMA),
     idadeMaxima: String(IDADE_MAXIMA),
@@ -334,11 +394,15 @@ function comoTexto(valor: unknown): string | undefined {
  * ids gerados) e a lista de problemas; so grava quem nao tiver nenhum.
  * Texto que nao veio fica com o padrao.
  */
-export function validarRoteiro(entrada: unknown): {
+export function validarRoteiro(
+  entrada: unknown,
+  modelo: ModeloDoRoteiro = 'GERAL',
+): {
   roteiro: RoteiroDoBot;
   problemas: ProblemaDoRoteiro[];
 } {
   const problemas: ProblemaDoRoteiro[] = [];
+  const padrao = roteiroPadrao(modelo);
   const bruto = (entrada ?? {}) as Record<string, unknown>;
   const textosBrutos = (bruto.textos ?? {}) as Record<string, unknown>;
 
@@ -346,7 +410,7 @@ export function validarRoteiro(entrada: unknown): {
     problemas.push({ campo: 'textos', mensagem: 'Formato inválido' });
   }
 
-  const textos = { ...ROTEIRO_PADRAO.textos };
+  const textos = { ...padrao.textos };
 
   for (const chave of Object.keys(textosBrutos)) {
     if (!(chave in TEXTOS_EDITAVEIS)) {
@@ -358,7 +422,8 @@ export function validarRoteiro(entrada: unknown): {
     }
 
     const definicao = TEXTOS_EDITAVEIS[chave as ChaveDeTexto];
-    const texto = comoTexto(textosBrutos[chave])?.trim();
+    const lido = comoTexto(textosBrutos[chave])?.trim();
+    const texto = lido === undefined ? undefined : comNomesAtuais(lido);
     const campo = `textos.${chave}`;
 
     if (!texto) {
@@ -386,7 +451,7 @@ export function validarRoteiro(entrada: unknown): {
 
   const rotuloLista =
     bruto.rotuloLista === undefined
-      ? ROTEIRO_PADRAO.rotuloLista
+      ? padrao.rotuloLista
       : (comoTexto(bruto.rotuloLista)?.trim() ?? '');
 
   if (!rotuloLista) {
@@ -400,18 +465,29 @@ export function validarRoteiro(entrada: unknown): {
 
   const servicos =
     bruto.servicos === undefined
-      ? ROTEIRO_PADRAO.servicos
+      ? padrao.servicos
       : validarServicos(bruto.servicos, problemas);
 
   problemas.push(...problemasDosBaloes(textos));
 
-  return { roteiro: { textos, servicos, rotuloLista }, problemas };
+  let perguntarIdade = padrao.perguntarIdade;
+
+  if (typeof bruto.perguntarIdade === 'boolean') {
+    perguntarIdade = bruto.perguntarIdade;
+  } else if (bruto.perguntarIdade !== undefined) {
+    problemas.push({ campo: 'perguntarIdade', mensagem: 'Formato inválido' });
+  }
+
+  return {
+    roteiro: { textos, servicos, rotuloLista, perguntarIdade },
+    problemas,
+  };
 }
 
 /**
  * Os baloes que juntam dois textos (Lote 2, item 13) e vao com botoes ou
  * lista precisam caber em 1024 caracteres mesmo no pior caso. Cada texto
- * cabendo no proprio limite nao garante isso: `{clinica}` repetido cresce
+ * cabendo no proprio limite nao garante isso: `{empresa}` repetido cresce
  * 120 caracteres a cada vez.
  */
 function problemasDosBaloes(
@@ -419,14 +495,14 @@ function problemasDosBaloes(
 ): ProblemaDoRoteiro[] {
   const saudacao = renderizar(textos.saudacao, PIOR_CASO);
   const pergunta = renderizar(textos.perguntaServico, PIOR_CASO);
-  const consentimento = Textos.consentimento(PIOR_CASO.clinica);
+  const consentimento = Textos.consentimento(PIOR_CASO.empresa);
   const problemas: ProblemaDoRoteiro[] = [];
 
   if (`${saudacao}\n\n${consentimento}`.length > CORPO_INTERATIVO_MAXIMO) {
     problemas.push({
       campo: 'textos.saudacao',
       mensagem:
-        'Com um nome de clínica longo, a saudação e o pedido de consentimento passam de 1024 caracteres no mesmo balão; encurte a saudação ou use {clinica} menos vezes',
+        'Com um nome de empresa longo, a saudação e o pedido de consentimento passam de 1024 caracteres no mesmo balão; encurte a saudação ou use {empresa} menos vezes',
     });
   }
 
@@ -524,13 +600,18 @@ function validarServicos(
  * parte que nao passa mais na conferencia volta ao padrao em vez de derrubar o
  * bot.
  */
-export function roteiroGuardado(valor: unknown): RoteiroDoBot {
+export function roteiroGuardado(
+  valor: unknown,
+  modelo: ModeloDoRoteiro = 'GERAL',
+): RoteiroDoBot {
+  const padrao = roteiroPadrao(modelo);
   const bruto = (valor ?? {}) as Record<string, unknown>;
   const textosBrutos = (bruto.textos ?? {}) as Record<string, unknown>;
-  const textos = { ...ROTEIRO_PADRAO.textos };
+  const textos = { ...padrao.textos };
 
   for (const chave of CHAVES_DE_TEXTO) {
-    const texto = comoTexto(textosBrutos[chave]);
+    const lido = comoTexto(textosBrutos[chave]);
+    const texto = lido === undefined ? undefined : comNomesAtuais(lido);
 
     if (
       texto &&
@@ -547,11 +628,16 @@ export function roteiroGuardado(valor: unknown): RoteiroDoBot {
   return {
     textos,
     servicos:
-      servicosConferidos.length === 0 ? servicos : ROTEIRO_PADRAO.servicos,
+      servicosConferidos.length === 0 ? servicos : padrao.servicos,
     rotuloLista:
       rotulo && rotulo.length <= LIMITES_DO_ROTEIRO.rotuloListaMaximo
         ? rotulo
-        : ROTEIRO_PADRAO.rotuloLista,
+        : padrao.rotuloLista,
+    // Versao gravada antes do Lote 7 nao tem o campo: vale o do modelo.
+    perguntarIdade:
+      typeof bruto.perguntarIdade === 'boolean'
+        ? bruto.perguntarIdade
+        : padrao.perguntarIdade,
   };
 }
 
@@ -567,6 +653,14 @@ export function mudancas(antes: RoteiroDoBot, depois: RoteiroDoBot): string[] {
 
   if (antes.rotuloLista !== depois.rotuloLista) {
     lista.push('Botão da lista');
+  }
+
+  if (antes.perguntarIdade !== depois.perguntarIdade) {
+    lista.push(
+      depois.perguntarIdade
+        ? 'Pergunta da idade ligada'
+        : 'Pergunta da idade desligada',
+    );
   }
 
   return lista;

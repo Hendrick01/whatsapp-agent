@@ -92,7 +92,7 @@ export function Lgpd() {
           <>
             <p className="subtitle">
               Lead sem comparecimento: {situacao.prazos.leadMeses} meses ·
-              Paciente atendido: {situacao.prazos.pacienteMeses} meses ·
+              Cliente atendido: {situacao.prazos.pacienteMeses} meses ·
               Consentimento recusado: {situacao.prazos.recusaDias} dias
             </p>
 

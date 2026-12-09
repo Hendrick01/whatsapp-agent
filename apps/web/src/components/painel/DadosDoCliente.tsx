@@ -20,7 +20,11 @@ function textoDoConsentimento(
   }
 
   if (cliente.consentimentoEm) {
-    return `aceito em ${new Date(cliente.consentimentoEm).toLocaleDateString('pt-BR')}`;
+    const data = new Date(cliente.consentimentoEm).toLocaleDateString('pt-BR');
+
+    return cliente.consentimentoVersao
+      ? `aceito em ${data} (texto versão ${cliente.consentimentoVersao})`
+      : `aceito em ${data}`;
   }
 
   if (cliente.consentimentoRecusadoEm) {
@@ -88,7 +92,7 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
 
   return (
     <aside className="painel-coluna painel-dados">
-      <h2>Paciente</h2>
+      <h2>Cliente</h2>
 
       <label htmlFor="cliente-nome">Nome</label>
       <input
@@ -133,10 +137,10 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
         <dt>Idade</dt>
         <dd>{cliente.idade ?? '—'}</dd>
 
-        <dt>Tratamento</dt>
+        <dt>Assunto</dt>
         <dd>{cliente.tratamento ?? '—'}</dd>
 
-        <dt>Dentista</dt>
+        <dt>Profissional</dt>
         <dd>
           {dentista
             ? `${dentista.nome}${dentista.especialidade ? ` · ${dentista.especialidade}` : ''}`
@@ -161,7 +165,7 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
           disabled={salvando}
           onClick={() => void aoSalvar({ consentimento: true })}
         >
-          Registrar consentimento do paciente
+          Registrar consentimento do cliente
         </button>
       )}
 

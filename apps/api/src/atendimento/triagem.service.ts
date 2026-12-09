@@ -28,6 +28,7 @@ import {
   IDADE_MAXIMA,
   IDADE_MINIMA,
   Textos,
+  VERSAO_DO_CONSENTIMENTO,
 } from './triagem.mensagens';
 
 export type AcaoTriagem =
@@ -156,7 +157,7 @@ export class TriagemService {
           roteiro,
           cliente,
           nomeClinica,
-          textoDoBot(roteiro, 'saudacao', { clinica: nomeClinica }),
+          textoDoBot(roteiro, 'saudacao', { empresa: nomeClinica }),
         );
 
       case EtapaBot.AGUARDANDO_CONSENTIMENTO:
@@ -288,7 +289,7 @@ export class TriagemService {
   ): string {
     return textoDoBot(roteiro, 'handoffForaDeHorario', {
       nome: nome ?? undefined,
-      clinica: fechado.clinica,
+      empresa: fechado.clinica,
       retorno: fechado.retorno,
     });
   }
@@ -349,7 +350,8 @@ export class TriagemService {
       return { acao: 'PERGUNTOU_NOME', etapa: EtapaBot.AGUARDANDO_NOME };
     }
 
-    if (cliente.idade === null) {
+    // A idade so e perguntada quando o roteiro pede (Lote 7).
+    if (roteiro.perguntarIdade && cliente.idade === null) {
       await this.envio.enviarTexto(
         clinicaId,
         conversaId,
@@ -424,7 +426,11 @@ export class TriagemService {
     if (evento.respostaId === ID_CONSENTIMENTO_ACEITO) {
       await prisma.cliente.update({
         where: { id: conversa.cliente.id },
-        data: { consentimentoEm: new Date(), consentimentoRecusadoEm: null },
+        data: {
+          consentimentoEm: new Date(),
+          consentimentoVersao: VERSAO_DO_CONSENTIMENTO,
+          consentimentoRecusadoEm: null,
+        },
       });
 
       return this.perguntarProximo(
@@ -445,7 +451,11 @@ export class TriagemService {
 
       await prisma.cliente.update({
         where: { id: conversa.cliente.id },
-        data: { consentimentoRecusadoEm: new Date(), consentimentoEm: null },
+        data: {
+          consentimentoRecusadoEm: new Date(),
+          consentimentoEm: null,
+          consentimentoVersao: null,
+        },
       });
 
       await prisma.conversa.update({

@@ -73,7 +73,7 @@ export class LgpdService {
       .cliente.findUnique({ where: { id: clienteId } });
 
     if (!cliente) {
-      throw new NotFoundException('Paciente nao encontrado');
+      throw new NotFoundException('Cliente nao encontrado');
     }
 
     if (cliente.anonimizadoEm) {

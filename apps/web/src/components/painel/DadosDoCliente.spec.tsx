@@ -26,6 +26,7 @@ const detalhe: DetalheDaConversa = {
     observacoes: 'Prefere manhã',
     criadoEm: '2026-08-10T12:00:00.000Z',
     consentimentoEm: '2026-08-01T12:00:00.000Z',
+    consentimentoVersao: 1,
     consentimentoRecusadoEm: null,
     anonimizadoEm: null,
   },
@@ -153,7 +154,9 @@ describe('DadosDoCliente', () => {
     it('mostra a data do aceite quando existe', () => {
       render(<DadosDoCliente detalhe={detalhe} aoSalvar={vi.fn()} />);
 
-      expect(screen.getByText(/aceito em/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/aceito em .* \(texto versão 1\)/),
+      ).toBeInTheDocument();
     });
 
     it('mostra pendente e oferece o registro manual', async () => {

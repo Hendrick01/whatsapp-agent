@@ -177,7 +177,7 @@ export function Dashboard() {
             <h2>Leads por cidade</h2>
             <Barras linhas={metricas.leads.porCidade} />
             <p className="item-previa">
-              Cidade preenchida no cadastro do paciente; quando falta, é estimada
+              Cidade preenchida no cadastro do cliente; quando falta, é estimada
               pelo DDD do telefone.
             </p>
           </section>
@@ -185,7 +185,7 @@ export function Dashboard() {
           <section className="card">
             <h2>Conversões por atendente</h2>
             {metricas.conversoes.porAtendente.length === 0 ? (
-              <p className="vazio">Nenhuma consulta marcada no período.</p>
+              <p className="vazio">Nenhum horário marcado no período.</p>
             ) : (
               <table className="tabela">
                 <thead>
@@ -211,14 +211,14 @@ export function Dashboard() {
           </section>
 
           <section className="card">
-            <h2>Conversões por dentista</h2>
+            <h2>Conversões por profissional</h2>
             {metricas.conversoes.porDentista.length === 0 ? (
-              <p className="vazio">Nenhuma consulta com dentista no período.</p>
+              <p className="vazio">Nenhum horário com profissional no período.</p>
             ) : (
               <table className="tabela">
                 <thead>
                   <tr>
-                    <th>Dentista</th>
+                    <th>Profissional</th>
                     <th>Atendidas</th>
                     <th>Faltas</th>
                   </tr>

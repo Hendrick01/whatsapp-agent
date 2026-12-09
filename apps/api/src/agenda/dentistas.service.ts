@@ -59,7 +59,7 @@ export class DentistasService {
         erro.code === 'P2002'
       ) {
         throw new ConflictException(
-          'Este usuario ja esta ligado a outro dentista',
+          'Este usuario ja esta ligado a outro profissional',
         );
       }
 
@@ -76,7 +76,7 @@ export class DentistasService {
     const existente = await prisma.dentista.findUnique({ where: { id } });
 
     if (!existente) {
-      throw new NotFoundException('Dentista nao encontrado');
+      throw new NotFoundException('Profissional nao encontrado');
     }
 
     const dentista = await prisma.dentista.update({

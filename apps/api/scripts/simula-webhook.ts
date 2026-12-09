@@ -15,6 +15,8 @@
 import { PrismaClient, StatusConversa, StatusEntrega } from '@prisma/client';
 import { abrir, fechar } from './cripto';
 import { assinarPayload, HEADER_ASSINATURA } from '../src/whatsapp/assinatura';
+import { VERSAO_DO_CONSENTIMENTO } from '../src/atendimento/triagem.mensagens';
+import { roteiroGuardado, roteiroPadrao } from '../src/roteiro/roteiro';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const APP_SECRET = process.env.META_APP_SECRET ?? '';
@@ -324,6 +326,7 @@ async function main(): Promise<void> {
       nome: true,
       metaPhoneNumberId: true,
       horarioAtendimento: true,
+      modeloDoRoteiro: true,
     },
   });
 
@@ -334,6 +337,18 @@ async function main(): Promise<void> {
   }
 
   const phoneNumberId = clinica.metaPhoneNumberId;
+
+  // O roteiro desta empresa (Lote 7): o modelo dela, ou a versao editada no
+  // painel, decide se ha pergunta da idade e qual e a lista.
+  const versaoDoRoteiro = await prisma.roteiroVersao.findFirst({
+    where: { clinicaId: clinica.id },
+    orderBy: { numero: 'desc' },
+    select: { conteudo: true },
+  });
+  const roteiro = versaoDoRoteiro
+    ? roteiroGuardado(versaoDoRoteiro.conteudo, clinica.modeloDoRoteiro)
+    : roteiroPadrao(clinica.modeloDoRoteiro);
+  const escolha = roteiro.servicos[0];
   console.log(
     `Simulando webhook para "${clinica.nome}" (phone_number_id ${phoneNumberId})\n`,
   );
@@ -617,18 +632,31 @@ async function main(): Promise<void> {
     }),
   );
 
-  console.log('\ntriagem do bot (ETP11):');
+  console.log(
+    `\ntriagem do bot (ETP11), modelo ${clinica.modeloDoRoteiro}${
+      roteiro.perguntarIdade ? ' com' : ' sem'
+    } a pergunta da idade:`,
+  );
+  const etapaAposAceite = roteiro.perguntarIdade
+    ? 'AGUARDANDO_IDADE'
+    : 'AGUARDANDO_TRATAMENTO';
   const conversaBot = await esperarEtapa(
     mensagemTexto!.conversaId,
-    'AGUARDANDO_IDADE',
+    etapaAposAceite,
   );
   conferir(
-    conversaBot?.etapaBot === 'AGUARDANDO_IDADE',
-    `bot saudou e pediu a idade (etapa ${conversaBot?.etapaBot})`,
+    conversaBot?.etapaBot === etapaAposAceite,
+    roteiro.perguntarIdade
+      ? `bot saudou e pediu a idade (etapa ${conversaBot?.etapaBot})`
+      : `bot saudou e foi direto para a lista (etapa ${conversaBot?.etapaBot})`,
   );
   conferir(
     conversaBot?.cliente.consentimentoEm !== null,
     'aceite registrado com data, como a LGPD exige',
+  );
+  conferir(
+    conversaBot?.cliente.consentimentoVersao === VERSAO_DO_CONSENTIMENTO,
+    `aceite grava a versao do texto (veio ${conversaBot?.cliente.consentimentoVersao}, Lote 7)`,
   );
 
   const respostasIniciais = await esperarRespostaDoBot(
@@ -654,24 +682,31 @@ async function main(): Promise<void> {
     'cada envio guarda o id devolvido pela Cloud API',
   );
 
-  await postar(
-    mensagens(phoneNumberId, {
-      id: WAMID_IDADE,
-      from: TELEFONE,
-      timestamp: agora(),
-      type: 'text',
-      text: { body: 'tenho 41 anos' },
-    }),
-  );
-  const comIdade = await esperarEtapa(
-    mensagemTexto!.conversaId,
-    'AGUARDANDO_TRATAMENTO',
-  );
-  conferir(comIdade?.cliente.idade === 41, 'idade informada foi registrada');
-  conferir(
-    comIdade?.etapaBot === 'AGUARDANDO_TRATAMENTO',
-    'bot avancou para a lista de servicos',
-  );
+  if (roteiro.perguntarIdade) {
+    await postar(
+      mensagens(phoneNumberId, {
+        id: WAMID_IDADE,
+        from: TELEFONE,
+        timestamp: agora(),
+        type: 'text',
+        text: { body: 'tenho 41 anos' },
+      }),
+    );
+    const comIdade = await esperarEtapa(
+      mensagemTexto!.conversaId,
+      'AGUARDANDO_TRATAMENTO',
+    );
+    conferir(comIdade?.cliente.idade === 41, 'idade informada foi registrada');
+    conferir(
+      comIdade?.etapaBot === 'AGUARDANDO_TRATAMENTO',
+      'bot avancou para a lista de servicos',
+    );
+  } else {
+    conferir(
+      conversaBot?.cliente.idade === null,
+      'sem a pergunta, a idade fica em branco',
+    );
+  }
 
   const comLista = await prisma.mensagem.findFirst({
     where: { conversaId: mensagemTexto!.conversaId, remetente: 'BOT', tipo: 'INTERATIVO' },
@@ -687,7 +722,7 @@ async function main(): Promise<void> {
       from: TELEFONE,
       timestamp: agora(),
       type: 'text',
-      text: { body: 'quero implante' },
+      text: { body: 'ainda nao sei direito' },
     }),
   );
   await new Promise((resolver) => setTimeout(resolver, 1500));
@@ -713,13 +748,13 @@ async function main(): Promise<void> {
       type: 'interactive',
       interactive: {
         type: 'list_reply',
-        list_reply: { id: 'trat_implante', title: 'Implante' },
+        list_reply: { id: escolha.id, title: escolha.titulo },
       },
     }),
   );
   const aposEscolha = await esperarEtapa(mensagemTexto!.conversaId, 'CONCLUIDA');
   conferir(
-    abrir(aposEscolha?.cliente.tratamento) === 'Implante',
+    abrir(aposEscolha?.cliente.tratamento) === escolha.titulo,
     `escolha da lista virou tratamento (veio ${abrir(aposEscolha?.cliente.tratamento)})`,
   );
   conferir(
@@ -781,7 +816,7 @@ async function main(): Promise<void> {
       type: 'interactive',
       interactive: {
         type: 'list_reply',
-        list_reply: { id: 'trat_implante', title: 'Implante' },
+        list_reply: { id: escolha.id, title: escolha.titulo },
       },
     }),
   );
@@ -869,12 +904,16 @@ async function main(): Promise<void> {
     naoLidasAntes === naoLidasDepois,
     `reenvio nao incrementa o contador de nao lidas (${naoLidasAntes} -> ${naoLidasDepois})`,
   );
+  // Sem a pergunta da idade (Lote 7), a resposta da idade nao e mandada.
+  const enviadas = roteiro.perguntarIdade
+    ? WAMIDS_DO_PACIENTE
+    : WAMIDS_DO_PACIENTE.filter((id) => id !== WAMID_IDADE);
   const doPaciente = await prisma.mensagem.count({
-    where: { waMessageId: { in: WAMIDS_DO_PACIENTE }, remetente: 'CLIENTE' },
+    where: { waMessageId: { in: enviadas }, remetente: 'CLIENTE' },
   });
   conferir(
-    doPaciente === WAMIDS_DO_PACIENTE.length,
-    `uma mensagem por evento, sem duplicata (${doPaciente} de ${WAMIDS_DO_PACIENTE.length})`,
+    doPaciente === enviadas.length,
+    `uma mensagem por evento, sem duplicata (${doPaciente} de ${enviadas.length})`,
   );
 
   console.log('\ncallbacks de entrega:');

@@ -92,6 +92,20 @@ describe('paginas publicas de privacidade (Lote 4)', () => {
     expect(html).toContain('anonimizado automaticamente em 15 dias');
   });
 
+  it('falam de empresa e cliente, sem supor ramo (Lote 7)', () => {
+    for (const html of [
+      paginaDePrivacidade(dados({ assistente: true, transcricao: true })),
+      paginaDeExclusao(dados()),
+    ]) {
+      expect(html).not.toMatch(
+        /cl[ií]nica|paciente|odontol|prontu[aá]rio|consulta|tratamento que/i,
+      );
+    }
+    expect(paginaDePrivacidade(dados())).toContain(
+      'Cada empresa é a controladora dos dados dos seus clientes',
+    );
+  });
+
   it('as duas paginas se ligam e nao entram em busca', () => {
     for (const html of [
       paginaDePrivacidade(dados()),

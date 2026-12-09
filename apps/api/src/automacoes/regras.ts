@@ -60,7 +60,7 @@ export const HORAS_ATE_PESQUISA = 24;
 export const REGRAS: Regra[] = [
   {
     nome: 'AVISO_SEM_RESPOSTA',
-    descricao: `Paciente esperando resposta ha ${MINUTOS_SEM_RESPOSTA} minutos de expediente avisa a equipe`,
+    descricao: `Cliente esperando resposta ha ${MINUTOS_SEM_RESPOSTA} minutos de expediente avisa a equipe`,
     template: null,
     minutos: MINUTOS_SEM_RESPOSTA,
   },
@@ -79,19 +79,19 @@ export const REGRAS: Regra[] = [
   },
   {
     nome: 'LEMBRETE_DE_CONSULTA',
-    descricao: `Consulta nas proximas ${HORAS_ANTES_DO_LEMBRETE}h recebe lembrete`,
+    descricao: `Horario marcado nas proximas ${HORAS_ANTES_DO_LEMBRETE}h recebe lembrete`,
     template: 'lembrete_consulta',
     minutos: HORAS_ANTES_DO_LEMBRETE * 60,
   },
   {
     nome: 'FOLLOWUP_DE_FALTA',
-    descricao: 'Paciente que faltou recebe convite para remarcar',
+    descricao: 'Cliente que faltou recebe convite para remarcar',
     template: 'retorno_falta',
     minutos: HORAS_APOS_FALTA * 60,
   },
   {
     nome: 'PESQUISA_DE_SATISFACAO',
-    descricao: `Paciente atendido recebe pesquisa ${HORAS_ATE_PESQUISA}h depois`,
+    descricao: `Cliente atendido recebe pesquisa ${HORAS_ATE_PESQUISA}h depois`,
     template: 'pesquisa_satisfacao',
     minutos: HORAS_ATE_PESQUISA * 60,
   },

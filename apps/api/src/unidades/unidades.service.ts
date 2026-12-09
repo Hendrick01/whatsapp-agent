@@ -155,7 +155,7 @@ export class UnidadesService {
       .unidade.count({ where: { id: { in: unicos } } });
 
     if (achadas !== unicos.length) {
-      throw new BadRequestException('Unidade não encontrada nesta clínica');
+      throw new BadRequestException('Unidade não encontrada nesta empresa');
     }
 
     return unicos;

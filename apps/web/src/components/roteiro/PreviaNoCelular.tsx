@@ -6,7 +6,7 @@ export type Cena = 'triagem' | 'foraDeHorario' | 'unidades' | 'avisos';
 export const CENAS: { valor: Cena; rotulo: string }[] = [
   { valor: 'triagem', rotulo: 'Triagem completa' },
   { valor: 'foraDeHorario', rotulo: 'Fora do horário' },
-  { valor: 'unidades', rotulo: 'Clínica com unidades' },
+  { valor: 'unidades', rotulo: 'Empresa com unidades' },
   { valor: 'avisos', rotulo: 'Respostas que o bot não entende' },
 ];
 
@@ -56,7 +56,7 @@ function montarCena(
   const t = (
     chave: Parameters<typeof textoDoBot>[1],
     valores: Parameters<typeof textoDoBot>[2] = {},
-  ) => textoDoBot(roteiro, chave, { clinica, ...valores });
+  ) => textoDoBot(roteiro, chave, { empresa: clinica, ...valores });
   const primeiro = roteiro.servicos[0]?.titulo ?? '';
 
   // Fora do expediente a triagem corre igual (Lote 5); so a passagem para a
@@ -124,15 +124,19 @@ function montarCena(
       { de: 'clinica', texto: t('perguntaNome') },
       { de: 'paciente', texto: '123' },
       { de: 'clinica', texto: t('nomeInvalido') },
-      { de: 'nota', texto: 'Na idade:' },
-      { de: 'paciente', texto: 'não sei' },
-      { de: 'clinica', texto: t('idadeInvalida') },
+      ...(roteiro.perguntarIdade
+        ? ([
+            { de: 'nota', texto: 'Na idade:' },
+            { de: 'paciente', texto: 'não sei' },
+            { de: 'clinica', texto: t('idadeInvalida') },
+          ] satisfies Fala[])
+        : []),
       { de: 'nota', texto: 'Na lista de serviços:' },
       { de: 'paciente', texto: 'quero marcar' },
       { de: 'clinica', texto: t('servicoInvalido') },
       { de: 'nota', texto: 'Depois de três tentativas:' },
       { de: 'clinica', texto: t('handoffSemTriagem') },
-      { de: 'nota', texto: 'Paciente que volta e cai com quem o atendeu:' },
+      { de: 'nota', texto: 'Cliente que volta e cai com quem o atendeu:' },
       { de: 'clinica', texto: t('retornoAoAtendente', { atendente: 'Ana' }) },
     ];
   }
@@ -147,8 +151,12 @@ function montarCena(
     { de: 'paciente', texto: fixos.botoesConsentimento[0] ?? 'Aceito' },
     { de: 'clinica', texto: t('perguntaNome') },
     { de: 'paciente', texto: NOME },
-    { de: 'clinica', texto: t('perguntaIdade', { nome: NOME }) },
-    { de: 'paciente', texto: '34' },
+    ...(roteiro.perguntarIdade
+      ? ([
+          { de: 'clinica', texto: t('perguntaIdade', { nome: NOME }) },
+          { de: 'paciente', texto: '34' },
+        ] satisfies Fala[])
+      : []),
     {
       de: 'clinica',
       texto: t('perguntaServico', { nome: NOME }),
