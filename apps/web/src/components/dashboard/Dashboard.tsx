@@ -7,6 +7,7 @@ import type {
   Metricas,
 } from '../../types';
 import { CustoMetaCard } from './CustoMetaCard';
+import { ResumoDoDiaCard } from './ResumoDoDiaCard';
 
 /** Atalhos de periodo: a pergunta da clinica quase sempre e "e neste mes?". */
 const ATALHOS: { rotulo: string; dias: number }[] = [
@@ -83,6 +84,8 @@ export function Dashboard() {
 
   return (
     <div className="container dashboard">
+      <ResumoDoDiaCard />
+
       <section className="card">
         <div className="dashboard-topo">
           <h2>Dashboard</h2>

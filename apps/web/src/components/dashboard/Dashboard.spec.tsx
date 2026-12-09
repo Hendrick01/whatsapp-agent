@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CustoMeta, Metricas } from '../../types';
 import { Dashboard } from './Dashboard';
 
+// O resumo do dia (Lote 2) tem teste proprio; aqui so atrapalharia as chamadas.
+vi.mock('./ResumoDoDiaCard', () => ({ ResumoDoDiaCard: () => null }));
+
 vi.mock('../../lib/api', () => ({
   obterMetricas: vi.fn(),
   definirInvestimento: vi.fn(),

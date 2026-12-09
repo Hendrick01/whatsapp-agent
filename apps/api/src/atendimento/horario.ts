@@ -333,6 +333,17 @@ function instanteLocal(
   return ingenuo - deslocamento(primeiro, fuso);
 }
 
+/**
+ * Meia-noite daquele dia no fuso da clinica (Lote 2): e onde comeca o "dia"
+ * do resumo da supervisao, que nao e o dia do servidor nem o do UTC.
+ */
+export function inicioDoDiaLocal(
+  dia: { ano: number; mes: number; dia: number },
+  fuso: string = FUSO_PADRAO,
+): Date {
+  return new Date(instanteLocal(dia, 0, fuso));
+}
+
 /** Le o JSON guardado na clinica, caindo no default se estiver ausente ou torto. */
 export function horarioDaClinica(valor: unknown): HorarioAtendimento {
   if (!valor || typeof valor !== 'object' || Array.isArray(valor)) {

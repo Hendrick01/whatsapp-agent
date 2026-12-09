@@ -5,6 +5,7 @@ import {
   fusoValido,
   HORARIO_PADRAO,
   horarioDaClinica,
+  inicioDoDiaLocal,
   momentoLocal,
   problemaNoHorario,
   proximaAbertura,
@@ -284,6 +285,28 @@ describe('validacao estrita do horario (Fase 14.5)', () => {
     it('recusa fuso inventado', () => {
       expect(fusoValido('America/Nao_Existe')).toBe(false);
     });
+  });
+});
+
+describe('inicioDoDiaLocal (Lote 2)', () => {
+  it('meia-noite no fuso da clinica', () => {
+    expect(inicioDoDiaLocal({ ano: 2026, mes: 8, dia: 17 })).toEqual(
+      new Date('2026-08-17T03:00:00.000Z'),
+    );
+    expect(
+      inicioDoDiaLocal({ ano: 2026, mes: 8, dia: 17 }, 'America/Manaus'),
+    ).toEqual(new Date('2026-08-17T04:00:00.000Z'));
+  });
+
+  it('acerta o dia em que o horario de verao comeca', () => {
+    // Nova York adianta o relogio as 02:00 de 08/03/2026; a meia-noite ainda
+    // e no horario padrao (UTC-5).
+    expect(
+      inicioDoDiaLocal({ ano: 2026, mes: 3, dia: 8 }, 'America/New_York'),
+    ).toEqual(new Date('2026-03-08T05:00:00.000Z'));
+    expect(
+      inicioDoDiaLocal({ ano: 2026, mes: 3, dia: 9 }, 'America/New_York'),
+    ).toEqual(new Date('2026-03-09T04:00:00.000Z'));
   });
 });
 

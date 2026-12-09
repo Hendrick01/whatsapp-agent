@@ -468,6 +468,31 @@ export interface LinhaDeCusto {
   total: number | null;
 }
 
+/** Resumo do dia para a supervisão (Lote 2). */
+export interface ResumoDoDia {
+  /** `AAAA-MM-DD`, no calendário da clínica. */
+  dia: string;
+  periodo: { de: string; ate: string };
+  /** O dia ainda não acabou: números parciais. */
+  parcial: boolean;
+  leadsNovos: number;
+  atendimento: Metricas['atendimento'];
+  agenda: Metricas['agenda'];
+  equipe: {
+    usuarioId: string;
+    nome: string;
+    respostas: number;
+    conversas: number;
+  }[];
+  perdas: {
+    total: number;
+    porMotivo: { motivo: MotivoPerda | null; total: number }[];
+  };
+  orcamentos: { abertos: number; paraRetomar: number };
+  /** Retrato de agora, não do dia. */
+  esperandoAgora: { conversas: number; desde: string | null };
+}
+
 export interface CustoMeta {
   periodo: { de: string; ate: string };
   cobradas: number;

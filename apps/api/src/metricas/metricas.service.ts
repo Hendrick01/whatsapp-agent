@@ -135,6 +135,27 @@ export class MetricasService {
   }
 
   /**
+   * Leads, atendimento e agenda de um periodo, sem os blocos de conversao e de
+   * campanha: e o que o resumo do dia da supervisao (Lote 2) reaproveita, com
+   * as mesmas definicoes do dashboard.
+   */
+  async doPeriodo(
+    clinicaId: string,
+    periodo: Periodo,
+    agora: Date = new Date(),
+  ): Promise<Pick<Metricas, 'leads' | 'atendimento' | 'agenda'>> {
+    const prisma = this.prisma.paraClinica(clinicaId);
+
+    const [leads, atendimento, agenda] = await Promise.all([
+      this.leads(prisma, periodo),
+      this.atendimento(clinicaId, prisma, periodo, agora),
+      this.agenda(prisma, periodo),
+    ]);
+
+    return { leads, atendimento, agenda };
+  }
+
+  /**
    * "Leads recebidos", "por campanha" e "por cidade" (ETP12).
    *
    * Lead e o cliente criado no periodo — a mesma unidade que a ETP5 cria quando

@@ -4,8 +4,13 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
 import { CampanhaPublica, CampanhasService } from './campanhas.service';
 import { CustoMeta, CustoMetaService } from './custo-meta.service';
-import { InvestimentoDto, PainelDeMetricasDto } from './metricas.dto';
+import {
+  InvestimentoDto,
+  PainelDeMetricasDto,
+  ResumoDoDiaDto,
+} from './metricas.dto';
 import { Metricas, MetricasService } from './metricas.service';
+import { ResumoDoDia, ResumoDoDiaService } from './resumo-do-dia.service';
 
 /** Periodo padrao quando o painel nao manda datas: os ultimos 30 dias. */
 export const DIAS_PADRAO = 30;
@@ -31,7 +36,17 @@ export class MetricasController {
     private readonly metricas: MetricasService,
     private readonly campanhas: CampanhasService,
     private readonly custo: CustoMetaService,
+    private readonly resumo: ResumoDoDiaService,
   ) {}
+
+  /** Resumo de um dia para a supervisao (Lote 2). Sem `dia`, o de ontem. */
+  @Get('metricas/resumo-do-dia')
+  resumoDoDia(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Query() filtros: ResumoDoDiaDto,
+  ): Promise<ResumoDoDia> {
+    return this.resumo.doDia(autor, filtros.dia);
+  }
 
   @Get('metricas')
   painel(

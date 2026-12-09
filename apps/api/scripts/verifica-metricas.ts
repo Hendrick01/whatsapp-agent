@@ -422,6 +422,46 @@ async function main(): Promise<void> {
     `ROI de 100% com 1200 de receita sobre 600 investidos (${campanhaComRoi?.roi})`,
   );
 
+  console.log('\nresumo do dia (Lote 2):');
+  const resumoDeHoje = await chamar<{
+    dia: string;
+    parcial: boolean;
+    leadsNovos: number;
+  }>(sup, 'GET', '/metricas/resumo-do-dia?dia=hoje');
+  conferir(
+    resumoDeHoje.status === 200 &&
+      resumoDeHoje.corpo.parcial === true &&
+      resumoDeHoje.corpo.leadsNovos >= 1,
+    `resumo de hoje sai parcial e conta os leads de teste (${resumoDeHoje.status}, ${resumoDeHoje.corpo.leadsNovos})`,
+  );
+  const resumoDeOntem = await chamar<{ parcial: boolean }>(
+    sup,
+    'GET',
+    '/metricas/resumo-do-dia',
+  );
+  conferir(
+    resumoDeOntem.status === 200 && resumoDeOntem.corpo.parcial === false,
+    `sem dia, resume ontem, ja fechado (${resumoDeOntem.status})`,
+  );
+  const resumoFuturo = await chamar(
+    sup,
+    'GET',
+    '/metricas/resumo-do-dia?dia=2999-01-01',
+  );
+  conferir(
+    resumoFuturo.status === 400,
+    `dia que nao comecou e recusado (${resumoFuturo.status})`,
+  );
+  const resumoNegado = await chamar(
+    atendenteToken,
+    'GET',
+    '/metricas/resumo-do-dia',
+  );
+  conferir(
+    resumoNegado.status === 403,
+    `atendente nao ve o resumo da supervisao (${resumoNegado.status})`,
+  );
+
   console.log('\npermissoes (ETP12):');
   const negado = await chamar(atendenteToken, 'GET', '/metricas');
   conferir(

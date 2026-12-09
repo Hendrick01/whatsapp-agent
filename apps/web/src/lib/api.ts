@@ -12,6 +12,7 @@ import type {
   DesafioDeSegundoFator,
   LogDeAuditoria,
   ResultadoDeLogin,
+  ResumoDoDia,
   SituacaoDoSegundoFator,
   SituacaoLgpd,
   StatusAprovacaoMeta,
@@ -616,6 +617,12 @@ export const obterMetricas = (periodo: {
 };
 
 /** Custo estimado das mensagens na Meta no período (Lote 1). */
+/** Sem `dia`, o servidor resume o "ontem" do calendário da clínica. */
+export const obterResumoDoDia = (dia?: 'hoje' | string): Promise<ResumoDoDia> =>
+  apiFetch(
+    `/api/metricas/resumo-do-dia${dia ? `?dia=${encodeURIComponent(dia)}` : ''}`,
+  );
+
 export const obterCustoMeta = (periodo: {
   de?: string;
   ate?: string;
