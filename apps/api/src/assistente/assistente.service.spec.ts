@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   PapelUsuario,
   Prisma,
@@ -16,7 +20,7 @@ import { NOMES_DAS_CONFIRMACOES } from './assistente';
 import { AssistenteService } from './assistente.service';
 import { ConhecimentosService } from './conhecimentos.service';
 import { EnsinamentosService } from './ensinamentos.service';
-import { ModeloClient } from './modelo.client';
+import { ErroDoModelo, ModeloClient } from './modelo.client';
 
 const CLINICA = 'clinica-1';
 const CONVERSA = 'conversa-1';
@@ -561,5 +565,88 @@ describe('AssistenteService (Lote 3)', () => {
       }),
     );
     expect(itens[0].conhecimentoId).toBe('conhecimento-1');
+  });
+
+  describe('testar no painel (Lote 6)', () => {
+    const CARTAO = {
+      id: 'k1',
+      tipo: 'POLITICA' as const,
+      titulo: 'Formas de pagamento',
+      conteudo: 'Pix e cartão em até 3x.',
+      palavrasChave: ['cartao', 'parcelar'],
+      atualizadoEm: new Date('2026-12-01T00:00:00.000Z'),
+    };
+
+    it('mesmo desligada: so a pergunta vai ao modelo, e nada sai nem fica gravado', async () => {
+      comModo('DESLIGADO');
+      conhecimentos.ativos.mockResolvedValue([CARTAO]);
+      modelo.conversar.mockResolvedValue(
+        respostaDoModelo({
+          resposta: 'Aceitamos Pix e cartão em até 3x.',
+          assunto: 'pagamento',
+        }),
+      );
+
+      const resultado = await service.testar(
+        supervisor,
+        '  Vocês parcelam no cartão? ',
+      );
+
+      const [sistema, ...falas] = modelo.conversar.mock.calls[0][0];
+      expect(falas).toEqual([
+        { role: 'user', content: 'Vocês parcelam no cartão?' },
+      ]);
+      expect(sistema.content).toContain(
+        'Formas de pagamento: Pix e cartão em até 3x.',
+      );
+      expect(resultado).toMatchObject({
+        resposta: 'Aceitamos Pix e cartão em até 3x.',
+        conhecimentos: [
+          { id: 'k1', tipo: 'POLITICA', titulo: 'Formas de pagamento' },
+        ],
+        noFormato: true,
+      });
+      expect(sugestaoDoAssistente.create).not.toHaveBeenCalled();
+      expect(mensagem.create).not.toHaveBeenCalled();
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+    });
+
+    it('diz o que sairia no modo sozinha, e por que nao sairia', async () => {
+      const sairia = await service.testar(
+        supervisor,
+        'Qual o endereço de vocês?',
+      );
+      expect(sairia.sozinha).toEqual({
+        sairia: true,
+        texto: 'Rua das Flores, 100.',
+      });
+
+      modelo.conversar.mockResolvedValue(respostaDoModelo({ saude: true }));
+      const naoSairia = await service.testar(
+        supervisor,
+        'Qual o endereço? Estou com muita dor',
+      );
+      expect(naoSairia.sozinha).toEqual({
+        sairia: false,
+        motivo: 'Assunto de saúde',
+      });
+    });
+
+    it('pergunta vazia, servidor sem modelo ou modelo fora do ar: erro claro', async () => {
+      await expect(service.testar(supervisor, '   ')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+
+      modelo.conversar.mockRejectedValue(new ErroDoModelo('tempo esgotado'));
+      await expect(service.testar(supervisor, 'Oi?')).rejects.toThrow(
+        /não respondeu agora/,
+      );
+
+      modelo.configurado = false;
+      await expect(service.testar(supervisor, 'Oi?')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
   });
 });

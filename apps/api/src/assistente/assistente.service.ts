@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   PapelUsuario,
@@ -25,8 +26,10 @@ import {
   ConfigDoAssistente,
   configGuardada,
   decidir,
+  FalaDaConversa,
   falasParaOModelo,
   instrucoes,
+  LeituraDoModelo,
   lerResposta,
   ModoDoAssistente,
   NOMES_DOS_ASSUNTOS,
@@ -36,10 +39,10 @@ import {
   problemaNaAlteracao,
   TONS,
 } from './assistente';
-import { escolherConhecimentos } from './conhecimento';
+import { escolherConhecimentos, ItemDeConhecimento } from './conhecimento';
 import { ConhecimentosService } from './conhecimentos.service';
 import { EnsinamentosService } from './ensinamentos.service';
-import { ModeloClient } from './modelo.client';
+import { ErroDoModelo, ModeloClient } from './modelo.client';
 
 export interface PainelDoAssistente {
   modo: ModoDoAssistente;
@@ -64,6 +67,26 @@ export interface SugestaoPublica {
   usada: boolean;
   respondida: boolean;
   criadoEm: Date;
+}
+
+/** Lote 6: a pergunta de teste do painel, que não sai nem fica gravada. */
+export const PERGUNTA_DE_TESTE_MAXIMA = 1000;
+
+export interface ResultadoDoTeste {
+  /** O que ela escreveria como sugestão. */
+  resposta: string;
+  /** Os itens da base que foram ao modelo junto com a pergunta. */
+  conhecimentos: Pick<ItemDeConhecimento, 'id' | 'tipo' | 'titulo'>[];
+  /** No modo sozinha: o texto que sairia, ou por que ficaria como sugestão. */
+  sozinha: { sairia: true; texto: string } | { sairia: false; motivo: string };
+  noFormato: boolean;
+  duracaoMs: number;
+}
+
+interface Pensamento {
+  leitura: LeituraDoModelo;
+  conhecimentos: ItemDeConhecimento[];
+  duracaoMs: number;
 }
 
 export interface Comparacao {
@@ -293,63 +316,29 @@ export class AssistenteService {
       return { feita: false, motivo: 'Sugestão já feita' };
     }
 
-    const [clinica, roteiro, falas, base, ensinamentos] = await Promise.all([
-      this.prisma.clinica.findUniqueOrThrow({
-        where: { id: clinicaId },
-        select: { nome: true },
-      }),
-      this.roteiro.doBot(clinicaId),
-      prisma.mensagem.findMany({
-        where: { conversaId },
-        orderBy: { enviadaEm: 'desc' },
-        take: FALAS_LIDAS,
-        select: {
-          remetente: true,
-          tipo: true,
-          texto: true,
-          statusEntrega: true,
-        },
-      }),
-      this.conhecimentos.ativos(clinicaId),
-      this.ensinamentos.ativos(clinicaId),
-    ]);
+    const falas = await prisma.mensagem.findMany({
+      where: { conversaId },
+      orderBy: { enviadaEm: 'desc' },
+      take: FALAS_LIDAS,
+      select: {
+        remetente: true,
+        tipo: true,
+        texto: true,
+        statusEntrega: true,
+      },
+    });
 
-    // Lote 6: o que a base sabe sobre o que o cliente acabou de perguntar.
-    // As duas últimas falas dele, para "e no cartão?" depois de "quanto custa".
-    const doCliente = falas
-      .filter((fala) => fala.remetente === RemetenteMensagem.CLIENTE)
-      .slice(0, 2)
-      .map((fala) => fala.texto ?? '')
-      .join(' ');
-    const conhecimentos = escolherConhecimentos(doCliente, base).map(
-      ({ item }) => item,
+    const { leitura, duracaoMs } = await this.pensar(
+      clinicaId,
+      config,
+      falas.reverse().map((fala) => ({
+        remetente: fala.remetente,
+        tipo: fala.tipo,
+        texto: fala.texto,
+        interna: fala.statusEntrega === StatusEntrega.INTERNA,
+      })),
     );
 
-    const inicio = Date.now();
-    const conteudo = await this.modelo.conversar([
-      {
-        role: 'system',
-        content: instrucoes({
-          empresa: clinica.nome,
-          perfil: config.perfil,
-          fatos: config.fatos,
-          servicos: roteiro.servicos.map((s) => s.titulo),
-          conhecimentos,
-          ensinamentos,
-        }),
-      },
-      ...falasParaOModelo(
-        falas.reverse().map((fala) => ({
-          remetente: fala.remetente,
-          tipo: fala.tipo,
-          texto: fala.texto,
-          interna: fala.statusEntrega === StatusEntrega.INTERNA,
-        })),
-      ),
-    ]);
-    const duracaoMs = Date.now() - inicio;
-
-    const leitura = lerResposta(conteudo);
     const sozinhasNasUltimas24h = await prisma.sugestaoDoAssistente.count({
       where: {
         conversaId,
@@ -540,6 +529,128 @@ export class AssistenteService {
   }
 
   /** Sugestão ao lado do que a equipe respondeu, para decidir se sobe o degrau. */
+  /**
+   * O mesmo caminho da conversa de verdade, do contexto à leitura do modelo,
+   * com as falas em ordem (a mais antiga primeiro).
+   */
+  private async pensar(
+    clinicaId: string,
+    config: ConfigDoAssistente,
+    falas: FalaDaConversa[],
+  ): Promise<Pensamento> {
+    const [clinica, roteiro, base, ensinamentos] = await Promise.all([
+      this.prisma.clinica.findUniqueOrThrow({
+        where: { id: clinicaId },
+        select: { nome: true },
+      }),
+      this.roteiro.doBot(clinicaId),
+      this.conhecimentos.ativos(clinicaId),
+      this.ensinamentos.ativos(clinicaId),
+    ]);
+
+    // Lote 6: o que a base sabe sobre o que o cliente acabou de perguntar.
+    // As duas últimas falas dele, para "e no cartão?" depois de "quanto custa".
+    const doCliente = falas
+      .filter((fala) => fala.remetente === RemetenteMensagem.CLIENTE)
+      .slice(-2)
+      .map((fala) => fala.texto ?? '')
+      .join(' ');
+    const conhecimentos = escolherConhecimentos(doCliente, base).map(
+      ({ item }) => item,
+    );
+
+    const inicio = Date.now();
+    const conteudo = await this.modelo.conversar([
+      {
+        role: 'system',
+        content: instrucoes({
+          empresa: clinica.nome,
+          perfil: config.perfil,
+          fatos: config.fatos,
+          servicos: roteiro.servicos.map((s) => s.titulo),
+          conhecimentos,
+          ensinamentos,
+        }),
+      },
+      ...falasParaOModelo(falas),
+    ]);
+
+    return {
+      leitura: lerResposta(conteudo),
+      conhecimentos,
+      duracaoMs: Date.now() - inicio,
+    };
+  }
+
+  /**
+   * Lote 6: testar a secretária pelo painel, antes de ligar. Vale em qualquer
+   * modo, inclusive desligada; nada é enviado nem gravado. Diz também o que
+   * aconteceria no modo sozinha, para ver as travas funcionando.
+   */
+  async testar(
+    autor: UsuarioAutenticado,
+    pergunta: string,
+  ): Promise<ResultadoDoTeste> {
+    const texto = pergunta.trim();
+
+    if (!texto) throw new BadRequestException('Escreva uma pergunta');
+    if (texto.length > PERGUNTA_DE_TESTE_MAXIMA) {
+      throw new BadRequestException(
+        `A pergunta passou de ${PERGUNTA_DE_TESTE_MAXIMA} caracteres`,
+      );
+    }
+    if (!this.modelo.configurado) {
+      throw new ServiceUnavailableException(
+        'O servidor ainda não tem um modelo configurado',
+      );
+    }
+
+    const config = await this.config(autor.clinicaId);
+
+    let pensamento: Pensamento;
+    try {
+      pensamento = await this.pensar(autor.clinicaId, config, [
+        { remetente: 'CLIENTE', tipo: 'TEXTO', texto, interna: false },
+      ]);
+    } catch (erro) {
+      if (erro instanceof ErroDoModelo) {
+        this.logger.warn(`Teste da secretária: ${erro.message}`);
+        throw new ServiceUnavailableException(
+          'O modelo não respondeu agora: tente de novo em instantes',
+        );
+      }
+      throw erro;
+    }
+
+    const { leitura, conhecimentos, duracaoMs } = pensamento;
+    const decisao = decidir({
+      modo: 'SOZINHA',
+      fatos: config.fatos,
+      textoDoPaciente: texto,
+      leitura,
+      conversaComAtendente: false,
+      sozinhasNasUltimas24h: 0,
+    });
+
+    return {
+      resposta: leitura.resposta,
+      conhecimentos: conhecimentos.map(({ id, tipo, titulo }) => ({
+        id,
+        tipo,
+        titulo,
+      })),
+      sozinha:
+        decisao.tipo === 'enviar'
+          ? { sairia: true, texto: decisao.texto }
+          : {
+              sairia: false,
+              motivo: decisao.motivo ?? 'Ficaria como sugestão',
+            },
+      noFormato: leitura.noFormato,
+      duracaoMs,
+    };
+  }
+
   async comparacao(autor: UsuarioAutenticado, dias = 30): Promise<Comparacao> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
     const desde = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);

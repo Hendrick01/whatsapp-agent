@@ -716,6 +716,15 @@ export interface RascunhoDeConhecimento {
   avisos: string[];
 }
 
+/** Pergunta de teste no painel (Lote 6): nada é enviado nem gravado. */
+export interface ResultadoDoTeste {
+  resposta: string;
+  conhecimentos: Pick<Conhecimento, 'id' | 'tipo' | 'titulo'>[];
+  sozinha: { sairia: true; texto: string } | { sairia: false; motivo: string };
+  noFormato: boolean;
+  duracaoMs: number;
+}
+
 /** Como a equipe quer que a secretária atenda (Lote 6). */
 export interface Ensinamento {
   id: string;

@@ -20,6 +20,7 @@ import { RoteiroDoBotCard } from './components/roteiro/RoteiroDoBotCard';
 import { AssistenteCard } from './components/assistente/AssistenteCard';
 import { ConhecimentosCard } from './components/assistente/ConhecimentosCard';
 import { EnsinamentosCard } from './components/assistente/EnsinamentosCard';
+import { TesteDaSecretariaCard } from './components/assistente/TesteDaSecretariaCard';
 import { QrCard } from './components/divulgacao/QrCard';
 import { TemplatesCard } from './components/templates/TemplatesCard';
 import { UsuariosCard } from './components/UsuariosCard';
@@ -247,6 +248,7 @@ function Diagnostico() {
       {podeVerEquipe && <AssistenteCard />}
       {podeVerEquipe && <ConhecimentosCard />}
       {podeVerEquipe && <EnsinamentosCard />}
+      {podeVerEquipe && <TesteDaSecretariaCard />}
       {podeVerEquipe && <QrCard />}
       <AutomacoesCard />
       {/* Templates ficam ao lado das automacoes porque sao o mesmo assunto: o

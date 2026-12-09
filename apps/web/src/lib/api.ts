@@ -19,6 +19,7 @@ import type {
   DadosDoConhecimento,
   Ensinamento,
   RascunhoDeConhecimento,
+  ResultadoDoTeste,
   AssuntoDoAssistente,
   VersaoDoRoteiro,
   HorarioAtendimento,
@@ -626,6 +627,12 @@ export const rascunhoDeConhecimento = (
 
 export const apagarConhecimento = (id: string): Promise<void> =>
   apiFetch(`/api/assistente/conhecimentos/${id}`, { method: 'DELETE' });
+
+export const testarSecretaria = (pergunta: string): Promise<ResultadoDoTeste> =>
+  apiFetch('/api/assistente/teste', {
+    method: 'POST',
+    body: JSON.stringify({ pergunta }),
+  });
 
 export const listarEnsinamentos = (): Promise<Ensinamento[]> =>
   apiFetch<Ensinamento[]>('/api/assistente/ensinamentos');
