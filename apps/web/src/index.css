@@ -1476,7 +1476,7 @@ audio.anexo {
 }
 
 /* Hover não cobre as linhas marcadas de auditoria: a tinta delas é o dado. */
-.tabela tr:hover:not(.manutencao):not(.ativo) td {
+.tabela tr:hover:not(.manutencao):not(.ativo):not(.acima-do-teto) td {
   background: var(--tinta-hover);
 }
 
@@ -2103,4 +2103,66 @@ audio.anexo {
 
 .qr-link {
   overflow-wrap: anywhere;
+}
+
+/* --- Uso e custo por empresa (Lote 9) ------------------------------------ */
+
+/* Nota explicativa do custo: quebra linha, ao contrario da previa de mensagem. */
+.nota-de-custo {
+  margin: 0.5rem 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.uso-mes {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.25rem 0 1rem;
+}
+
+.uso-mes input {
+  width: auto;
+  margin: 0;
+}
+
+.uso-planilha {
+  margin-left: auto;
+}
+
+/* Tabela larga rola dentro do cartao no celular. So `overflow-x` nao basta:
+   o .container e item flex com margem automatica e cresceria ate a largura
+   minima da tabela. `width: 0` tira essa largura da conta; `min-width: 100%`
+   devolve a largura do cartao. */
+.tabela-rolagem {
+  width: 0;
+  min-width: 100%;
+  overflow-x: auto;
+  margin-top: 1rem;
+}
+
+/* Quem passou do teto fica marcado; o texto "passou do teto" vai junto. */
+.tabela tr.acima-do-teto td {
+  background: var(--tinta-perigo);
+}
+
+.tabela .ruim {
+  color: var(--down);
+}
+
+.tabela tr.uso-detalhe td {
+  background: var(--bg);
+}
+
+.uso-acoes {
+  white-space: nowrap;
+}
+
+.uso-desativada {
+  color: var(--muted);
+}
+
+.uso-teto input {
+  max-width: 12rem;
 }

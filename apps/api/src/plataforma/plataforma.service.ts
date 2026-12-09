@@ -15,6 +15,7 @@ import { HORARIO_PADRAO } from '../atendimento/horario';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { gerarHashSenha } from '../auth/senha';
+import { emReais } from '../metricas/custo-meta';
 import { PrismaService } from '../prisma/prisma.service';
 import { semearPadroesDaEmpresa, slugificar } from './padroes-da-empresa';
 
@@ -33,6 +34,11 @@ export interface EmpresaDaPlataforma {
     /** Se a empresa tem token proprio; o valor nunca sai da API. */
     tokenProprio: boolean;
   };
+  /**
+   * Teto do custo da Meta no mes so desta empresa (Lote 9). Nulo = vale o
+   * `META_ALERTA_CUSTO_MES`; 0 = sem aviso.
+   */
+  tetoCustoMetaMes: number | null;
 }
 
 export interface NovaEmpresa {
@@ -64,6 +70,7 @@ const SELECAO = {
   metaWabaId: true,
   // Lido so para saber se existe: chega cifrado pelo cliente cru e nao sai daqui.
   metaAccessToken: true,
+  tetoCustoMetaMes: true,
   _count: { select: { usuarios: { where: { ativo: true } } } },
 } satisfies Prisma.ClinicaSelect;
 
@@ -83,6 +90,7 @@ function paraEmpresa(linha: LinhaDaEmpresa): EmpresaDaPlataforma {
       wabaId: linha.metaWabaId,
       tokenProprio: Boolean(linha.metaAccessToken),
     },
+    tetoCustoMetaMes: emReais(linha.tetoCustoMetaMes),
   };
 }
 
@@ -305,6 +313,52 @@ export class PlataformaService {
     this.logger.log(
       `Empresa ${atual.nome} (${id}) ${ativa ? 'reativada' : 'desativada'} por ${autor.email}`,
     );
+
+    return this.obter(id);
+  }
+
+  /**
+   * Teto do custo da Meta no mes so desta empresa (Lote 9). `null` volta ao
+   * `META_ALERTA_CUSTO_MES` da plataforma; 0 tira o aviso desta empresa. So
+   * avisa, na Plataforma e no painel da empresa: nada deixa de sair.
+   */
+  async definirTeto(
+    autor: UsuarioAutenticado,
+    id: string,
+    teto: number | null,
+  ): Promise<EmpresaDaPlataforma> {
+    const atual = await this.prisma.clinica.findUnique({
+      where: { id },
+      select: { tetoCustoMetaMes: true },
+    });
+
+    if (!atual) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+
+    const antes = emReais(atual.tetoCustoMetaMes);
+
+    if (antes === teto) {
+      throw new BadRequestException('Nada para alterar');
+    }
+
+    await this.prisma.clinica.update({
+      where: { id },
+      data: { tetoCustoMetaMes: teto },
+    });
+
+    // O valor entra na trilha: e o combinado de cobranca, nao um segredo.
+    await this.auditoria.registrar({
+      clinicaId: id,
+      usuarioId: autor.id,
+      usuarioEmail: autor.email,
+      usuarioPapel: autor.papel,
+      acao: 'Teto do custo da Meta alterado pela plataforma',
+      recurso: 'plataforma',
+      recursoId: id,
+      statusHttp: 200,
+      detalhes: { antes, depois: teto },
+    });
 
     return this.obter(id);
   }

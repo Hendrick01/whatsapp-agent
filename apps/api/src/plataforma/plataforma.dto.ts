@@ -3,12 +3,17 @@ import {
   IsBoolean,
   IsEmail,
   IsEnum,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
+import { FORMATO_DO_MES } from './uso';
 
 /** Ids da Meta sao so digitos. */
 const ID_DA_META = /^\d{5,30}$/;
@@ -18,6 +23,28 @@ const ID_DA_META = /^\d{5,30}$/;
  * token so entra: para tirar, `removerToken`, e a empresa volta a usar o da
  * plataforma.
  */
+/** Mes do uso e custo (Lote 9). Ausente = mes corrente em Sao Paulo. */
+export class UsoDoMesDto {
+  @IsOptional()
+  @Matches(FORMATO_DO_MES, { message: 'Mês no formato AAAA-MM' })
+  mes?: string;
+}
+
+/**
+ * Teto do custo da Meta no mes de uma empresa (Lote 9), em reais. `null` volta
+ * ao padrao da plataforma; 0 tira o aviso desta empresa. Ausente e erro.
+ */
+export class TetoDaEmpresaDto {
+  @ValidateIf((dto: TetoDaEmpresaDto) => dto.teto !== null)
+  @IsNumber(
+    { maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false },
+    { message: 'O teto é um valor em reais, com até 2 casas' },
+  )
+  @Min(0, { message: 'O teto não pode ser negativo' })
+  @Max(99_999_999.99, { message: 'Teto alto demais' })
+  teto!: number | null;
+}
+
 /** Ativar ou desativar uma empresa (Lote 8). */
 export class SituacaoDaEmpresaDto {
   @IsBoolean()

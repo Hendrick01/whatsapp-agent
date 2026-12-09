@@ -212,6 +212,10 @@ model Clinica {
   /// Token da Cloud API so desta empresa (Lote 8), cifrado em repouso. Vazio,
   /// vale o `META_ACCESS_TOKEN` da plataforma. Nenhuma rota devolve este campo.
   metaAccessToken String? @map("meta_access_token")
+  /// Teto do custo da Meta no mes, em reais (Lote 9), definido pelo operador.
+  /// Nulo = vale o META_ALERTA_CUSTO_MES da plataforma; 0 = sem aviso para
+  /// esta empresa. So avisa: nada deixa de sair quando passa.
+  tetoCustoMetaMes Decimal? @map("teto_custo_meta_mes") @db.Decimal(10, 2)
 
   /// Fuso usado para decidir o que e "horario comercial" (ETP11). Sem isso o
   /// servidor em UTC atenderia a clinica tres horas adiantado.

@@ -6,6 +6,7 @@ import type {
   EmpresaDaPlataforma,
   ModeloDoRoteiro,
 } from '../../types';
+import { UsoECusto } from './UsoECusto';
 import { WhatsappDaEmpresa } from './WhatsappDaEmpresa';
 
 const ROTULO_DO_MODELO: Record<ModeloDoRoteiro, string> = {
@@ -135,83 +136,85 @@ export function Plataforma({
         {empresas.length === 0 ? (
           <p className="vazio">Nenhuma empresa cadastrada.</p>
         ) : (
-          <table className="tabela">
-            <thead>
-              <tr>
-                <th>Empresa</th>
-                <th>Endereço</th>
-                <th>Roteiro</th>
-                <th>WhatsApp</th>
-                <th>Usuários ativos</th>
-                <th>Desde</th>
-                <th>Situação</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {empresas.map((empresa) => (
-                <tr key={empresa.id}>
-                  <td>{empresa.nome}</td>
-                  <td>{empresa.slug}</td>
-                  <td>{ROTULO_DO_MODELO[empresa.modeloDoRoteiro]}</td>
-                  <td>
-                    {empresa.whatsapp.phoneNumberId
-                      ? `Ligado (${empresa.whatsapp.phoneNumberId})`
-                      : 'Não ligado'}
-                  </td>
-                  <td>{empresa.usuariosAtivos}</td>
-                  <td>{formatarData(empresa.criadoEm)}</td>
-                  <td>{empresa.ativa ? 'Ativa' : 'Desativada'}</td>
-                  <td>
-                    <button
-                      className="secundario"
-                      aria-label={`WhatsApp de ${empresa.nome}`}
-                      onClick={() => setSelecionada(empresa)}
-                    >
-                      WhatsApp
-                    </button>{' '}
-                    {!empresa.ativa ? (
+          <div className="tabela-rolagem">
+            <table className="tabela">
+              <thead>
+                <tr>
+                  <th>Empresa</th>
+                  <th>Endereço</th>
+                  <th>Roteiro</th>
+                  <th>WhatsApp</th>
+                  <th>Usuários ativos</th>
+                  <th>Desde</th>
+                  <th>Situação</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {empresas.map((empresa) => (
+                  <tr key={empresa.id}>
+                    <td>{empresa.nome}</td>
+                    <td>{empresa.slug}</td>
+                    <td>{ROTULO_DO_MODELO[empresa.modeloDoRoteiro]}</td>
+                    <td>
+                      {empresa.whatsapp.phoneNumberId
+                        ? `Ligado (${empresa.whatsapp.phoneNumberId})`
+                        : 'Não ligado'}
+                    </td>
+                    <td>{empresa.usuariosAtivos}</td>
+                    <td>{formatarData(empresa.criadoEm)}</td>
+                    <td>{empresa.ativa ? 'Ativa' : 'Desativada'}</td>
+                    <td>
                       <button
                         className="secundario"
-                        aria-label={`Reativar ${empresa.nome}`}
-                        disabled={ocupado}
-                        onClick={() => void trocarSituacao(empresa, true)}
+                        aria-label={`WhatsApp de ${empresa.nome}`}
+                        onClick={() => setSelecionada(empresa)}
                       >
-                        Reativar
-                      </button>
-                    ) : confirmando === empresa.id ? (
-                      <>
+                        WhatsApp
+                      </button>{' '}
+                      {!empresa.ativa ? (
                         <button
-                          className="perigo"
-                          aria-label={`Confirmar: desativar ${empresa.nome}`}
+                          className="secundario"
+                          aria-label={`Reativar ${empresa.nome}`}
                           disabled={ocupado}
-                          onClick={() => void trocarSituacao(empresa, false)}
+                          onClick={() => void trocarSituacao(empresa, true)}
                         >
-                          Confirmar
-                        </button>{' '}
-                        <button
-                          className="secundario"
-                          onClick={() => setConfirmando(null)}
-                        >
-                          Cancelar
+                          Reativar
                         </button>
-                      </>
-                    ) : (
-                      empresa.id !== clinicaDoOperador && (
-                        <button
-                          className="secundario"
-                          aria-label={`Desativar ${empresa.nome}`}
-                          onClick={() => setConfirmando(empresa.id)}
-                        >
-                          Desativar
-                        </button>
-                      )
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      ) : confirmando === empresa.id ? (
+                        <>
+                          <button
+                            className="perigo"
+                            aria-label={`Confirmar: desativar ${empresa.nome}`}
+                            disabled={ocupado}
+                            onClick={() => void trocarSituacao(empresa, false)}
+                          >
+                            Confirmar
+                          </button>{' '}
+                          <button
+                            className="secundario"
+                            onClick={() => setConfirmando(null)}
+                          >
+                            Cancelar
+                          </button>
+                        </>
+                      ) : (
+                        empresa.id !== clinicaDoOperador && (
+                          <button
+                            className="secundario"
+                            aria-label={`Desativar ${empresa.nome}`}
+                            onClick={() => setConfirmando(empresa.id)}
+                          >
+                            Desativar
+                          </button>
+                        )
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {confirmando && (
@@ -238,6 +241,8 @@ export function Plataforma({
           aoFechar={() => setSelecionada(null)}
         />
       )}
+
+      <UsoECusto />
 
       <section className="card">
         <h2>Nova empresa</h2>

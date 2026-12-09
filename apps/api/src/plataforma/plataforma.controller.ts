@@ -8,6 +8,8 @@ import {
   Patch,
   Post,
   Put,
+  Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { Auditar } from '../auditoria/auditoria.decorators';
@@ -15,9 +17,12 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { UsuarioAtual } from '../auth/decorators';
 import { ItemDaConferencia } from '../whatsapp/conferencia-meta';
 import { OperadorGuard } from './operador.guard';
+import { planilhaDoUso } from './planilha-do-uso';
 import {
   NovaEmpresaDto,
   SituacaoDaEmpresaDto,
+  TetoDaEmpresaDto,
+  UsoDoMesDto,
   WhatsappDaEmpresaDto,
 } from './plataforma.dto';
 import {
@@ -25,6 +30,7 @@ import {
   EmpresaDaPlataforma,
   PlataformaService,
 } from './plataforma.service';
+import { UsoDaPlataformaService, UsoDoMes } from './uso.service';
 import { WhatsappDaEmpresaService } from './whatsapp-da-empresa.service';
 
 /**
@@ -39,7 +45,28 @@ export class PlataformaController {
   constructor(
     private readonly plataforma: PlataformaService,
     private readonly whatsapp: WhatsappDaEmpresaService,
+    private readonly uso: UsoDaPlataformaService,
   ) {}
+
+  /** Uso e custo de todas as empresas no mes (Lote 9). */
+  @Get('uso')
+  usoDoMes(@Query() dto: UsoDoMesDto): Promise<UsoDoMes> {
+    return this.uso.doMes(dto.mes);
+  }
+
+  /**
+   * O mesmo uso em planilha (CSV para o Excel em portugues), para cobrar. A
+   * baixa entra na trilha como qualquer leitura da Plataforma.
+   */
+  @Get('uso/planilha')
+  async planilhaDoMes(@Query() dto: UsoDoMesDto): Promise<StreamableFile> {
+    const uso = await this.uso.doMes(dto.mes);
+
+    return new StreamableFile(Buffer.from(planilhaDoUso(uso), 'utf8'), {
+      type: 'text/csv; charset=utf-8',
+      disposition: `attachment; filename="uso-e-custo-${uso.mes}.csv"`,
+    });
+  }
 
   @Get('empresas')
   listar(): Promise<EmpresaDaPlataforma[]> {
@@ -61,6 +88,15 @@ export class PlataformaController {
     @Body() dto: SituacaoDaEmpresaDto,
   ): Promise<EmpresaDaPlataforma> {
     return this.plataforma.alterarSituacao(autor, id, dto.ativa);
+  }
+
+  @Put('empresas/:id/teto')
+  definirTeto(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TetoDaEmpresaDto,
+  ): Promise<EmpresaDaPlataforma> {
+    return this.plataforma.definirTeto(autor, id, dto.teto);
   }
 
   @Put('empresas/:id/whatsapp')

@@ -121,7 +121,8 @@ apps/api                   backend NestJS
   src/kanban               quadro do funil e movimentação de cartão (ETP7)
   src/agenda               agendamentos, comparecimento e cadastro de dentistas
   src/automacoes           as 4 regras da ETP14 e a varredura periódica
-  src/plataforma           área do operador: empresas, WhatsApp de cada uma (Lote 8)
+  src/plataforma           área do operador: empresas, WhatsApp de cada uma (Lote 8),
+                           uso e custo por empresa (Lote 9)
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
@@ -129,7 +130,8 @@ apps/web                   painel React + Vite
   src/components/painel    painel de 3 colunas (ETP6) + presença do atendente
   src/components/kanban    quadro do funil (ETP7)
   src/components/agenda    agenda do dia e marcação a partir da conversa (ETP1)
-  src/components/plataforma  empresas da instalação e o WhatsApp de cada uma (Lote 8)
+  src/components/plataforma  empresas da instalação e o WhatsApp de cada uma (Lote 8),
+                             uso e custo por empresa (Lote 9)
   src/teste/setup.ts       preparo do vitest (jsdom + testing-library)
   src/lib/api.ts           fetch autenticado com refresh automático
   src/contexts             sessão do usuário e conexão Socket.io compartilhada
@@ -165,6 +167,9 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | PATCH  | `/api/plataforma/empresas/:id/situacao` | operador | Ativa ou desativa a empresa               |
 | PUT    | `/api/plataforma/empresas/:id/whatsapp` | operador | Liga número, WABA e token da empresa      |
 | POST   | `/api/plataforma/empresas/:id/whatsapp/conferir` | operador | Confere na Meta com as credenciais dela |
+| PUT    | `/api/plataforma/empresas/:id/teto` | operador | Teto do custo da Meta só da empresa (Lote 9) |
+| GET    | `/api/plataforma/uso?mes=AAAA-MM` | operador | Uso e custo de cada empresa no mês (Lote 9) |
+| GET    | `/api/plataforma/uso/planilha?mes=AAAA-MM` | operador | O mesmo uso em CSV para o Excel (Lote 9) |
 | POST   | `/api/system/queue-ping` | ADMIN             | Enfileira um job de teste                        |
 | GET    | `/api/fila`              | atendimento       | Conversas aguardando, mais antiga primeiro       |
 | GET    | `/api/fila/minhas`       | atendimento       | Minhas conversas + minutos até a auto-liberação  |
@@ -791,6 +796,42 @@ mentira, que cada empresa envia pelo próprio número e com o próprio token.
 `simula:webhook` cria uma segunda empresa temporária e confere que o mesmo
 telefone vira um cliente e uma conversa em cada uma, com o bot de cada empresa
 respondendo na conversa dela.
+
+## Uso e custo por empresa (Lote 9)
+
+Na aba Plataforma, a seção **Uso e custo** mostra o que cada empresa usou no
+mês escolhido e quanto isso custou na Meta: a base para cobrar as empresas e
+decidir quem paga a conta da Meta.
+
+- **O que entra.** Por empresa: conversas abertas no mês, mensagens recebidas,
+  enviadas (aceitas pela Meta) e recusadas; notas internas e envio em curso
+  ficam fora. O custo é a mesma estimativa do painel de cada empresa: as
+  mensagens que a Meta marcou como cobradas, vezes o preço da categoria em
+  `META_PRECO_*`. Mensagem já aceita e ainda sem o `pricing` do callback de
+  status aparece como "aguardando a Meta": o custo pode subir quando ele
+  chegar. O detalhe da empresa abre o custo por categoria.
+- **O mês fecha no fuso de cada empresa.** Uma mensagem às 23:30 do último dia
+  do mês em Manaus é desse mês, mesmo que em São Paulo já seja o seguinte. Sem
+  mês escolhido vale o mês corrente de São Paulo.
+- **Teto.** `META_ALERTA_CUSTO_MES` é o teto padrão. O botão Teto, na linha da
+  empresa, grava um teto só dela: 0 tira o aviso dela, e "Usar o padrão" volta
+  ao do `.env`. Passou do teto, a linha fica marcada aqui e o painel da própria
+  empresa avisa. **Só avisa**: nada deixa de sair.
+- **Planilha.** "Baixar planilha" gera `uso-e-custo-AAAA-MM.csv`, que abre
+  direto no Excel em português (separador `;`, vírgula decimal, UTF-8 com
+  BOM): uma linha por empresa, com mensagens e reais por categoria, teto e se
+  passou dele, e uma linha de total. Empresa desativada continua na planilha
+  do mês em que usou.
+- **É estimativa.** A Meta diz se cobra e em qual categoria, não o valor. Antes
+  de cobrar alguém, confira com a fatura da Meta e com a moeda da WABA
+  (`meta:conferir`).
+- **Trilha.** Ver o uso, baixar a planilha e mudar o teto entram na trilha. A
+  mudança de teto vai para a trilha da empresa com o valor de antes e o de
+  depois: é o combinado de cobrança, não um segredo.
+
+`verifica:tenant` cria uma empresa em São Paulo e outra em Manaus, grava
+mensagens dos dois lados da virada do mês e confere que cada uma conta o mês
+no próprio fuso e contra o próprio teto, sem somar o que é da outra.
 
 ## Testes do painel
 

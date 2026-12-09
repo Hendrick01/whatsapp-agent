@@ -1,28 +1,11 @@
 import { useEffect, useState } from 'react';
 import { obterCustoMeta } from '../../lib/api';
+import {
+  moeda,
+  precoPorMensagem as preco,
+  rotuloDaCategoria as rotulo,
+} from '../../lib/custo';
 import type { CustoMeta } from '../../types';
-
-const CATEGORIAS: Record<string, string> = {
-  marketing: 'Marketing',
-  utility: 'Utilidade',
-  authentication: 'Autenticação',
-  service: 'Atendimento',
-};
-
-const rotulo = (categoria: string): string =>
-  CATEGORIAS[categoria] ?? categoria;
-
-const moeda = (valor: number): string =>
-  valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-
-/** Preço unitário com as três casas que a tabela da Meta usa. */
-const preco = (valor: number): string =>
-  valor.toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 3,
-  });
 
 /**
  * Custo das mensagens na Meta (Lote 1).
@@ -138,7 +121,7 @@ export function CustoMetaCard({ de, ate }: { de: string; ate: string }) {
             </p>
           )}
 
-          <p className="item-previa">
+          <p className="nota-de-custo">
             A Meta informa em cada mensagem se cobra e em qual categoria; o
             preço por mensagem vem da configuração do servidor. Confira com a
             tabela de preços da Meta antes de usar este número para cobrar
