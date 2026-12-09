@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import {
   bancoForaDoAr,
   ESPERA_SUGERIDA_S,
+  motivoDaQueda,
   respostaDeBancoFora,
 } from '../prisma/banco-fora';
 import { UsuarioAutenticado } from '../auth/auth.types';
@@ -73,11 +74,9 @@ export class AuditoriaExceptionFilter extends BaseExceptionFilter {
     if (agora - this.avisouQuedaEm < ESPERA_SUGERIDA_S * 1000) return;
 
     this.avisouQuedaEm = agora;
-    const motivo =
-      excecao instanceof Error
-        ? excecao.message.split('\n')[0]
-        : String(excecao);
-    this.logger.warn(`Postgres indisponivel, respondendo 503: ${motivo}`);
+    this.logger.warn(
+      `Postgres indisponivel, respondendo 503: ${motivoDaQueda(excecao)}`,
+    );
   }
 
   private registrar(excecao: unknown, host: ArgumentsHost): void {

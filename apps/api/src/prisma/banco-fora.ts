@@ -48,6 +48,32 @@ export function bancoForaDoAr(erro: unknown): boolean {
   return false;
 }
 
+/**
+ * Motivo da queda em uma linha, para o log. A mensagem do Prisma comeca com
+ * "Invalid `prisma.x.y()` invocation in", o arquivo e um trecho do codigo; o
+ * motivo de verdade ("Can't reach database server at ...") vem no fim.
+ */
+export function motivoDaQueda(erro: unknown): string {
+  if (!(erro instanceof Error)) return String(erro);
+
+  const linhas = erro.message
+    .split('\n')
+    .map((trecho) => trecho.trim())
+    .filter((trecho) => trecho && !trecho.startsWith('Invalid `'));
+  const linha =
+    linhas.find((trecho) => SINAIS_DE_QUEDA.test(trecho)) ??
+    linhas[linhas.length - 1] ??
+    erro.name;
+  const codigo =
+    erro instanceof Prisma.PrismaClientKnownRequestError
+      ? erro.code
+      : erro instanceof Prisma.PrismaClientInitializationError
+        ? erro.errorCode
+        : undefined;
+
+  return codigo ? `${codigo} ${linha}` : linha;
+}
+
 export function respostaDeBancoFora(): ServiceUnavailableException {
   return new ServiceUnavailableException(
     'O banco de dados não respondeu. Tente de novo em alguns segundos.',
