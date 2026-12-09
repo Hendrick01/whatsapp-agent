@@ -157,9 +157,13 @@ enum EtapaBot {
   AGUARDANDO_NOME
   AGUARDANDO_IDADE
   AGUARDANDO_TRATAMENTO
+  /// Clinica com duas ou mais unidades: qual delas atende (Lote 5).
+  AGUARDANDO_UNIDADE
   /// Triagem terminada; a conversa foi escalada para a fila humana.
   CONCLUIDA
   /// Fora do horario comercial: o bot informou o retorno e encerrou (ETP11).
+  /// Sem uso desde o Lote 5, quando a triagem passou a correr fora do horario
+  /// e a conversa a esperar a abertura na fila; fica pelas conversas antigas.
   ENCERRADA_FORA_DE_HORARIO
 }
 
@@ -231,6 +235,7 @@ model Clinica {
   logsAuditoria      LogAuditoria[]
   acessosManutencao  AcessoManutencao[]
   respostasRapidas   RespostaRapida[]
+  unidades           Unidade[]
   roteiroVersoes     RoteiroVersao[]
   sugestoesDoAssistente SugestaoDoAssistente[]
 
@@ -267,6 +272,11 @@ model Usuario {
   /// Quando o segundo fator foi confirmado. Nulo = 2FA nao ativo (um segredo
   /// gerado mas nunca confirmado nao vale como 2FA).
   totpAtivadoEm DateTime? @map("totp_ativado_em")
+
+  /// Unidades que a pessoa atende (Lote 5, item 22). Vazio = todas. Com
+  /// alguma marcada, ela so ve as conversas dessas unidades e as sem unidade;
+  /// o ADMIN ve todas sempre.
+  unidadeIds String[] @default([]) @map("unidade_ids") @db.Uuid
 
   ultimoLoginEm DateTime? @map("ultimo_login_em")
   criadoEm      DateTime  @default(now()) @map("criado_em")
@@ -312,6 +322,40 @@ model RefreshToken {
 /// "conversoes por dentista" e a maioria dos dentistas nao precisa de login no
 /// painel; quem precisa recebe um usuario com papel DENTISTA e e ligado aqui
 /// por `usuario_id`.
+/// Unidade de uma clinica com mais de um endereco (Lote 5, item 22). Com duas
+/// ou mais ativas, o bot pergunta a unidade na triagem e cada equipe ve so as
+/// suas conversas; com uma ou nenhuma, nada muda. Nao se apaga: desativar
+/// guarda o historico das conversas que ela atendeu.
+model Unidade {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  /// Vira titulo da lista do WhatsApp: ate 24 caracteres.
+  nome     String
+  /// Codigo curto do link da unidade ("centro"). Vai no texto que o link
+  /// deixa pronto, e o bot reconhece na primeira mensagem.
+  codigo   String
+  /// Vira descricao da lista do WhatsApp: ate 72 caracteres.
+  endereco String?
+  /// Ponto no mapa, para indicar a unidade mais perto de quem manda a
+  /// localizacao. Os dois ou nenhum.
+  latitude  Float?
+  longitude Float?
+  ativa     Boolean @default(true)
+  ordem     Int     @default(0)
+
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica   Clinica    @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  conversas Conversa[]
+
+  @@unique([clinicaId, codigo])
+  @@unique([clinicaId, nome])
+  @@index([clinicaId, ativa])
+  @@map("unidades")
+}
+
 model Dentista {
   id        String @id @default(uuid()) @db.Uuid
   clinicaId String @map("clinica_id") @db.Uuid
@@ -581,6 +625,11 @@ model Conversa {
   /// se a amarracao com a campanha falhar, ainda da para reprocessar.
   referral Json?
 
+  /// Unidade da clinica que atende esta conversa (Lote 5, item 22): veio do
+  /// link da unidade, da escolha na triagem ou da localizacao enviada. Nula
+  /// em clinica de uma unidade so e enquanto ninguem escolheu.
+  unidadeId String? @map("unidade_id") @db.Uuid
+
   /// Passo da triagem automatica (ETP11).
   etapaBot EtapaBot @default(NAO_INICIADA) @map("etapa_bot")
   /// Respostas invalidas seguidas na triagem. Depois de algumas, o bot desiste e
@@ -597,7 +646,8 @@ model Conversa {
   /// Quando a conversa saiu do bot e passou a esperar gente (Lote 2): fim da
   /// triagem, ou a chegada do paciente que dispensa triagem. E o inicio do
   /// relogio da primeira resposta. Nulo enquanto esta com o bot, e tambem nas
-  /// que o bot encerrou sozinho (fora do horario, consentimento recusado).
+  /// que o bot encerrou sozinho (consentimento recusado; antes do Lote 5,
+  /// tambem fora do horario).
   escaladaEm DateTime? @map("escalada_em")
 
   /// Momento em que o atendente assumiu (ETP8).
@@ -632,12 +682,14 @@ model Conversa {
   atendente    Usuario?      @relation("ConversasAtendidas", fields: [atendenteId], references: [id], onDelete: SetNull)
   atendenteSugerido Usuario? @relation("ConversasSugeridas", fields: [atendenteSugeridoId], references: [id], onDelete: SetNull)
   campanha     Campanha?     @relation(fields: [campanhaId], references: [id], onDelete: SetNull)
+  unidade      Unidade?      @relation(fields: [unidadeId], references: [id], onDelete: SetNull)
   mensagens    Mensagem[]
   agendamentos Agendamento[]
   sugestoesDoAssistente SugestaoDoAssistente[]
 
   @@index([clinicaId, status, ultimaMensagemEm])
   @@index([clinicaId, atendenteId])
+  @@index([clinicaId, unidadeId])
   @@index([clienteId])
   @@index([clinicaId, criadoEm])
   // Taxa de resposta e primeira resposta do dashboard contam as conversas que

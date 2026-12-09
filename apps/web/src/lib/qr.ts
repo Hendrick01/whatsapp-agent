@@ -21,6 +21,19 @@ export function linkDoNumero(numero: string, mensagem = ''): string {
     : `https://wa.me/${digitos}`;
 }
 
+/**
+ * Mensagem do link de uma unidade (Lote 5): a marca "#codigo" no fim faz o
+ * bot colocar a conversa nessa unidade, sem perguntar.
+ */
+export function mensagemDaUnidade(
+  mensagem: string,
+  codigo: string | null,
+): string {
+  const texto = mensagem.trim();
+
+  return codigo ? `${texto} #${codigo}`.trim() : texto;
+}
+
 export function ehLinkDeCanal(url: string): boolean {
   return /^https:\/\/(www\.)?whatsapp\.com\/channel\/[A-Za-z0-9]{10,40}$/.test(
     url.trim(),

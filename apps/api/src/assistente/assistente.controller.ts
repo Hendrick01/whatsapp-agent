@@ -9,6 +9,7 @@ import {
 import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
+import { UnidadesService } from '../unidades/unidades.service';
 import { AlterarAssistenteDto } from './assistente.dto';
 import {
   AssistenteService,
@@ -23,7 +24,10 @@ import {
  */
 @Controller('assistente')
 export class AssistenteController {
-  constructor(private readonly assistente: AssistenteService) {}
+  constructor(
+    private readonly assistente: AssistenteService,
+    private readonly unidades: UnidadesService,
+  ) {}
 
   @Get()
   @Roles(PapelUsuario.ADMIN, PapelUsuario.SUPERVISOR)
@@ -49,10 +53,12 @@ export class AssistenteController {
   }
 
   @Get('conversas/:conversaId/sugestoes')
-  daConversa(
+  async daConversa(
     @UsuarioAtual() autor: UsuarioAutenticado,
     @Param('conversaId', ParseUUIDPipe) conversaId: string,
   ): Promise<SugestaoPublica[]> {
+    // Sugestoes de conversa de outra unidade ficam de fora (Lote 5).
+    await this.unidades.conferirConversa(autor, conversaId);
     return this.assistente.daConversa(autor, conversaId);
   }
 }

@@ -1,14 +1,18 @@
 import { PapelUsuario } from '@prisma/client';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEmail,
   IsEnum,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   MinLength,
 } from 'class-validator';
 import { SENHA_MAX, SENHA_MIN } from '../auth/auth.dto';
+import { UNIDADES_POR_CLINICA } from '../unidades/unidade';
 
 export class CriarUsuarioDto {
   @IsString()
@@ -28,6 +32,13 @@ export class CriarUsuarioDto {
 
   @IsEnum(PapelUsuario, { message: 'Papel invalido' })
   papel!: PapelUsuario;
+
+  /** Unidades que a pessoa atende (Lote 5). Vazio ou ausente = todas. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(UNIDADES_POR_CLINICA * 2)
+  @IsUUID('all', { each: true, message: 'Unidade invalida' })
+  unidadeIds?: string[];
 }
 
 export class AtualizarUsuarioDto {
@@ -44,4 +55,10 @@ export class AtualizarUsuarioDto {
   @IsOptional()
   @IsBoolean()
   ativo?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(UNIDADES_POR_CLINICA * 2)
+  @IsUUID('all', { each: true, message: 'Unidade invalida' })
+  unidadeIds?: string[];
 }

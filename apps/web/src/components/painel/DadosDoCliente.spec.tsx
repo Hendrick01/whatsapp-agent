@@ -11,6 +11,7 @@ const detalhe: DetalheDaConversa = {
   atendenteId: 'usuario-1',
   assumidaEm: null,
   dentroDaJanela: true,
+  unidade: null,
   cliente: {
     id: 'cliente-1',
     nome: 'Marina Alves',
@@ -41,6 +42,22 @@ describe('DadosDoCliente', () => {
     expect(screen.getByText('Orçamento')).toBeInTheDocument();
     expect(screen.getByLabelText('Nome')).toHaveValue('Marina Alves');
     expect(screen.getByLabelText('Observações')).toHaveValue('Prefere manhã');
+  });
+
+  it('mostra a unidade da conversa so quando ha uma (Lote 5)', () => {
+    const { rerender } = render(
+      <DadosDoCliente detalhe={detalhe} aoSalvar={vi.fn()} />,
+    );
+    expect(screen.queryByText('Unidade')).not.toBeInTheDocument();
+
+    rerender(
+      <DadosDoCliente
+        detalhe={{ ...detalhe, unidade: { id: 'sul', nome: 'Zona Sul' } }}
+        aoSalvar={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Unidade')).toBeInTheDocument();
+    expect(screen.getByText('Zona Sul')).toBeInTheDocument();
   });
 
   it('mostra travessao no lugar de campo vazio', () => {

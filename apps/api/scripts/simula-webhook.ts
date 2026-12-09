@@ -40,6 +40,7 @@ const WAMID_IDADE = `wamid.SIM-IDADE-${EXECUCAO}`;
 const WAMID_TEXTO_LIVRE = `wamid.SIM-LIVRE-${EXECUCAO}`;
 const WAMID_ESCOLHA = `wamid.SIM-ESCOLHA-${EXECUCAO}`;
 const WAMID_FORA = `wamid.SIM-FORA-${EXECUCAO}`;
+const WAMID_FORA_ESCOLHA = `wamid.SIM-FORA-ESCOLHA-${EXECUCAO}`;
 
 /** Toda mensagem que o "paciente" manda nesta execucao, para conferir a dedup. */
 const WAMIDS_DO_PACIENTE = [
@@ -54,6 +55,7 @@ const WAMIDS_DO_PACIENTE = [
   WAMID_TEXTO_LIVRE,
   WAMID_ESCOLHA,
   WAMID_FORA,
+  WAMID_FORA_ESCOLHA,
 ];
 
 /** Horario que cobre o dia inteiro: deixa a simulacao independente da hora atual. */
@@ -729,7 +731,7 @@ async function main(): Promise<void> {
     'contador de tentativas zerado no handoff',
   );
 
-  console.log('\nfora do horario comercial (ETP11):');
+  console.log('\nfora do horario: triagem e fila para a abertura (Lote 5):');
   await prisma.clinica.update({
     where: { id: clinica.id },
     data: { horarioAtendimento: fechadoAgora() },
@@ -746,24 +748,55 @@ async function main(): Promise<void> {
   );
   const foraDoHorario = await conversaDaMensagem(WAMID_FORA);
   conferir(
-    foraDoHorario?.status === StatusConversa.ENCERRADA,
-    `conversa encerrada fora do horario (status ${foraDoHorario?.status})`,
+    foraDoHorario?.status === StatusConversa.BOT,
+    `fora do horario o bot faz a triagem (status ${foraDoHorario?.status})`,
   );
   conferir(
-    foraDoHorario?.etapaBot === 'ENCERRADA_FORA_DE_HORARIO',
-    'etapa registra o encerramento por horario',
+    foraDoHorario?.etapaBot === 'AGUARDANDO_CONSENTIMENTO',
+    'a triagem comeca pelo consentimento, como no horario',
   );
-  conferir(
-    foraDoHorario?.cliente.idade === null &&
-      foraDoHorario?.cliente.tratamento === null,
-    'nenhum dado de triagem foi coletado fora do horario',
-  );
-  const avisoDeHorario = await prisma.mensagem.findFirst({
+  const aberturaDaNoite = await prisma.mensagem.findFirst({
     where: { conversaId: foraDoHorario!.id, remetente: 'BOT' },
   });
   conferir(
-    abrir(avisoDeHorario?.texto)?.includes('fechado') === true,
-    'bot avisou que o atendimento esta fechado',
+    abrir(aberturaDaNoite?.texto)?.includes('fechado') === false,
+    'o bot nao encerra nem pede para escrever de novo',
+  );
+
+  // Atalho ate a lista de servicos: consentimento, nome e idade ja tem o
+  // caminho deles exercido acima, no horario.
+  await prisma.cliente.update({
+    where: { id: foraDoHorario!.cliente.id },
+    data: { consentimentoEm: new Date(), nome: fechar('Joana'), idade: 41 },
+  });
+  await prisma.conversa.update({
+    where: { id: foraDoHorario!.id },
+    data: { etapaBot: 'AGUARDANDO_TRATAMENTO', tentativasBot: 0 },
+  });
+  await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_FORA_ESCOLHA,
+      from: TELEFONE_FORA,
+      timestamp: agora(),
+      type: 'interactive',
+      interactive: {
+        type: 'list_reply',
+        list_reply: { id: 'trat_implante', title: 'Implante' },
+      },
+    }),
+  );
+  const filaDaNoite = await esperarEtapa(foraDoHorario!.id, 'CONCLUIDA');
+  conferir(
+    filaDaNoite?.status === StatusConversa.AGUARDANDO,
+    `terminada a triagem, a conversa espera na fila (status ${filaDaNoite?.status})`,
+  );
+  const passagemDaNoite = await prisma.mensagem.findFirst({
+    where: { conversaId: foraDoHorario!.id, remetente: 'BOT' },
+    orderBy: { enviadaEm: 'desc' },
+  });
+  conferir(
+    abrir(passagemDaNoite?.texto)?.includes('fechado agora') === true,
+    'a passagem para a fila diz que a clinica esta fechada e quando volta',
   );
 
   await prisma.clinica.update({
@@ -934,12 +967,28 @@ async function main(): Promise<void> {
       },
     ],
   });
-  const avulsas = await prisma.webhookEvento.count({
-    where: { tipo: 'OUTRO', payload: { path: ['event'], equals: 'APPROVED' } },
-  });
+  // Desde o Lote 1 a notificacao de template tem tipo proprio, e o payload
+  // guardado e `{ campo, valor }`.
+  // A ingestao grava o evento em segundo plano: espera como os outros.
+  let avulsas = 0;
+  for (let tentativa = 0; tentativa < 40 && avulsas === 0; tentativa += 1) {
+    avulsas = await prisma.webhookEvento.count({
+      where: {
+        tipo: 'TEMPLATE',
+        payload: {
+          path: ['valor', 'message_template_name'],
+          equals: `lembrete_consulta_${EXECUCAO}`,
+        },
+      },
+    });
+
+    if (avulsas === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
   conferir(
-    avulsas >= 1,
-    'aprovacao de template registrada como evento OUTRO (auditoria)',
+    avulsas === 1,
+    'aprovacao de template registrada como evento TEMPLATE (Lote 1)',
   );
 
   console.log('\nlimpeza:');
@@ -973,11 +1022,11 @@ async function main(): Promise<void> {
       OR: [
         { chaveDedup: { contains: EXECUCAO } },
         { waMessageId: { contains: EXECUCAO } },
-        // A chave de um evento OUTRO e um hash, entao a notificacao avulsa e
-        // encontrada pelo nome do template que o proprio simulador gerou.
+        // A chave do evento de template e um hash, entao a notificacao avulsa
+        // e encontrada pelo nome do template que o proprio simulador gerou.
         {
           payload: {
-            path: ['message_template_name'],
+            path: ['valor', 'message_template_name'],
             equals: `lembrete_consulta_${EXECUCAO}`,
           },
         },
@@ -993,7 +1042,7 @@ async function main(): Promise<void> {
           { waMessageId: { contains: EXECUCAO } },
           {
             payload: {
-              path: ['message_template_name'],
+              path: ['valor', 'message_template_name'],
               equals: `lembrete_consulta_${EXECUCAO}`,
             },
           },

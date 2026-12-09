@@ -107,6 +107,9 @@ export function ListaConversas({
                   {item.atendenteSugeridoId === usuarioId && (
                     <span className="etiqueta sugerida">sugerida para você</span>
                   )}
+                  {item.unidade && (
+                    <span className="etiqueta unidade">{item.unidade}</span>
+                  )}
                   <button
                     className="primario pequeno"
                     onClick={(evento) => {
@@ -140,6 +143,9 @@ export function ListaConversas({
                   <span className={`etiqueta ${conversa.status.toLowerCase()}`}>
                     {rotulosDeStatus[conversa.status] ?? conversa.status}
                   </span>
+                  {conversa.unidade && (
+                    <span className="etiqueta unidade">{conversa.unidade}</span>
+                  )}
                   {conversa.naoLidas > 0 && (
                     <span className="badge">{conversa.naoLidas}</span>
                   )}

@@ -8,6 +8,7 @@ vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
   obterDivulgacao: vi.fn(),
   gerarQr: vi.fn(),
+  listarUnidades: vi.fn(),
 }));
 
 const SVG =
@@ -23,6 +24,7 @@ describe('QrCard (Lote 3)', () => {
       url,
       svg: SVG,
     }));
+    vi.mocked(api.listarUnidades).mockResolvedValue([]);
   });
 
   it('usa o numero registrado na Meta, sem deixar editar', async () => {
@@ -126,5 +128,66 @@ describe('QrCard (Lote 3)', () => {
     expect(
       await screen.findByText('A mensagem pronta passa de 200 caracteres'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('QrCard: link por unidade (Lote 5)', () => {
+  const unidade = (id: string, nome: string, codigo: string, ativa = true) => ({
+    id,
+    nome,
+    codigo,
+    endereco: null,
+    latitude: null,
+    longitude: null,
+    ativa,
+    ordem: 0,
+  });
+
+  beforeEach(() => {
+    vi.mocked(api.obterDivulgacao).mockResolvedValue({
+      numero: '551187654321',
+      aviso: null,
+    });
+    vi.mocked(api.gerarQr).mockImplementation(async (url) => ({
+      url,
+      svg: SVG,
+    }));
+  });
+
+  it('com duas unidades, o link da escolhida leva a marca dela', async () => {
+    vi.mocked(api.listarUnidades).mockResolvedValue([
+      unidade('u1', 'Centro', 'centro'),
+      unidade('u2', 'Zona Sul', 'zona-sul'),
+      unidade('u3', 'Antiga', 'antiga', false),
+    ]);
+    render(<QrCard />);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Número')).toHaveValue('551187654321'),
+    );
+
+    const escolha = await screen.findByLabelText('Unidade');
+    expect(screen.queryByRole('option', { name: 'Antiga' })).toBeNull();
+    await userEvent.selectOptions(escolha, 'u2');
+    expect(screen.getByText(/#zona-sul no fim/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Gerar QR' }));
+
+    expect(api.gerarQr).toHaveBeenCalledWith(
+      'https://wa.me/551187654321?text=' +
+        encodeURIComponent(
+          'Olá! Vi o QR da clínica e quero atendimento. #zona-sul',
+        ),
+    );
+  });
+
+  it('com uma unidade so, nao ha escolha', async () => {
+    vi.mocked(api.listarUnidades).mockResolvedValue([
+      unidade('u1', 'Centro', 'centro'),
+    ]);
+    render(<QrCard />);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Número')).toHaveValue('551187654321'),
+    );
+
+    expect(screen.queryByLabelText('Unidade')).not.toBeInTheDocument();
   });
 });

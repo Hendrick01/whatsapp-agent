@@ -24,11 +24,13 @@ const padrao: RoteiroDoBot = {
     nomeInvalido: 'Não entendi o nome.',
     idadeInvalida: 'Responda entre {idadeMinima} e {idadeMaxima}.',
     servicoInvalido: 'Toque em "{rotuloLista}".',
+    perguntaUnidade: '[{nome}, ]qual unidade?',
+    unidadeInvalida: 'Não achei a unidade.',
+    unidadePelaLocalizacao: 'A mais perto é a {unidade}.',
     handoff: 'Pronto[, {nome}]! Já vou te passar.',
     handoffSemTriagem: 'Vou te passar para a equipe.',
+    handoffForaDeHorario: 'Pronto[, {nome}]! A {clinica} volta[ {retorno}].',
     retornoAoAtendente: 'Oi de novo! Já foi para {atendente}.',
-    foraDeHorario: 'A {clinica} volta {retorno}.',
-    foraDeHorarioSemRetorno: 'A {clinica} está fechada.',
   },
   servicos: [
     { id: 'trat_limpeza', titulo: 'Limpeza' },
@@ -105,6 +107,37 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
       within(previa()).getByText(/Oi! Bem-vindo à Clínica Sorriso/),
     ).toBeInTheDocument();
     expect(screen.getByText('Em uso: o roteiro padrão.')).toBeInTheDocument();
+  });
+
+  it('a cena fora do horario mostra a passagem para a fila com o retorno (Lote 5)', async () => {
+    render(<RoteiroDoBotCard />);
+    await screen.findByLabelText('Prévia no celular');
+
+    await userEvent.selectOptions(screen.getByLabelText('Prévia'), 'foraDeHorario');
+
+    expect(
+      within(previa()).getByText(
+        'Pronto, Maria! A Clínica Sorriso volta amanhã às 08:00.',
+      ),
+    ).toBeInTheDocument();
+    // Sem horario calculavel, o trecho do retorno some.
+    expect(
+      within(previa()).getByText('Pronto, Maria! A Clínica Sorriso volta.'),
+    ).toBeInTheDocument();
+  });
+
+  it('a cena de unidades mostra a pergunta, a lista e a escolha pela localizacao (Lote 5)', async () => {
+    render(<RoteiroDoBotCard />);
+    await screen.findByLabelText('Prévia no celular');
+
+    await userEvent.selectOptions(screen.getByLabelText('Prévia'), 'unidades');
+
+    expect(within(previa()).getByText('Maria, qual unidade?')).toBeInTheDocument();
+    expect(within(previa()).getByText('Unidade Centro')).toBeInTheDocument();
+    expect(
+      within(previa()).getByText(/A mais perto é a Unidade Zona Sul./),
+    ).toBeInTheDocument();
+    expect(within(previa()).getByText('Não achei a unidade.')).toBeInTheDocument();
   });
 
   it('salva o rascunho dizendo sobre qual versao editou', async () => {

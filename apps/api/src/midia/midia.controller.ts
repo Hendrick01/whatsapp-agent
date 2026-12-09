@@ -11,6 +11,7 @@ import type { Response } from 'express';
 import { createReadStream } from 'node:fs';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
+import { UnidadesService } from '../unidades/unidades.service';
 import { MidiaService } from './midia.service';
 
 /**
@@ -24,7 +25,10 @@ import { MidiaService } from './midia.service';
  */
 @Controller('mensagens')
 export class MidiaController {
-  constructor(private readonly midia: MidiaService) {}
+  constructor(
+    private readonly midia: MidiaService,
+    private readonly unidades: UnidadesService,
+  ) {}
 
   @Get(':id/arquivo')
   @Roles(PapelUsuario.ADMIN, PapelUsuario.SUPERVISOR, PapelUsuario.ATENDENTE)
@@ -33,7 +37,12 @@ export class MidiaController {
     @Param('id', ParseUUIDPipe) id: string,
     @Res({ passthrough: true }) resposta: Response,
   ): Promise<StreamableFile> {
-    const arquivo = await this.midia.abrir(usuario.clinicaId, id);
+    const arquivo = await this.midia.abrir(
+      usuario.clinicaId,
+      id,
+      // Arquivo de conversa de outra unidade da o mesmo 404 (Lote 5).
+      await this.unidades.filtroDeConversas(usuario),
+    );
 
     resposta.set({
       'Content-Type': arquivo.mime,

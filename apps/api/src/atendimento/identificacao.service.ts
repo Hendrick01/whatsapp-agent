@@ -15,6 +15,7 @@ import {
   OrigemResolvida,
   resolverOrigem,
 } from './origem';
+import { codigoNoTexto } from '../unidades/unidade';
 import { mascararTelefone } from '../logs/mascarar';
 
 export interface ResultadoIdentificacao {
@@ -197,12 +198,22 @@ export class IdentificacaoService {
       orderBy: { ultimaMensagemEm: 'desc' },
     });
 
+    // Unidade da conversa (Lote 5): a do link da unidade, quando a mensagem
+    // traz a marca dele ("#zona-sul"); senao, para quem volta, a da conversa
+    // anterior, se segue ativa. Com ela o bot nao pergunta e a conversa cai
+    // na equipe certa.
+    const doLink = await this.unidadeDoLink(tx, evento.texto);
+    const unidadeId =
+      doLink ??
+      (aberta || !recorrente ? null : await this.unidadeAnterior(tx, cliente.id));
+
     const conversa = aberta
-      ? await this.atualizarConversa(tx, aberta, evento, campanhaId)
+      ? await this.atualizarConversa(tx, aberta, evento, campanhaId, doLink)
       : await tx.conversa.create({
           data: {
             clinicaId,
             clienteId: cliente.id,
+            ...(unidadeId ? { unidadeId } : {}),
             status: precisaTriagem
               ? StatusConversa.BOT
               : StatusConversa.AGUARDANDO,
@@ -251,6 +262,39 @@ export class IdentificacaoService {
     };
   }
 
+  /** Unidade ativa com o codigo marcado no texto do link, se houver. */
+  private async unidadeDoLink(
+    tx: Tx,
+    texto: string | undefined,
+  ): Promise<string | null> {
+    const codigo = codigoNoTexto(texto);
+
+    if (!codigo) {
+      return null;
+    }
+
+    const unidade = await tx.unidade.findFirst({
+      where: { codigo, ativa: true },
+      select: { id: true },
+    });
+
+    return unidade?.id ?? null;
+  }
+
+  /** Unidade ativa da conversa mais recente do paciente que tinha uma. */
+  private async unidadeAnterior(
+    tx: Tx,
+    clienteId: string,
+  ): Promise<string | null> {
+    const anterior = await tx.conversa.findFirst({
+      where: { clienteId, unidade: { is: { ativa: true } } },
+      orderBy: { criadoEm: 'desc' },
+      select: { unidadeId: true },
+    });
+
+    return anterior?.unidadeId ?? null;
+  }
+
   /**
    * Origem e campanha do cliente sao "first touch": nao sobrescrevemos a
    * atribuicao de quem chegou por um anuncio antigo. O que pode ser preenchido e
@@ -288,9 +332,11 @@ export class IdentificacaoService {
       naoLidas: number;
       ultimaMensagemEm: Date | null;
       esperaDesde?: Date | null;
+      unidadeId?: string | null;
     },
     evento: EventoMensagemRecebida,
     campanhaId: string | undefined,
+    unidadeDoLink: string | null = null,
   ) {
     // Paciente que escreve sem ninguem estar devendo resposta abre um ciclo de
     // espera novo (Lote 2). Com o bot, quem responde e a triagem.
@@ -315,6 +361,10 @@ export class IdentificacaoService {
         ...(!conversa.campanhaId && campanhaId ? { campanhaId } : {}),
         ...(!conversa.referral && evento.referral
           ? { referral: evento.referral as Prisma.InputJsonValue }
+          : {}),
+        // Mesma regra para a unidade: o link so preenche a que faltava.
+        ...(!conversa.unidadeId && unidadeDoLink
+          ? { unidadeId: unidadeDoLink }
           : {}),
         ...(abreEspera
           ? {

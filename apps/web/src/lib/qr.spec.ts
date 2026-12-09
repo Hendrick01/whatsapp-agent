@@ -5,6 +5,7 @@ import {
   ladoDoQr,
   linkDoNumero,
   svgComLogo,
+  mensagemDaUnidade,
 } from './qr';
 
 const QR =
@@ -51,5 +52,13 @@ describe('qr (Lote 3)', () => {
 
     expect(svg).not.toContain('<script>');
     expect(svg).toContain('href="data:x&quot;/>&lt;script>"');
+  });
+});
+
+describe('mensagemDaUnidade (Lote 5)', () => {
+  it('poe a marca da unidade no fim, so quando ha unidade', () => {
+    expect(mensagemDaUnidade(' Oi! ', 'centro')).toBe('Oi! #centro');
+    expect(mensagemDaUnidade('Oi!', null)).toBe('Oi!');
+    expect(mensagemDaUnidade('', 'centro')).toBe('#centro');
   });
 });

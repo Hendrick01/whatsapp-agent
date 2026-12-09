@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { MIDIA_QUEUE } from '../queue/queue.constants';
+import { UnidadesModule } from '../unidades/unidades.module';
 import { TranscricaoModule } from '../transcricao/transcricao.module';
 import { EnvioModule } from '../whatsapp/envio.module';
 import { MidiaController } from './midia.controller';
@@ -15,6 +16,7 @@ import { MidiaService } from './midia.service';
     BullModule.registerQueue({ name: MIDIA_QUEUE }),
     EnvioModule,
     TranscricaoModule,
+    UnidadesModule,
   ],
   controllers: [MidiaController],
   providers: [MidiaService, MidiaQueueService, MidiaProcessor],

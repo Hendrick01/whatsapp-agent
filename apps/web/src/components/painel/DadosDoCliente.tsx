@@ -123,6 +123,13 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
           {cliente.campanha && ` · ${cliente.campanha}`}
         </dd>
 
+        {detalhe.unidade && (
+          <>
+            <dt>Unidade</dt>
+            <dd>{detalhe.unidade.nome}</dd>
+          </>
+        )}
+
         <dt>Idade</dt>
         <dd>{cliente.idade ?? '—'}</dd>
 

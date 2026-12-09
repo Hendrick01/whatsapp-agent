@@ -30,6 +30,8 @@ export interface UsuarioPublico {
   precisa2fa: boolean;
   /** Está com senha temporária: precisa trocá-la antes de usar o painel. */
   deveTrocarSenha: boolean;
+  /** Unidades que a pessoa atende (Lote 5). Vazio = todas. */
+  unidadeIds: string[];
 }
 
 /**
@@ -82,6 +84,20 @@ export interface FeriadosDaClinica {
   fechada: string[];
   /** Feriados em que a clínica abre mesmo assim, no mesmo formato. */
   abre: string[];
+}
+
+/** Unidade de uma clínica com mais de um endereço (Lote 5). */
+export interface Unidade {
+  id: string;
+  /** Título na lista do WhatsApp: até 24 caracteres. */
+  nome: string;
+  /** Vai no texto do link da unidade; minúsculo, sem acento. */
+  codigo: string;
+  endereco: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  ativa: boolean;
+  ordem: number;
 }
 
 /** Resposta pronta chamada com /atalho no composer (Lote 2). */
@@ -259,6 +275,8 @@ export interface ResumoDeConversa {
   ultimaMensagemEm: string | null;
   ultimaMensagem: string | null;
   origem: string;
+  /** Unidade da conversa (Lote 5); nula em clínica de uma unidade só. */
+  unidade: string | null;
 }
 
 export interface MensagemDoPainel {
@@ -285,6 +303,8 @@ export interface DetalheDaConversa {
   atendenteId: string | null;
   assumidaEm: string | null;
   dentroDaJanela: boolean;
+  /** Unidade que atende a conversa (Lote 5). */
+  unidade: { id: string; nome: string } | null;
   cliente: {
     id: string;
     nome: string | null;
@@ -317,6 +337,8 @@ export interface ItemDaFila {
   naoLidas: number;
   esperandoDesde: string;
   atendenteSugeridoId: string | null;
+  /** Unidade da conversa (Lote 5). */
+  unidade: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -566,7 +588,10 @@ export type VariavelDoTexto =
   | 'retorno'
   | 'rotuloLista'
   | 'idadeMinima'
-  | 'idadeMaxima';
+  | 'idadeMaxima'
+  | 'unidade'
+  | 'endereco'
+  | 'km';
 
 export type ChaveDeTexto =
   | 'saudacao'
@@ -576,11 +601,13 @@ export type ChaveDeTexto =
   | 'nomeInvalido'
   | 'idadeInvalida'
   | 'servicoInvalido'
+  | 'perguntaUnidade'
+  | 'unidadeInvalida'
+  | 'unidadePelaLocalizacao'
   | 'handoff'
   | 'handoffSemTriagem'
-  | 'retornoAoAtendente'
-  | 'foraDeHorario'
-  | 'foraDeHorarioSemRetorno';
+  | 'handoffForaDeHorario'
+  | 'retornoAoAtendente';
 
 export interface ServicoDoRoteiro {
   id?: string;

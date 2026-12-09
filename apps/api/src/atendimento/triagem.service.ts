@@ -3,6 +3,15 @@ import { EtapaBot, StatusConversa } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RoteiroDoBot, textoDoBot } from '../roteiro/roteiro';
 import { RoteiroService } from '../roteiro/roteiro.service';
+import {
+  idDaLinha,
+  kmLegivel,
+  maisPerto,
+  normalizarCodigo,
+  ROTULO_LISTA_DE_UNIDADES,
+  unidadeDaLinha,
+} from '../unidades/unidade';
+import { UnidadePublica, UnidadesService } from '../unidades/unidades.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { escolhaPorTexto } from './escolha-digitada';
@@ -23,12 +32,12 @@ import {
 
 export type AcaoTriagem =
   | 'IGNORADO'
-  | 'FORA_DE_HORARIO'
   | 'PEDIU_CONSENTIMENTO'
   | 'CONSENTIMENTO_RECUSADO'
   | 'PERGUNTOU_NOME'
   | 'PERGUNTOU_IDADE'
   | 'PERGUNTOU_SERVICO'
+  | 'PERGUNTOU_UNIDADE'
   | 'ESCALOU';
 
 export interface ResultadoTriagem {
@@ -36,6 +45,18 @@ export interface ResultadoTriagem {
   etapa: EtapaBot;
   /** Escalou sem completar a triagem (paciente nao usou a lista). */
   semTriagem?: boolean;
+  /** Escalou fora do expediente: a equipe responde na abertura (Lote 5). */
+  foraDeHorario?: boolean;
+}
+
+/**
+ * Clinica fechada no momento da mensagem (Lote 5). A triagem corre igual; so
+ * a passagem para a fila muda de texto, dizendo quando a equipe responde.
+ */
+interface Fechamento {
+  clinica: string;
+  /** Proxima abertura, como "amanha as 08:00"; ausente quando nao da para calcular. */
+  retorno?: string;
 }
 
 /** Depois disso o bot desiste de insistir e chama um humano. */
@@ -50,9 +71,13 @@ export const MAX_TENTATIVAS = 3;
  *     tambem vale quando casa com uma unica opcao (`escolha-digitada.ts`);
  *     frase livre continua recusada. Nome e idade nao tem alternativa
  *     interativa, entao seguem em texto.
- *   - **Fora do horario comercial** o bot informa quando a clinica volta e encerra
- *     a conversa ali, sem coletar dados. O paciente precisa escrever de novo no
- *     expediente — e ai a Fase 5 abre uma conversa nova.
+ *   - **Fora do horario comercial** a triagem corre igual e a conversa espera a
+ *     abertura na fila (Lote 5; ate entao o bot encerrava e pedia para o
+ *     paciente escrever de novo no expediente).
+ *   - **Clinica com duas ou mais unidades** (Lote 5): depois do servico o bot
+ *     pergunta a unidade, por lista, nome digitado ou localizacao. Pula a
+ *     pergunta quando a conversa ja tem unidade (link da unidade ou
+ *     atendimento anterior).
  *   - **Sempre escala para humano** logo depois da triagem. O bot nao tenta
  *     responder endereco, preco ou convenio na v1.
  *   - Textos, lista de servicos e rotulo da lista vem do roteiro da clinica
@@ -70,6 +95,7 @@ export class TriagemService {
     private readonly prisma: PrismaService,
     private readonly envio: EnvioService,
     private readonly roteiro: RoteiroService,
+    private readonly unidades: UnidadesService,
   ) {}
 
   async processar(
@@ -87,6 +113,7 @@ export class TriagemService {
         status: true,
         etapaBot: true,
         tentativasBot: true,
+        unidadeId: true,
         cliente: {
           select: {
             id: true,
@@ -108,37 +135,14 @@ export class TriagemService {
       };
     }
 
-    const clinica = await this.prisma.clinica.findUniqueOrThrow({
-      where: { id: clinicaId },
-      select: {
-        nome: true,
-        fusoHorario: true,
-        horarioAtendimento: true,
-        feriados: true,
-      },
-    });
-
+    // Fora do expediente a triagem corre igual (Lote 5): o lead da noite chega
+    // triado na abertura, ainda dentro da janela de 24 horas, sem precisar
+    // escrever de novo. So o texto da passagem para a fila muda.
+    const { nome: nomeClinica, fechado } = await this.situacaoDoHorario(
+      clinicaId,
+      agora,
+    );
     const roteiro = await this.roteiro.doBot(clinicaId);
-    const horario = horarioDaClinica(clinica.horarioAtendimento);
-    const feriados = feriadosDaClinica(clinica.feriados);
-
-    if (
-      !estaEmHorarioDeAtendimento(
-        agora,
-        horario,
-        clinica.fusoHorario,
-        feriados,
-      )
-    ) {
-      return this.encerrarForaDeHorario(
-        clinicaId,
-        conversaId,
-        roteiro,
-        clinica.nome,
-        proximaAbertura(agora, horario, clinica.fusoHorario, feriados),
-      );
-    }
-
     const cliente = conversa.cliente;
 
     switch (conversa.etapaBot) {
@@ -151,8 +155,8 @@ export class TriagemService {
           conversaId,
           roteiro,
           cliente,
-          clinica.nome,
-          textoDoBot(roteiro, 'saudacao', { clinica: clinica.nome }),
+          nomeClinica,
+          textoDoBot(roteiro, 'saudacao', { clinica: nomeClinica }),
         );
 
       case EtapaBot.AGUARDANDO_CONSENTIMENTO:
@@ -161,7 +165,8 @@ export class TriagemService {
           conversa,
           evento,
           roteiro,
-          clinica.nome,
+          nomeClinica,
+          fechado,
         );
 
       case EtapaBot.AGUARDANDO_NOME:
@@ -170,20 +175,122 @@ export class TriagemService {
           conversa,
           evento,
           roteiro,
-          clinica.nome,
+          nomeClinica,
+          fechado,
         );
 
       case EtapaBot.AGUARDANDO_IDADE:
-        return this.receberIdade(clinicaId, conversa, evento, roteiro);
+        return this.receberIdade(clinicaId, conversa, evento, roteiro, fechado);
 
       case EtapaBot.AGUARDANDO_TRATAMENTO:
-        return this.receberServico(clinicaId, conversa, evento, roteiro);
+        return this.receberServico(
+          clinicaId,
+          conversa,
+          evento,
+          roteiro,
+          fechado,
+        );
+
+      case EtapaBot.AGUARDANDO_UNIDADE:
+        return this.receberUnidade(
+          clinicaId,
+          conversa,
+          evento,
+          roteiro,
+          fechado,
+        );
 
       default:
         // Estado inesperado (triagem ja concluida com a conversa ainda no bot):
         // escalar e mais seguro do que reiniciar a conversa do zero.
-        return this.escalar(clinicaId, conversaId, roteiro, cliente.nome, true);
+        return this.escalar(
+          clinicaId,
+          conversaId,
+          roteiro,
+          cliente.nome,
+          true,
+          fechado,
+        );
     }
+  }
+
+  /**
+   * Paciente que ja e da casa entra direto na fila, sem bot (ETP1). Fora do
+   * expediente ele recebe o mesmo aviso de quem termina a triagem a noite
+   * (Lote 5); no horario, nada muda. Devolve se avisou.
+   */
+  async avisarSeFechado(
+    clinicaId: string,
+    conversaId: string,
+    agora: Date = new Date(),
+  ): Promise<boolean> {
+    const { fechado } = await this.situacaoDoHorario(clinicaId, agora);
+
+    if (!fechado) return false;
+
+    const conversa = await this.prisma
+      .paraClinica(clinicaId)
+      .conversa.findUnique({
+        where: { id: conversaId },
+        select: { cliente: { select: { nome: true } } },
+      });
+
+    await this.envio.enviarTexto(
+      clinicaId,
+      conversaId,
+      this.textoFechado(
+        await this.roteiro.doBot(clinicaId),
+        fechado,
+        conversa?.cliente.nome ?? null,
+      ),
+    );
+
+    return true;
+  }
+
+  /** Nome da clinica e, quando ela esta fechada agora, quando abre de novo. */
+  private async situacaoDoHorario(
+    clinicaId: string,
+    agora: Date,
+  ): Promise<{ nome: string; fechado: Fechamento | null }> {
+    const clinica = await this.prisma.clinica.findUniqueOrThrow({
+      where: { id: clinicaId },
+      select: {
+        nome: true,
+        fusoHorario: true,
+        horarioAtendimento: true,
+        feriados: true,
+      },
+    });
+
+    const horario = horarioDaClinica(clinica.horarioAtendimento);
+    const feriados = feriadosDaClinica(clinica.feriados);
+
+    if (
+      estaEmHorarioDeAtendimento(agora, horario, clinica.fusoHorario, feriados)
+    ) {
+      return { nome: clinica.nome, fechado: null };
+    }
+
+    return {
+      nome: clinica.nome,
+      fechado: {
+        clinica: clinica.nome,
+        retorno: proximaAbertura(agora, horario, clinica.fusoHorario, feriados),
+      },
+    };
+  }
+
+  private textoFechado(
+    roteiro: RoteiroDoBot,
+    fechado: Fechamento,
+    nome: string | null,
+  ): string {
+    return textoDoBot(roteiro, 'handoffForaDeHorario', {
+      nome: nome ?? undefined,
+      clinica: fechado.clinica,
+      retorno: fechado.retorno,
+    });
   }
 
   /**
@@ -310,6 +417,7 @@ export class TriagemService {
     evento: EventoMensagemRecebida,
     roteiro: RoteiroDoBot,
     nomeClinica: string,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     const prisma = this.prisma.paraClinica(clinicaId);
 
@@ -363,6 +471,7 @@ export class TriagemService {
         roteiro,
         conversa.cliente.nome,
         true,
+        fechado,
       );
     }
 
@@ -390,6 +499,7 @@ export class TriagemService {
     evento: EventoMensagemRecebida,
     roteiro: RoteiroDoBot,
     nomeClinica: string,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     const nome = normalizarNome(evento.texto);
 
@@ -400,6 +510,7 @@ export class TriagemService {
         roteiro,
         textoDoBot(roteiro, 'nomeInvalido'),
         'PERGUNTOU_NOME',
+        fechado,
       );
     }
 
@@ -424,6 +535,7 @@ export class TriagemService {
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
     roteiro: RoteiroDoBot,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     const idade = interpretarIdade(evento.texto);
 
@@ -434,6 +546,7 @@ export class TriagemService {
         roteiro,
         textoDoBot(roteiro, 'idadeInvalida'),
         'PERGUNTOU_IDADE',
+        fechado,
       );
     }
 
@@ -457,6 +570,7 @@ export class TriagemService {
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
     roteiro: RoteiroDoBot,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     // Toque na lista vale pelo id. Texto digitado vale quando casa com uma
     // unica opcao (Lote 2); frase livre e texto ambiguo continuam recusados.
@@ -474,6 +588,7 @@ export class TriagemService {
           roteiro,
           conversa.cliente.nome,
           true,
+          fechado,
         );
       }
 
@@ -491,13 +606,137 @@ export class TriagemService {
       data: { tratamento: servico.titulo },
     });
 
+    // Clinica com duas ou mais unidades (Lote 5): falta saber qual, a nao
+    // ser que a conversa ja tenha chegado com ela.
+    const unidades = conversa.unidadeId
+      ? []
+      : await this.unidades.ativas(clinicaId);
+
+    if (unidades.length >= 2) {
+      return this.perguntarUnidade(
+        clinicaId,
+        conversa.id,
+        roteiro,
+        conversa.cliente.nome,
+        unidades,
+        0,
+      );
+    }
+
+    if (unidades.length === 1) {
+      await this.definirUnidade(clinicaId, conversa.id, unidades[0].id);
+    }
+
     return this.escalar(
       clinicaId,
       conversa.id,
       roteiro,
       conversa.cliente.nome,
       false,
+      fechado,
     );
+  }
+
+  /** Lista das unidades ativas; `tentativas` conta os "nao entendi". */
+  private async perguntarUnidade(
+    clinicaId: string,
+    conversaId: string,
+    roteiro: RoteiroDoBot,
+    nome: string | null,
+    unidades: UnidadePublica[],
+    tentativas: number,
+  ): Promise<ResultadoTriagem> {
+    await this.envio.enviarLista(
+      clinicaId,
+      conversaId,
+      textoDoBot(roteiro, 'perguntaUnidade', { nome: nome ?? undefined }),
+      ROTULO_LISTA_DE_UNIDADES,
+      unidades.map((unidade) => ({
+        id: idDaLinha(unidade.id),
+        titulo: unidade.nome,
+        ...(unidade.endereco ? { descricao: unidade.endereco } : {}),
+      })),
+    );
+
+    await this.prisma.paraClinica(clinicaId).conversa.update({
+      where: { id: conversaId },
+      data: { etapaBot: EtapaBot.AGUARDANDO_UNIDADE, tentativasBot: tentativas },
+    });
+
+    return { acao: 'PERGUNTOU_UNIDADE', etapa: EtapaBot.AGUARDANDO_UNIDADE };
+  }
+
+  /**
+   * Unidade escolhida (Lote 5): toque na lista, nome ou codigo digitado, ou a
+   * localizacao do paciente, que vira a unidade mais perto em linha reta.
+   * Sem entender depois de MAX_TENTATIVAS, passa para a equipe sem unidade:
+   * o atendente pergunta.
+   */
+  private async receberUnidade(
+    clinicaId: string,
+    conversa: ConversaEmTriagem,
+    evento: EventoMensagemRecebida,
+    roteiro: RoteiroDoBot,
+    fechado: Fechamento | null,
+  ): Promise<ResultadoTriagem> {
+    const unidades = await this.unidades.ativas(clinicaId);
+    const nome = conversa.cliente.nome;
+
+    // Desativaram unidades no meio da conversa: com menos de duas, nao ha o
+    // que perguntar.
+    if (unidades.length < 2) {
+      if (unidades.length === 1) {
+        await this.definirUnidade(clinicaId, conversa.id, unidades[0].id);
+      }
+
+      return this.escalar(clinicaId, conversa.id, roteiro, nome, false, fechado);
+    }
+
+    const { unidade, aviso } = escolherUnidade(evento, unidades, roteiro);
+
+    if (!unidade) {
+      if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
+        return this.escalar(clinicaId, conversa.id, roteiro, nome, true, fechado);
+      }
+
+      await this.envio.enviarTexto(
+        clinicaId,
+        conversa.id,
+        textoDoBot(roteiro, 'unidadeInvalida'),
+      );
+
+      return this.perguntarUnidade(
+        clinicaId,
+        conversa.id,
+        roteiro,
+        nome,
+        unidades,
+        conversa.tentativasBot + 1,
+      );
+    }
+
+    await this.definirUnidade(clinicaId, conversa.id, unidade.id);
+
+    return this.escalar(
+      clinicaId,
+      conversa.id,
+      roteiro,
+      nome,
+      false,
+      fechado,
+      aviso,
+    );
+  }
+
+  private async definirUnidade(
+    clinicaId: string,
+    conversaId: string,
+    unidadeId: string,
+  ): Promise<void> {
+    await this.prisma.paraClinica(clinicaId).conversa.update({
+      where: { id: conversaId },
+      data: { unidadeId },
+    });
   }
 
   /** Reenvia a lista mantendo a contagem de tentativas. */
@@ -534,6 +773,7 @@ export class TriagemService {
     roteiro: RoteiroDoBot,
     texto: string,
     acao: AcaoTriagem,
+    fechado: Fechamento | null,
   ): Promise<ResultadoTriagem> {
     if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {
       return this.escalar(
@@ -542,6 +782,7 @@ export class TriagemService {
         roteiro,
         conversa.cliente.nome,
         true,
+        fechado,
       );
     }
 
@@ -557,6 +798,10 @@ export class TriagemService {
   /**
    * Handoff para a fila humana (ETP8/ETP9). E o unico final feliz da triagem: a
    * ETP11 travou que o bot nao tenta responder duvidas por conta propria.
+   *
+   * Fora do expediente (Lote 5) a conversa entra na fila do mesmo jeito; o
+   * texto diz quando a equipe responde, e o relogio da espera conta so o
+   * expediente, entao ninguem e cobrado pela noite.
    */
   private async escalar(
     clinicaId: string,
@@ -564,15 +809,22 @@ export class TriagemService {
     roteiro: RoteiroDoBot,
     nome: string | null,
     semTriagem: boolean,
+    fechado: Fechamento | null,
+    abertura?: string,
   ): Promise<ResultadoTriagem> {
     const agora = new Date();
 
     await this.envio.enviarTexto(
       clinicaId,
       conversaId,
-      semTriagem
-        ? textoDoBot(roteiro, 'handoffSemTriagem')
-        : textoDoBot(roteiro, 'handoff', { nome: nome ?? undefined }),
+      comAbertura(
+        abertura,
+        fechado
+          ? this.textoFechado(roteiro, fechado, nome)
+          : semTriagem
+            ? textoDoBot(roteiro, 'handoffSemTriagem')
+            : textoDoBot(roteiro, 'handoff', { nome: nome ?? undefined }),
+      ),
     );
 
     await this.prisma.paraClinica(clinicaId).conversa.update({
@@ -592,48 +844,14 @@ export class TriagemService {
     this.logger.log(
       `Conversa ${conversaId} escalada para a fila${
         semTriagem ? ' sem completar a triagem' : ''
-      }`,
-    );
-
-    return { acao: 'ESCALOU', etapa: EtapaBot.CONCLUIDA, semTriagem };
-  }
-
-  private async encerrarForaDeHorario(
-    clinicaId: string,
-    conversaId: string,
-    roteiro: RoteiroDoBot,
-    nomeClinica: string,
-    retorno: string | undefined,
-  ): Promise<ResultadoTriagem> {
-    await this.envio.enviarTexto(
-      clinicaId,
-      conversaId,
-      retorno
-        ? textoDoBot(roteiro, 'foraDeHorario', {
-            clinica: nomeClinica,
-            retorno,
-          })
-        : textoDoBot(roteiro, 'foraDeHorarioSemRetorno', {
-            clinica: nomeClinica,
-          }),
-    );
-
-    await this.prisma.paraClinica(clinicaId).conversa.update({
-      where: { id: conversaId },
-      data: {
-        status: StatusConversa.ENCERRADA,
-        etapaBot: EtapaBot.ENCERRADA_FORA_DE_HORARIO,
-        encerradaEm: new Date(),
-      },
-    });
-
-    this.logger.log(
-      `Conversa ${conversaId} encerrada fora do horario de atendimento`,
+      }${fechado ? ', fora do horario' : ''}`,
     );
 
     return {
-      acao: 'FORA_DE_HORARIO',
-      etapa: EtapaBot.ENCERRADA_FORA_DE_HORARIO,
+      acao: 'ESCALOU',
+      etapa: EtapaBot.CONCLUIDA,
+      semTriagem,
+      ...(fechado ? { foraDeHorario: true } : {}),
     };
   }
 }
@@ -642,6 +860,7 @@ interface ConversaEmTriagem {
   id: string;
   etapaBot: EtapaBot;
   tentativasBot: number;
+  unidadeId: string | null;
   cliente: {
     id: string;
     nome: string | null;
@@ -691,4 +910,50 @@ export function interpretarIdade(texto: string | undefined): number | undefined 
  */
 function comAbertura(abertura: string | undefined, texto: string): string {
   return abertura ? `${abertura}\n\n${texto}` : texto;
+}
+
+/**
+ * Qual unidade a resposta aponta (Lote 5). A localizacao tambem devolve o
+ * aviso de qual ficou mais perto, que sai no balao da passagem para a fila.
+ */
+export function escolherUnidade(
+  evento: EventoMensagemRecebida,
+  unidades: UnidadePublica[],
+  roteiro: RoteiroDoBot,
+): { unidade?: UnidadePublica; aviso?: string } {
+  const daLinha = unidadeDaLinha(evento.respostaId);
+
+  if (daLinha) {
+    return { unidade: unidades.find((unidade) => unidade.id === daLinha) };
+  }
+
+  const { latitude, longitude } = evento.localizacao ?? {};
+
+  if (latitude !== undefined && longitude !== undefined) {
+    const perto = maisPerto(unidades, { latitude, longitude });
+
+    return perto
+      ? {
+          unidade: perto.unidade,
+          aviso: textoDoBot(roteiro, 'unidadePelaLocalizacao', {
+            unidade: perto.unidade.nome,
+            endereco: perto.unidade.endereco ?? undefined,
+            km: kmLegivel(perto.km),
+          }),
+        }
+      : {};
+  }
+
+  // O codigo do link ("zona-sul") tambem vale digitado.
+  const codigo = normalizarCodigo(evento.texto ?? '');
+  const peloCodigo = unidades.find((unidade) => unidade.codigo === codigo);
+
+  return {
+    unidade:
+      peloCodigo ??
+      escolhaPorTexto(
+        evento.texto,
+        unidades.map((unidade) => ({ ...unidade, titulo: unidade.nome })),
+      ),
+  };
 }

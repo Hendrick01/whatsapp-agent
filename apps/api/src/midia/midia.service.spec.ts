@@ -21,7 +21,8 @@ describe('MidiaService (Fase 15)', () => {
     findMany: jest.fn(),
     update: jest.fn(),
   };
-  const prisma = { paraClinica: () => ({ mensagem }) };
+  const conversa = { count: jest.fn() };
+  const prisma = { paraClinica: () => ({ mensagem, conversa }) };
   const meta = { baixarMidia: jest.fn() };
 
   const criar = (tamanhoMaximoMb = 25) =>
@@ -256,6 +257,30 @@ describe('MidiaService (Fase 15)', () => {
       await expect(criar().abrir(CLINICA, 'm1')).rejects.toThrow(
         NotFoundException,
       );
+    });
+
+    it('arquivo de conversa de outra unidade da o mesmo 404 (Lote 5)', async () => {
+      const soSul = { OR: [{ unidadeId: null }, { unidadeId: { in: ['sul'] } }] };
+      mensagem.findUnique.mockResolvedValue({
+        id: 'm1',
+        conversaId: 'conv-norte',
+        arquivoUrl: 'clinica-1/2026-08/a.pdf',
+        arquivoMime: 'application/pdf',
+        arquivoNome: 'exame.pdf',
+      });
+      conversa.count.mockResolvedValue(0);
+
+      await expect(criar().abrir(CLINICA, 'm1', soSul)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(conversa.count).toHaveBeenCalledWith({
+        where: { id: 'conv-norte', AND: [soSul] },
+      });
+
+      conversa.count.mockResolvedValue(1);
+      await expect(criar().abrir(CLINICA, 'm1', soSul)).resolves.toMatchObject({
+        nome: 'exame.pdf',
+      });
     });
 
     it('recusa caminho que aponta para fora da pasta', async () => {

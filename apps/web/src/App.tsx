@@ -15,6 +15,7 @@ import { ConfiguracaoDaClinica } from './components/clinica/ConfiguracaoDaClinic
 import { Seguranca } from './components/seguranca/Seguranca';
 import { TrocarSenha } from './components/seguranca/TrocarSenha';
 import { RespostasRapidasCard } from './components/respostas/RespostasRapidasCard';
+import { UnidadesCard } from './components/unidades/UnidadesCard';
 import { RoteiroDoBotCard } from './components/roteiro/RoteiroDoBotCard';
 import { AssistenteCard } from './components/assistente/AssistenteCard';
 import { QrCard } from './components/divulgacao/QrCard';
@@ -249,6 +250,9 @@ function Diagnostico() {
           das quatro regras da ETP14 nao disparam. */}
       {podeVerEquipe && <TemplatesCard />}
       {podeVerEquipe && <RespostasRapidasCard />}
+      {/* Unidades antes da Equipe: e na Equipe que cada pessoa e ligada a
+          uma unidade (Lote 5). */}
+      {podeVerEquipe && <UnidadesCard ehAdmin={usuario?.papel === 'ADMIN'} />}
       {podeVerEquipe && <UsuariosCard ehAdmin={usuario?.papel === 'ADMIN'} />}
       <QueueCard
         socketId={socketId}

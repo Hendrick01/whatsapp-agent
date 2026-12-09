@@ -46,7 +46,7 @@ function identificacaoCom(
 
 describe('EntradaService', () => {
   const identificacao = { processarMensagem: jest.fn() };
-  const triagem = { processar: jest.fn() };
+  const triagem = { processar: jest.fn(), avisarSeFechado: jest.fn() };
   const fila = { sugerirAtendente: jest.fn(), sugerirNoRetorno: jest.fn() };
   const midia = { enfileirar: jest.fn() };
   const envio = { enviarTexto: jest.fn() };
@@ -71,6 +71,7 @@ describe('EntradaService', () => {
       acao: 'PERGUNTOU_SERVICO',
       etapa: EtapaBot.AGUARDANDO_TRATAMENTO,
     });
+    triagem.avisarSeFechado.mockResolvedValue(false);
   });
 
   describe('paciente que volta (Lote 2)', () => {
@@ -200,6 +201,31 @@ describe('EntradaService', () => {
     await service.processarMensagem(CLINICA, evento);
 
     expect(fila.sugerirAtendente).toHaveBeenCalledWith(CLINICA, 'conversa-1');
+    // Fora do expediente ele fica sabendo quando a equipe responde (Lote 5).
+    expect(triagem.avisarSeFechado).toHaveBeenCalledWith(CLINICA, 'conversa-1');
+  });
+
+  it('falha no aviso de fora do horario nao derruba a entrada (Lote 5)', async () => {
+    identificacao.processarMensagem.mockResolvedValue(
+      identificacaoCom({ statusConversa: StatusConversa.AGUARDANDO }),
+    );
+    triagem.avisarSeFechado.mockRejectedValue(new Error('Meta fora'));
+
+    await expect(
+      service.processarMensagem(CLINICA, evento),
+    ).resolves.toBeDefined();
+  });
+
+  it('so avisa fora do horario quem chega agora, nao quem ja estava na fila', async () => {
+    identificacao.processarMensagem.mockResolvedValue({
+      ...identificacaoCom({ statusConversa: StatusConversa.AGUARDANDO }),
+      novaConversa: false,
+    });
+    fila.sugerirNoRetorno.mockResolvedValue(null);
+
+    await service.processarMensagem(CLINICA, evento);
+
+    expect(triagem.avisarSeFechado).not.toHaveBeenCalled();
   });
 
   it('sugere atendente quando a triagem escala para a fila', async () => {

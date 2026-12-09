@@ -45,6 +45,8 @@ export interface UsuarioPublico {
   precisa2fa: boolean;
   /** Está com senha temporária: precisa trocá-la antes de usar o sistema. */
   deveTrocarSenha: boolean;
+  /** Unidades que a pessoa atende (Lote 5). Vazio = todas. */
+  unidadeIds: string[];
 }
 
 /**

@@ -5,6 +5,7 @@ import { TemplatesModule } from '../templates/templates.module';
 import { EnvioModule } from '../whatsapp/envio.module';
 import { MidiaModule } from '../midia/midia.module';
 import { ConversasController } from './conversas.controller';
+import { UnidadesModule } from '../unidades/unidades.module';
 import { ConversasService } from './conversas.service';
 
 /** Painel de conversas (ETP6): leitura das tres colunas e resposta ao paciente. */
@@ -17,6 +18,7 @@ import { ConversasService } from './conversas.service';
     TemplatesModule,
     MidiaModule,
     AssistenteModule,
+    UnidadesModule,
   ],
   controllers: [ConversasController],
   providers: [ConversasService],

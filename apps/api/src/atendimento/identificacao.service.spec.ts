@@ -35,6 +35,7 @@ describe('IdentificacaoService', () => {
   const mensagem = { findUnique: jest.fn(), create: jest.fn() };
   const campanha = { findUnique: jest.fn(), upsert: jest.fn() };
   const webhookEvento = { update: jest.fn() };
+  const unidade = { findFirst: jest.fn() };
 
   const escopado = {
     cliente,
@@ -42,6 +43,7 @@ describe('IdentificacaoService', () => {
     mensagem,
     campanha,
     webhookEvento,
+    unidade,
     $transaction: (fn: (tx: unknown) => unknown) => fn(escopado),
   };
   const prisma = { paraClinica: jest.fn(() => escopado) };
@@ -320,6 +322,66 @@ describe('IdentificacaoService', () => {
 
       expect(resultado.statusConversa).toBe(StatusConversa.BOT);
     });
+
+    it('fica na unidade ativa da conversa anterior (Lote 5)', async () => {
+      cliente.findUnique.mockResolvedValue(cadastrado);
+      conversa.findFirst
+        .mockResolvedValueOnce(null) // nenhuma aberta
+        .mockResolvedValueOnce({ unidadeId: 'unidade-sul' });
+
+      await service.processarMensagem(CLINICA, evento());
+
+      expect(conversa.findFirst).toHaveBeenLastCalledWith({
+        where: { clienteId: 'cliente-9', unidade: { is: { ativa: true } } },
+        orderBy: { criadoEm: 'desc' },
+        select: { unidadeId: true },
+      });
+      expect(conversa.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ unidadeId: 'unidade-sul' }),
+        }),
+      );
+    });
+
+    it('a marca do link da unidade vale mais que a conversa anterior', async () => {
+      cliente.findUnique.mockResolvedValue(cadastrado);
+      unidade.findFirst.mockResolvedValue({ id: 'unidade-centro' });
+
+      await service.processarMensagem(
+        CLINICA,
+        evento({ texto: 'Olá! Quero atendimento. #centro' }),
+      );
+
+      expect(unidade.findFirst).toHaveBeenCalledWith({
+        where: { codigo: 'centro', ativa: true },
+        select: { id: true },
+      });
+      expect(conversa.findFirst).toHaveBeenCalledTimes(1); // so a aberta
+      expect(conversa.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ unidadeId: 'unidade-centro' }),
+        }),
+      );
+    });
+
+    it('marca de unidade desativada ou que nao existe nao muda nada', async () => {
+      unidade.findFirst.mockResolvedValue(null);
+
+      await service.processarMensagem(CLINICA, evento({ texto: 'Oi #velha' }));
+
+      expect(conversa.create.mock.calls[0][0].data).not.toHaveProperty(
+        'unidadeId',
+      );
+    });
+
+    it('paciente novo nao procura unidade anterior', async () => {
+      await service.processarMensagem(CLINICA, evento());
+
+      expect(conversa.findFirst).toHaveBeenCalledTimes(1);
+      expect(conversa.create.mock.calls[0][0].data).not.toHaveProperty(
+        'unidadeId',
+      );
+    });
   });
 
   describe('conversa em andamento', () => {
@@ -359,6 +421,36 @@ describe('IdentificacaoService', () => {
             ultimaMensagemClienteEm: new Date('2026-08-17T12:00:00.000Z'),
           }),
         }),
+      );
+    });
+
+    it('o link da unidade preenche a unidade que faltava, sem trocar a que ja tinha (Lote 5)', async () => {
+      const aberta = {
+        id: 'conversa-aberta',
+        status: StatusConversa.BOT,
+        campanhaId: null,
+        referral: null,
+        naoLidas: 0,
+        ultimaMensagemEm: new Date('2026-08-17T11:00:00.000Z'),
+        unidadeId: null as string | null,
+      };
+      conversa.findFirst.mockResolvedValue(aberta);
+      conversa.update.mockResolvedValue({ id: 'conversa-aberta' });
+      unidade.findFirst.mockResolvedValue({ id: 'unidade-sul' });
+
+      await service.processarMensagem(CLINICA, evento({ texto: 'Oi #sul' }));
+      expect(conversa.update.mock.calls[0][0].data.unidadeId).toBe(
+        'unidade-sul',
+      );
+
+      conversa.update.mockClear();
+      conversa.findFirst.mockResolvedValue({ ...aberta, unidadeId: 'unidade-centro' });
+      await service.processarMensagem(
+        CLINICA,
+        evento({ texto: 'Oi #sul', waMessageId: 'wamid.Y' }),
+      );
+      expect(conversa.update.mock.calls[0][0].data).not.toHaveProperty(
+        'unidadeId',
       );
     });
 

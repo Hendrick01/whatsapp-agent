@@ -29,7 +29,10 @@ export type VariavelDoTexto =
   | 'retorno'
   | 'rotuloLista'
   | 'idadeMinima'
-  | 'idadeMaxima';
+  | 'idadeMaxima'
+  | 'unidade'
+  | 'endereco'
+  | 'km';
 
 export interface DefinicaoDeTexto {
   rotulo: string;
@@ -106,6 +109,33 @@ export const TEXTOS_EDITAVEIS = {
     variaveis: ['rotuloLista'],
     maximo: AVISO_MAXIMO,
   },
+  perguntaUnidade: {
+    rotulo: 'Pergunta da unidade',
+    quando:
+      'Só em clínica com duas ou mais unidades ativas, depois do serviço, e quando a conversa ainda não tem unidade (link da unidade ou atendimento anterior). Vai junto com o botão "Ver unidades".',
+    padrao:
+      '[{nome}, ]em qual unidade você prefere ser atendido(a)? Toque em "Ver unidades" ou, se preferir, mande sua localização que eu indico a mais perto.',
+    variaveis: ['nome'],
+    maximo: PERGUNTA_MAXIMA,
+  },
+  unidadeInvalida: {
+    rotulo: 'Unidade não entendida',
+    quando:
+      'Quando a resposta não casa com nenhuma unidade; a lista vai de novo logo depois.',
+    padrao:
+      'Não consegui identificar a unidade. Toque em "Ver unidades" e escolha uma, escreva o nome dela ou mande sua localização.',
+    variaveis: [],
+    maximo: AVISO_MAXIMO,
+  },
+  unidadePelaLocalizacao: {
+    rotulo: 'Unidade pela localização',
+    quando:
+      'Quando o paciente manda a localização: a unidade mais perto em linha reta, no mesmo balão da passagem para a equipe. O trecho entre colchetes some quando a unidade não tem endereço.',
+    padrao:
+      'A unidade mais perto de você é a {unidade}[ ({endereco})], a uns {km} km.',
+    variaveis: ['unidade', 'endereco', 'km'],
+    maximo: AVISO_MAXIMO,
+  },
   handoff: {
     rotulo: 'Passagem para a equipe',
     quando: 'Fim da triagem: a conversa entra na fila.',
@@ -123,6 +153,15 @@ export const TEXTOS_EDITAVEIS = {
     variaveis: [],
     maximo: AVISO_MAXIMO,
   },
+  handoffForaDeHorario: {
+    rotulo: 'Passagem fora do horário',
+    quando:
+      'Fim da triagem fora do expediente, ou paciente da casa que escreve com a clínica fechada: a conversa fica na fila para a abertura. {retorno} é a próxima abertura, como "amanhã às 08:00"; o trecho entre colchetes some quando o horário não permite calcular.',
+    padrao:
+      'Pronto[, {nome}]! Sua mensagem ficou registrada. O atendimento da {clinica} está fechado agora[ e volta {retorno}]: nossa equipe responde aqui mesmo assim que abrir, sem você precisar escrever de novo.',
+    variaveis: ['nome', 'clinica', 'retorno'],
+    maximo: AVISO_MAXIMO,
+  },
   retornoAoAtendente: {
     rotulo: 'Paciente que volta',
     quando:
@@ -130,24 +169,6 @@ export const TEXTOS_EDITAVEIS = {
     padrao:
       'Oi de novo! Sua mensagem já foi para {atendente}, que te atendeu da última vez. É só aguardar por aqui.',
     variaveis: ['atendente'],
-    maximo: AVISO_MAXIMO,
-  },
-  foraDeHorario: {
-    rotulo: 'Fora do horário',
-    quando:
-      'Mensagem fora do expediente; {retorno} é o próximo horário de abertura, como "amanhã às 08:00".',
-    padrao:
-      'Olá! Recebi sua mensagem, mas o atendimento da {clinica} está fechado agora. Nossa equipe volta {retorno} — é só me escrever de novo nesse horário que eu já te encaminho.',
-    variaveis: ['clinica', 'retorno'],
-    maximo: AVISO_MAXIMO,
-  },
-  foraDeHorarioSemRetorno: {
-    rotulo: 'Fora do horário, sem previsão',
-    quando:
-      'Mesmo caso, quando o horário cadastrado não permite calcular a volta.',
-    padrao:
-      'Olá! Recebi sua mensagem, mas o atendimento da {clinica} está fechado agora. É só me escrever de novo no horário comercial que eu já te encaminho.',
-    variaveis: ['clinica'],
     maximo: AVISO_MAXIMO,
   },
 } as const satisfies Record<string, DefinicaoDeTexto>;
@@ -211,6 +232,9 @@ const PIOR_CASO: Record<VariavelDoTexto, string> = {
   rotuloLista: 'L'.repeat(20),
   idadeMinima: String(IDADE_MINIMA),
   idadeMaxima: String(IDADE_MAXIMA),
+  unidade: 'U'.repeat(24),
+  endereco: 'E'.repeat(72),
+  km: '9999',
 };
 
 const VARIAVEL = /\{([A-Za-z]+)\}/g;
