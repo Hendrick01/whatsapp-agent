@@ -704,6 +704,14 @@ export interface DadosDoConhecimento {
   ativo?: boolean;
 }
 
+/** Como a equipe quer que a secretária atenda (Lote 6). */
+export interface Ensinamento {
+  id: string;
+  texto: string;
+  ativo: boolean;
+  atualizadoEm: string;
+}
+
 export interface PainelDoAssistente {
   modo: ModoDoAssistente;
   perfil: PerfilDaSecretaria;

@@ -38,6 +38,7 @@ import {
 } from './assistente';
 import { escolherConhecimentos } from './conhecimento';
 import { ConhecimentosService } from './conhecimentos.service';
+import { EnsinamentosService } from './ensinamentos.service';
 import { ModeloClient } from './modelo.client';
 
 export interface PainelDoAssistente {
@@ -128,6 +129,7 @@ export class AssistenteService {
     private readonly envio: EnvioService,
     private readonly realtime: RealtimeGateway,
     private readonly conhecimentos: ConhecimentosService,
+    private readonly ensinamentos: EnsinamentosService,
   ) {}
 
   async config(clinicaId: string): Promise<ConfigDoAssistente> {
@@ -289,7 +291,7 @@ export class AssistenteService {
       return { feita: false, motivo: 'Sugestão já feita' };
     }
 
-    const [clinica, roteiro, falas, base] = await Promise.all([
+    const [clinica, roteiro, falas, base, ensinamentos] = await Promise.all([
       this.prisma.clinica.findUniqueOrThrow({
         where: { id: clinicaId },
         select: { nome: true },
@@ -307,6 +309,7 @@ export class AssistenteService {
         },
       }),
       this.conhecimentos.ativos(clinicaId),
+      this.ensinamentos.ativos(clinicaId),
     ]);
 
     // Lote 6: o que a base sabe sobre o que o cliente acabou de perguntar.
@@ -330,6 +333,7 @@ export class AssistenteService {
           fatos: config.fatos,
           servicos: roteiro.servicos.map((s) => s.titulo),
           conhecimentos,
+          ensinamentos,
         }),
       },
       ...falasParaOModelo(

@@ -11,6 +11,8 @@ import { AssistenteProcessor } from './assistente.processor';
 import { AssistenteService } from './assistente.service';
 import { ConhecimentosController } from './conhecimentos.controller';
 import { ConhecimentosService } from './conhecimentos.service';
+import { EnsinamentosController } from './ensinamentos.controller';
+import { EnsinamentosService } from './ensinamentos.service';
 import { ModeloClient } from './modelo.client';
 
 @Module({
@@ -21,12 +23,17 @@ import { ModeloClient } from './modelo.client';
     RoteiroModule,
     UnidadesModule,
   ],
-  controllers: [AssistenteController, ConhecimentosController],
+  controllers: [
+    AssistenteController,
+    ConhecimentosController,
+    EnsinamentosController,
+  ],
   providers: [
     AssistenteService,
     AssistenteFilaService,
     AssistenteProcessor,
     ConhecimentosService,
+    EnsinamentosService,
     ModeloClient,
   ],
   exports: [AssistenteService, AssistenteFilaService],

@@ -17,6 +17,7 @@ import type {
   PerfilDaSecretaria,
   Conhecimento,
   DadosDoConhecimento,
+  Ensinamento,
   AssuntoDoAssistente,
   VersaoDoRoteiro,
   HorarioAtendimento,
@@ -619,6 +620,29 @@ export const atualizarConhecimento = (
 
 export const apagarConhecimento = (id: string): Promise<void> =>
   apiFetch(`/api/assistente/conhecimentos/${id}`, { method: 'DELETE' });
+
+export const listarEnsinamentos = (): Promise<Ensinamento[]> =>
+  apiFetch<Ensinamento[]>('/api/assistente/ensinamentos');
+
+export const criarEnsinamento = (dados: {
+  texto: string;
+}): Promise<Ensinamento> =>
+  apiFetch('/api/assistente/ensinamentos', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const atualizarEnsinamento = (
+  id: string,
+  dados: { texto?: string; ativo?: boolean },
+): Promise<Ensinamento> =>
+  apiFetch(`/api/assistente/ensinamentos/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const apagarEnsinamento = (id: string): Promise<void> =>
+  apiFetch(`/api/assistente/ensinamentos/${id}`, { method: 'DELETE' });
 
 export const comparacaoDoAssistente = (): Promise<ComparacaoDoAssistente> =>
   apiFetch<ComparacaoDoAssistente>('/api/assistente/comparacao');

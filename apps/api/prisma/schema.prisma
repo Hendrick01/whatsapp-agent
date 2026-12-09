@@ -237,6 +237,7 @@ model Clinica {
   respostasRapidas   RespostaRapida[]
   unidades           Unidade[]
   conhecimentos      Conhecimento[]
+  ensinamentos       Ensinamento[]
   roteiroVersoes     RoteiroVersao[]
   sugestoesDoAssistente SugestaoDoAssistente[]
 
@@ -996,4 +997,25 @@ model Conhecimento {
 
   @@index([clinicaId, ativo])
   @@map("conhecimentos")
+}
+
+/// Como a equipe quer que a secretaria de IA atenda (Lote 6): "pergunte o
+/// nome antes de passar preco", "nao ofereca desconto". Diferente do
+/// conhecimento, todo ensinamento ativo vai ao modelo em toda mensagem, por
+/// isso e curto e tem limite de ativos.
+model Ensinamento {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  /// Ate 300 caracteres.
+  texto String
+  ativo Boolean @default(true)
+
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@index([clinicaId, ativo])
+  @@map("ensinamentos")
 }

@@ -1,5 +1,6 @@
 import { normalizar } from '../atendimento/escolha-digitada';
 import { blocoDeConhecimento, ItemDeConhecimento } from './conhecimento';
+import { blocoDeEnsinamentos } from './ensinamento';
 
 /**
  * Assistente de IA em três degraus (Lote 3, item 18 do comparativo com o guia
@@ -393,6 +394,8 @@ export function instrucoes(entrada: {
   servicos: string[];
   /** Lote 6: só os itens da base que têm a ver com a conversa. */
   conhecimentos?: Pick<ItemDeConhecimento, 'tipo' | 'titulo' | 'conteudo'>[];
+  /** Lote 6: como a equipe quer que ela atenda; todos os ativos. */
+  ensinamentos?: string[];
 }): string {
   const { empresa: nomeDaEmpresa, perfil, fatos, servicos } = entrada;
   const linhasDeFato = NOMES_DOS_ASSUNTOS.map(
@@ -412,6 +415,7 @@ export function instrucoes(entrada: {
     '- Não feche venda, não marque horário e não confirme pagamento: quem faz isso é a equipe.',
     '- Nunca oriente sobre sintoma, dor, diagnóstico, remédio ou urgência. Nesses casos, diga só que uma pessoa da equipe vai responder em instantes.',
     '',
+    ...blocoDeEnsinamentos(entrada.ensinamentos ?? []),
     'Fatos da empresa:',
     linhasDeFato,
     ...(servicos.length ? ['', `Serviços do menu: ${servicos.join(', ')}.`] : []),

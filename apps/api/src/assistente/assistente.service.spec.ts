@@ -15,6 +15,7 @@ import { EnvioService } from '../whatsapp/envio.service';
 import { NOMES_DAS_CONFIRMACOES } from './assistente';
 import { AssistenteService } from './assistente.service';
 import { ConhecimentosService } from './conhecimentos.service';
+import { EnsinamentosService } from './ensinamentos.service';
 import { ModeloClient } from './modelo.client';
 
 const CLINICA = 'clinica-1';
@@ -88,6 +89,7 @@ describe('AssistenteService (Lote 3)', () => {
   const envio = { enviarTexto: jest.fn() };
   const realtime = { broadcastParaClinica: jest.fn() };
   const conhecimentos = { ativos: jest.fn() };
+  const ensinamentos = { ativos: jest.fn() };
 
   let service: AssistenteService;
 
@@ -140,8 +142,10 @@ describe('AssistenteService (Lote 3)', () => {
       envio as unknown as EnvioService,
       realtime as unknown as RealtimeGateway,
       conhecimentos as unknown as ConhecimentosService,
+      ensinamentos as unknown as EnsinamentosService,
     );
     conhecimentos.ativos.mockResolvedValue([]);
+    ensinamentos.ativos.mockResolvedValue([]);
   });
 
   describe('sugerir', () => {
@@ -211,6 +215,24 @@ describe('AssistenteService (Lote 3)', () => {
         '[1] Regra da casa · Como chegar: Ficamos na Rua das Flores, 100.',
       );
       expect(sistema).not.toContain('Troca');
+    });
+
+    it('todo ensinamento ativo vai ao modelo, depois das regras fixas (Lote 6)', async () => {
+      ensinamentos.ativos.mockResolvedValue([
+        'Pergunte o nome do cliente antes de passar preço.',
+        'Não ofereça desconto.',
+      ]);
+
+      await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      expect(ensinamentos.ativos).toHaveBeenCalledWith(CLINICA);
+      const sistema = modelo.conversar.mock.calls[0][0][0].content as string;
+      expect(sistema).toContain(
+        '- Pergunte o nome do cliente antes de passar preço.\n- Não ofereça desconto.',
+      );
+      expect(sistema.indexOf('Não ofereça desconto')).toBeGreaterThan(
+        sistema.indexOf('Nunca oriente sobre sintoma'),
+      );
     });
 
     it('sem conhecimento cadastrado, o modelo sabe que nao sabe', async () => {
