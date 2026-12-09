@@ -177,7 +177,7 @@ export function PainelConversas({
   };
 
   return (
-    <div className="painel">
+    <div className={selecionada ? 'painel com-conversa' : 'painel'}>
       <ListaConversas
         aba={aba}
         aoTrocarAba={setAba}
@@ -202,6 +202,12 @@ export function PainelConversas({
           void enviar(texto, arquivo, sugestaoId)
         }
         sugestoesDoAssistente={sugestoes}
+        aoVoltar={() => {
+          setSelecionada(null);
+          setDetalhe(null);
+          setMensagens([]);
+          setSugestoes([]);
+        }}
         respostasRapidas={respostasRapidas}
         aoEnviarTemplate={() => {
           // O componente de template já enviou; aqui só recarregamos para a

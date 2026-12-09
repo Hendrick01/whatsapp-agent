@@ -59,6 +59,8 @@ interface Props {
   respostasRapidas?: RespostaRapida[];
   /** O que o assistente de IA responderia (Lote 3), como nota da equipe. */
   sugestoesDoAssistente?: SugestaoDoAssistente[];
+  /** Volta à lista no celular, onde o painel mostra uma coluna por vez. */
+  aoVoltar?: () => void;
 }
 
 type ItemDaLinha =
@@ -135,6 +137,7 @@ export function HistoricoDaConversa({
   aoEnviarTemplate,
   respostasRapidas = [],
   sugestoesDoAssistente = [],
+  aoVoltar,
 }: Props) {
   const [texto, setTexto] = useState('');
   const [destaque, setDestaque] = useState(0);
@@ -221,6 +224,16 @@ export function HistoricoDaConversa({
   return (
     <section className="painel-coluna painel-conversa">
       <header className="conversa-topo">
+        {aoVoltar && (
+          <button
+            type="button"
+            className="secundario pequeno voltar-celular"
+            aria-label="Voltar às conversas"
+            onClick={aoVoltar}
+          >
+            ←
+          </button>
+        )}
         <div>
           <strong>{detalhe.cliente.nome ?? detalhe.cliente.telefone}</strong>
           <span className="subtitulo">

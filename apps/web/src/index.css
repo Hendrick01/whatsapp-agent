@@ -875,10 +875,21 @@ audio.anexo {
   }
 }
 
-/* Telas estreitas: menu quebra linha, bolhas ocupam mais da largura. */
+/* Telas estreitas: menu quebra linha, bolhas ocupam mais da largura. No
+   celular (Lote 3) o painel mostra uma coluna por vez: a lista, ou a
+   conversa aberta, com o botão de voltar. */
 @media (max-width: 760px) {
   .painel {
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .painel.com-conversa .painel-lista,
+  .painel:not(.com-conversa) .painel-conversa {
+    display: none;
+  }
+
+  .voltar-celular {
+    display: inline-flex;
   }
 
   .mensagem {
@@ -2001,4 +2012,55 @@ audio.anexo {
   background: rgb(124 92 191 / 10%);
   border-radius: var(--raio-s);
   font-size: 0.8rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Painel no celular (Lote 3, item 23)
+   --------------------------------------------------------------------------- */
+
+/* Só aparece na coluna única do celular (ver o @media de 760px). */
+.voltar-celular {
+  display: none;
+}
+
+/* Com o botão de voltar, o nome do paciente fica colado nele. */
+.voltar-celular + div {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* 16px: abaixo disso o Safari do iPhone dá zoom ao tocar no campo. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* 44px: alvo mínimo de toque (diretriz da Apple, citada no guia). */
+  button,
+  select,
+  input:not([type='checkbox'], [type='radio'], [type='file']) {
+    min-height: 44px;
+  }
+
+  button.pequeno {
+    min-width: 44px;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 22px;
+    height: 22px;
+  }
+
+  label.checkbox,
+  .assistente-modo {
+    min-height: 44px;
+    align-items: center;
+  }
 }

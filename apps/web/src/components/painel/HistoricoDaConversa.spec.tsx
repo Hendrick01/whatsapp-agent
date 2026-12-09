@@ -428,4 +428,15 @@ describe('HistoricoDaConversa', () => {
       'Transcrição · só a equipe vêOi, vocês atendem sábado?',
     );
   });
+
+  it('no celular, o botao de voltar devolve a lista (Lote 3)', async () => {
+    const aoVoltar = vi.fn();
+    montar({ aoVoltar });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Voltar às conversas' }),
+    );
+
+    expect(aoVoltar).toHaveBeenCalled();
+  });
 });
