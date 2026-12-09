@@ -5,6 +5,7 @@ import { AutomacoesCard } from './components/AutomacoesCard';
 import { HealthCard } from './components/HealthCard';
 import { Kanban } from './components/kanban/Kanban';
 import { Lgpd } from './components/lgpd/Lgpd';
+import { Plataforma } from './components/plataforma/Plataforma';
 import { LoginForm } from './components/LoginForm';
 import { Avisos } from './components/painel/Avisos';
 import { FaixaDeAviso } from './components/painel/FaixaDeAviso';
@@ -39,6 +40,7 @@ type Aba =
   | 'agenda'
   | 'dashboard'
   | 'lgpd'
+  | 'plataforma'
   | 'diagnostico';
 
 export function App() {
@@ -161,6 +163,14 @@ function Painel() {
               LGPD
             </button>
           )}
+          {usuario.operador && (
+            <button
+              className={aba === 'plataforma' ? 'aba ativa' : 'aba'}
+              onClick={() => setAba('plataforma')}
+            >
+              Plataforma
+            </button>
+          )}
           <button
             className={aba === 'diagnostico' ? 'aba ativa' : 'aba'}
             onClick={() => setAba('diagnostico')}
@@ -217,8 +227,14 @@ function Painel() {
 
       {usuario.papel === 'ADMIN' && aba === 'lgpd' && <Lgpd />}
 
+      {usuario.operador && aba === 'plataforma' && <Plataforma />}
+
       {(aba === 'diagnostico' ||
-        (!atende && aba !== 'agenda' && aba !== 'dashboard' && aba !== 'lgpd')) && (
+        (!atende &&
+          aba !== 'agenda' &&
+          aba !== 'dashboard' &&
+          aba !== 'lgpd' &&
+          aba !== 'plataforma')) && (
         <Diagnostico />
       )}
     </div>

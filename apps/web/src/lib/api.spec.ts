@@ -21,6 +21,7 @@ const sessao: Sessao = {
     precisa2fa: false,
     deveTrocarSenha: false,
     unidadeIds: [],
+    operador: false,
   },
 };
 

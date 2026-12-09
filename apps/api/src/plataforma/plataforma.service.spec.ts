@@ -1,0 +1,184 @@
+import {
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
+import { ModeloDoRoteiro, PapelUsuario } from '@prisma/client';
+import { AuditoriaService } from '../auditoria/auditoria.service';
+import { UsuarioAutenticado } from '../auth/auth.types';
+import { conferirSenha } from '../auth/senha';
+import { PrismaService } from '../prisma/prisma.service';
+import { TAGS_PADRAO, TEMPLATES_PADRAO } from './padroes-da-empresa';
+import { PlataformaService } from './plataforma.service';
+
+const OPERADOR: UsuarioAutenticado = {
+  id: 'op-1',
+  clinicaId: 'casa-do-operador',
+  papel: PapelUsuario.ADMIN,
+  email: 'dona@plataforma.local',
+};
+
+function linha(extra: Record<string, unknown> = {}) {
+  return {
+    id: 'empresa-nova',
+    nome: 'Padaria São João',
+    slug: 'padaria-sao-joao',
+    ativa: true,
+    modeloDoRoteiro: ModeloDoRoteiro.GERAL,
+    criadoEm: new Date('2026-12-09T12:00:00Z'),
+    metaPhoneNumberId: null,
+    metaWabaId: null,
+    metaAccessToken: null,
+    _count: { usuarios: 1 },
+    ...extra,
+  };
+}
+
+describe('PlataformaService (Lote 8)', () => {
+  const tx = {
+    clinica: {
+      create: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
+    usuario: { create: jest.fn() },
+    campanha: { upsert: jest.fn() },
+    tag: { upsert: jest.fn() },
+    templateMensagem: { upsert: jest.fn() },
+  };
+  const prisma = {
+    clinica: { findMany: jest.fn(), findUnique: jest.fn() },
+    usuario: { findUnique: jest.fn() },
+    $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+  };
+  const auditoria = { registrar: jest.fn() };
+  const service = new PlataformaService(
+    prisma as unknown as PrismaService,
+    auditoria as unknown as AuditoriaService,
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.clinica.findUnique.mockResolvedValue(null);
+    prisma.usuario.findUnique.mockResolvedValue(null);
+    tx.clinica.create.mockResolvedValue({ id: 'empresa-nova' });
+    tx.clinica.findUniqueOrThrow.mockResolvedValue(linha());
+  });
+
+  it('lista as empresas sem nunca devolver o token', async () => {
+    prisma.clinica.findMany.mockResolvedValue([
+      linha({
+        metaPhoneNumberId: '1098',
+        metaWabaId: '2001',
+        metaAccessToken: 'enc:v1:abc',
+        _count: { usuarios: 3 },
+      }),
+    ]);
+
+    const [empresa] = await service.listar();
+
+    expect(empresa.whatsapp).toEqual({
+      phoneNumberId: '1098',
+      wabaId: '2001',
+      tokenProprio: true,
+    });
+    expect(empresa.usuariosAtivos).toBe(3);
+    expect(JSON.stringify(empresa)).not.toContain('enc:v1');
+  });
+
+  it('cria a empresa com os padroes e o primeiro admin com senha provisoria', async () => {
+    const criada = await service.criar(OPERADOR, {
+      nome: '  Padaria São João ',
+      adminNome: 'Joana',
+      adminEmail: ' Joana@Padaria.COM ',
+    });
+
+    expect(tx.clinica.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          nome: 'Padaria São João',
+          slug: 'padaria-sao-joao',
+          modeloDoRoteiro: ModeloDoRoteiro.GERAL,
+          horarioAtendimento: expect.any(Object),
+        }),
+      }),
+    );
+
+    // Os mesmos padroes do seed: campanha organica, tags e templates.
+    expect(tx.campanha.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.tag.upsert).toHaveBeenCalledTimes(TAGS_PADRAO.length);
+    expect(tx.templateMensagem.upsert).toHaveBeenCalledTimes(
+      TEMPLATES_PADRAO.length,
+    );
+
+    const { data } = tx.usuario.create.mock.calls[0][0];
+    expect(data).toMatchObject({
+      clinicaId: 'empresa-nova',
+      nome: 'Joana',
+      email: 'joana@padaria.com',
+      papel: PapelUsuario.ADMIN,
+      deveTrocarSenha: true,
+    });
+    expect(criada.admin.email).toBe('joana@padaria.com');
+    expect(criada.admin.senhaProvisoria.length).toBeGreaterThanOrEqual(12);
+    await expect(
+      conferirSenha(criada.admin.senhaProvisoria, data.senhaHash),
+    ).resolves.toBe(true);
+
+    // Entra na trilha da empresa nova, com o operador como autor.
+    expect(auditoria.registrar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clinicaId: 'empresa-nova',
+        usuarioEmail: 'dona@plataforma.local',
+        acao: 'Empresa criada pela plataforma',
+      }),
+    );
+  });
+
+  it('respeita o endereco e o modelo de roteiro escolhidos', async () => {
+    await service.criar(OPERADOR, {
+      nome: 'Clínica Sorriso',
+      slug: 'sorriso-centro',
+      modeloDoRoteiro: ModeloDoRoteiro.ODONTOLOGIA,
+      adminNome: 'Rui',
+      adminEmail: 'rui@sorriso.com',
+    });
+
+    expect(tx.clinica.create.mock.calls[0][0].data).toMatchObject({
+      slug: 'sorriso-centro',
+      modeloDoRoteiro: ModeloDoRoteiro.ODONTOLOGIA,
+    });
+  });
+
+  it('endereco ja usado ou e-mail ja usado: conflito, sem gravar nada', async () => {
+    prisma.clinica.findUnique.mockResolvedValueOnce({ id: 'outra' });
+
+    await expect(
+      service.criar(OPERADOR, {
+        nome: 'Padaria São João',
+        adminNome: 'Joana',
+        adminEmail: 'joana@padaria.com',
+      }),
+    ).rejects.toThrow(/padaria-sao-joao/);
+
+    prisma.usuario.findUnique.mockResolvedValueOnce({ id: 'alguem' });
+
+    await expect(
+      service.criar(OPERADOR, {
+        nome: 'Outra Padaria',
+        adminNome: 'Joana',
+        adminEmail: 'joana@padaria.com',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('nome sem letra nem numero nao vira endereco', async () => {
+    await expect(
+      service.criar(OPERADOR, {
+        nome: '!!!',
+        adminNome: 'Joana',
+        adminEmail: 'joana@padaria.com',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

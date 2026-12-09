@@ -23,6 +23,9 @@ import type {
   VersaoDoRoteiro,
   HorarioAtendimento,
   ConcessaoDeManutencao,
+  EmpresaCriada,
+  EmpresaDaPlataforma,
+  NovaEmpresa,
   DesafioDeSegundoFator,
   LogDeAuditoria,
   ResultadoDeLogin,
@@ -315,6 +318,18 @@ export const concederManutencao = (
 
 export const encerrarManutencao = (id: string): Promise<void> =>
   apiFetch(`/api/lgpd/manutencao/${id}`, { method: 'DELETE' });
+
+// ---------------------------------------------------------------------------
+// Plataforma (Lote 8): so o operador
+
+export const listarEmpresas = (): Promise<EmpresaDaPlataforma[]> =>
+  apiFetch<EmpresaDaPlataforma[]>('/api/plataforma/empresas');
+
+export const criarEmpresa = (dados: NovaEmpresa): Promise<EmpresaCriada> =>
+  apiFetch('/api/plataforma/empresas', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
 
 // ---------------------------------------------------------------------------
 // Painel de conversas (ETP6) e fila (ETP8/ETP9)

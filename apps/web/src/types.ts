@@ -32,6 +32,41 @@ export interface UsuarioPublico {
   deveTrocarSenha: boolean;
   /** Unidades que a pessoa atende (Lote 5). Vazio = todas. */
   unidadeIds: string[];
+  /** Operador da plataforma (Lote 8): ve a area Plataforma. */
+  operador: boolean;
+}
+
+/** Roteiro padrao do bot com que a empresa nasce (Lote 7). */
+export type ModeloDoRoteiro = 'GERAL' | 'ODONTOLOGIA';
+
+/** Empresa como o operador da plataforma a ve (Lote 8). */
+export interface EmpresaDaPlataforma {
+  id: string;
+  nome: string;
+  slug: string;
+  ativa: boolean;
+  modeloDoRoteiro: ModeloDoRoteiro;
+  criadoEm: string;
+  usuariosAtivos: number;
+  whatsapp: {
+    phoneNumberId: string | null;
+    wabaId: string | null;
+    /** Se a empresa tem token proprio; o valor nunca chega ao painel. */
+    tokenProprio: boolean;
+  };
+}
+
+export interface NovaEmpresa {
+  nome: string;
+  slug?: string;
+  modeloDoRoteiro: ModeloDoRoteiro;
+  adminNome: string;
+  adminEmail: string;
+}
+
+export interface EmpresaCriada {
+  empresa: EmpresaDaPlataforma;
+  admin: { nome: string; email: string; senhaProvisoria: string };
 }
 
 /**
