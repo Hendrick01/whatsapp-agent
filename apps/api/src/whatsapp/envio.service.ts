@@ -11,6 +11,7 @@ import {
   ItemLista,
   MetaApiClient,
   ResultadoEnvio,
+  TipoDeMidia,
 } from './meta-api.client';
 
 /** Janela de resposta livre da Meta (ETP2). */
@@ -34,6 +35,24 @@ interface Destino {
   conversaId: string;
   telefone: string;
   dentroDaJanela: boolean;
+}
+
+/** Arquivo do atendente, ja gravado na pasta de midia (Lote 2). */
+export interface MidiaParaEnvio {
+  conteudo: Buffer;
+  mime: string;
+  nome: string;
+  tipo: TipoMensagem;
+  tipoNaMeta: TipoDeMidia;
+  /** Caminho relativo na pasta de midia: e por ele que o painel mostra. */
+  caminho: string;
+}
+
+/** Como a mensagem fica no historico. */
+interface Conteudo {
+  tipo: TipoMensagem;
+  texto: string | null;
+  arquivo?: { caminho: string; mime: string; nome: string };
 }
 
 interface OpcoesEnvio {
@@ -73,6 +92,44 @@ export class EnvioService {
       { tipo: TipoMensagem.TEXTO, texto },
       opcoes,
       () => this.meta.enviarTexto(destino.telefone, texto),
+    );
+  }
+
+  /**
+   * Arquivo do atendente para o paciente (Lote 2, item 12 do comparativo):
+   * sobe para a Meta e manda pelo id. Subir faz parte do envio: se a Meta
+   * recusar o arquivo, a mensagem fica FALHOU com o motivo, como o texto.
+   */
+  async enviarMidia(
+    clinicaId: string,
+    conversaId: string,
+    midia: MidiaParaEnvio,
+    legenda: string | undefined,
+    opcoes: OpcoesEnvio = {},
+  ): Promise<ResultadoEnvio> {
+    const destino = await this.destino(clinicaId, conversaId, false);
+
+    return this.registrarEEnviar(
+      clinicaId,
+      destino,
+      {
+        tipo: midia.tipo,
+        texto: legenda ?? null,
+        arquivo: { caminho: midia.caminho, mime: midia.mime, nome: midia.nome },
+      },
+      opcoes,
+      async () => {
+        const { mediaId } = await this.meta.subirMidia(
+          midia.conteudo,
+          midia.mime,
+          midia.nome,
+        );
+
+        return this.meta.enviarMidia(destino.telefone, midia.tipoNaMeta, mediaId, {
+          legenda,
+          nomeDoArquivo: midia.nome,
+        });
+      },
     );
   }
 
@@ -180,7 +237,7 @@ export class EnvioService {
   private async registrarEEnviar(
     clinicaId: string,
     destino: Destino,
-    conteudo: { tipo: TipoMensagem; texto: string },
+    conteudo: Conteudo,
     opcoes: OpcoesEnvio,
     enviar: () => Promise<ResultadoEnvio>,
   ): Promise<ResultadoEnvio> {
@@ -195,6 +252,13 @@ export class EnvioService {
         usuarioId: opcoes.usuarioId,
         tipo: conteudo.tipo,
         texto: conteudo.texto,
+        ...(conteudo.arquivo
+          ? {
+              arquivoUrl: conteudo.arquivo.caminho,
+              arquivoMime: conteudo.arquivo.mime,
+              arquivoNome: conteudo.arquivo.nome,
+            }
+          : {}),
         statusEntrega: StatusEntrega.PENDENTE,
       },
       select: { id: true },

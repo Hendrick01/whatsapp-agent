@@ -77,7 +77,11 @@ async function requisitar<T>(
     // O cookie httpOnly do refresh so viaja com `credentials`.
     credentials: 'same-origin',
     headers: {
-      'Content-Type': 'application/json',
+      // Com FormData (upload de mídia, Lote 2) o navegador põe o multipart
+      // com a fronteira; um Content-Type fixo aqui quebraria o corpo.
+      ...(init.body instanceof FormData
+        ? {}
+        : { 'Content-Type': 'application/json' }),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...init.headers,
     },
@@ -335,6 +339,25 @@ export const responderConversa = (
     method: 'POST',
     body: JSON.stringify({ texto }),
   });
+
+/**
+ * Foto, áudio, vídeo ou documento do atendente (Lote 2). O arquivo sobe para a
+ * nossa API, que o manda à Meta: nenhum link público no caminho.
+ */
+export const enviarMidiaNaConversa = (
+  id: string,
+  arquivo: File,
+  legenda?: string,
+): Promise<{ mensagemId: string; waMessageId: string }> => {
+  const formulario = new FormData();
+  formulario.append('arquivo', arquivo, arquivo.name);
+  if (legenda) formulario.append('legenda', legenda);
+
+  return apiFetch(`/api/conversas/${id}/midia`, {
+    method: 'POST',
+    body: formulario,
+  });
+};
 
 export const marcarConversaComoLida = (id: string): Promise<{ naoLidas: number }> =>
   apiFetch(`/api/conversas/${id}/lida`, { method: 'POST' });

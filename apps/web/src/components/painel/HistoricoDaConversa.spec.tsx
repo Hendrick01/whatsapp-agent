@@ -139,6 +139,69 @@ describe('HistoricoDaConversa', () => {
     expect(screen.getByText(/131047 - fora da janela/)).toBeInTheDocument();
   });
 
+  describe('anexo (Lote 2)', () => {
+    const foto = () =>
+      new File([new Uint8Array([0xff, 0xd8, 0xff])], 'raio-x.jpg', {
+        type: 'image/jpeg',
+      });
+
+    it('manda o arquivo com o texto como legenda', async () => {
+      const { aoEnviar } = montar();
+
+      await userEvent.upload(screen.getByLabelText('Escolher arquivo'), foto());
+      expect(screen.getByText(/raio-x\.jpg/)).toBeInTheDocument();
+
+      await userEvent.type(
+        screen.getByPlaceholderText('Legenda (opcional)'),
+        'Segue o exame{Enter}',
+      );
+
+      expect(aoEnviar).toHaveBeenCalledWith('Segue o exame', expect.any(File));
+      expect(aoEnviar.mock.calls[0][1].name).toBe('raio-x.jpg');
+      expect(screen.queryByText(/raio-x\.jpg/)).not.toBeInTheDocument();
+    });
+
+    it('arquivo sem legenda tambem pode sair', async () => {
+      const { aoEnviar } = montar();
+
+      await userEvent.upload(screen.getByLabelText('Escolher arquivo'), foto());
+      await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+      expect(aoEnviar).toHaveBeenCalledWith('', expect.any(File));
+    });
+
+    it('remover tira o anexo antes de enviar', async () => {
+      const { aoEnviar } = montar();
+
+      await userEvent.upload(screen.getByLabelText('Escolher arquivo'), foto());
+      await userEvent.click(screen.getByRole('button', { name: 'Remover anexo' }));
+      await userEvent.type(
+        screen.getByPlaceholderText(/Escreva sua resposta/),
+        'So texto{Enter}',
+      );
+
+      expect(aoEnviar).toHaveBeenCalledWith('So texto');
+    });
+
+    it('arquivo grande demais nem e anexado', async () => {
+      montar();
+      const grande = new File([new Uint8Array(17 * 1024 * 1024)], 'video.mp4', {
+        type: 'video/mp4',
+      });
+
+      await userEvent.upload(screen.getByLabelText('Escolher arquivo'), grande);
+
+      expect(screen.getByText('Arquivo acima de 16 MB')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled();
+    });
+
+    it('sem a conversa assumida, nao da para anexar', () => {
+      montar({ usuarioId: 'outra-pessoa' });
+
+      expect(screen.getByRole('button', { name: 'Anexar arquivo' })).toBeDisabled();
+    });
+  });
+
   it('envia com Enter e limpa o campo', async () => {
     const { aoEnviar } = montar();
     const campo = screen.getByPlaceholderText(/Escreva sua resposta/);

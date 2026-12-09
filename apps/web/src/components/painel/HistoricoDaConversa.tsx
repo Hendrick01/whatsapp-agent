@@ -14,13 +14,39 @@ const TIPOS_COM_ANEXO = ['IMAGEM', 'AUDIO', 'VIDEO', 'DOCUMENTO', 'STICKER'];
 
 const ehAnexo = (tipo: string): boolean => TIPOS_COM_ANEXO.includes(tipo);
 
+/**
+ * O que o atendente pode mandar (Lote 2): a lista da Meta, que a API confere
+ * de novo. GIF e WebP ficam de fora: a Meta não os trata como foto.
+ */
+const ACEITOS_NO_ENVIO = [
+  'image/jpeg',
+  'image/png',
+  'audio/aac',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/amr',
+  'audio/ogg',
+  'video/mp4',
+  'video/3gpp',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+].join(',');
+
+/** Teto do upload na API (o do vídeo na Meta). */
+const TAMANHO_MAXIMO_MB = 16;
+
 interface Props {
   detalhe: DetalheDaConversa | null;
   mensagens: MensagemDoPainel[];
   usuarioId: string;
   enviando: boolean;
   erro: string | null;
-  aoEnviar: (texto: string) => void;
+  /** Com arquivo, o texto é a legenda dele (Lote 2). */
+  aoEnviar: (texto: string, arquivo?: File) => void;
   aoAssumir: () => void;
   aoLiberar: () => void;
   /** Recarrega o histórico depois de um envio que não passou por `aoEnviar`. */
@@ -73,7 +99,10 @@ export function HistoricoDaConversa({
   const [destaque, setDestaque] = useState(0);
   /** Esc fecha a lista até o texto mudar. */
   const [listaFechada, setListaFechada] = useState(false);
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [erroDoArquivo, setErroDoArquivo] = useState<string | null>(null);
   const fim = useRef<HTMLDivElement>(null);
+  const seletorDeArquivo = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fim.current?.scrollIntoView({ block: 'end' });
@@ -106,12 +135,35 @@ export function HistoricoDaConversa({
   // ajustar o nome do paciente ou um horario antes de enviar.
   const escolher = (resposta: RespostaRapida) => mudarTexto(resposta.texto);
 
+  const escolherArquivo = (escolhido: File | undefined) => {
+    setErroDoArquivo(null);
+
+    if (!escolhido) return;
+
+    if (escolhido.size > TAMANHO_MAXIMO_MB * 1024 * 1024) {
+      setErroDoArquivo(`Arquivo acima de ${TAMANHO_MAXIMO_MB} MB`);
+      return;
+    }
+
+    setArquivo(escolhido);
+  };
+
+  const tirarArquivo = () => {
+    setArquivo(null);
+    if (seletorDeArquivo.current) seletorDeArquivo.current.value = '';
+  };
+
   const enviar = () => {
     const conteudo = texto.trim();
 
-    if (!conteudo || enviando) return;
+    if ((!conteudo && !arquivo) || enviando) return;
 
-    aoEnviar(conteudo);
+    if (arquivo) {
+      aoEnviar(conteudo, arquivo);
+      tirarArquivo();
+    } else {
+      aoEnviar(conteudo);
+    }
     setTexto('');
   };
 
@@ -203,13 +255,52 @@ export function HistoricoDaConversa({
         </ul>
       )}
 
+      {(arquivo || erroDoArquivo) && (
+        <div className="composer-anexo">
+          {arquivo && (
+            <>
+              <span>📎 {arquivo.name}</span>
+              <button
+                type="button"
+                className="secundario pequeno"
+                aria-label="Remover anexo"
+                onClick={tirarArquivo}
+              >
+                ×
+              </button>
+            </>
+          )}
+          {erroDoArquivo && <span className="erro">{erroDoArquivo}</span>}
+        </div>
+      )}
+
       <div className="composer">
+        <input
+          ref={seletorDeArquivo}
+          type="file"
+          className="oculto"
+          accept={ACEITOS_NO_ENVIO}
+          aria-label="Escolher arquivo"
+          onChange={(evento) => escolherArquivo(evento.target.files?.[0])}
+        />
+        <button
+          type="button"
+          className="secundario"
+          aria-label="Anexar arquivo"
+          title="Foto, áudio, vídeo ou documento"
+          disabled={!minha || !detalhe.dentroDaJanela || enviando}
+          onClick={() => seletorDeArquivo.current?.click()}
+        >
+          📎
+        </button>
         <textarea
           rows={2}
           placeholder={
-            minha
-              ? 'Escreva sua resposta… (/ para respostas rápidas)'
-              : 'Assuma a conversa para poder responder'
+            !minha
+              ? 'Assuma a conversa para poder responder'
+              : arquivo
+                ? 'Legenda (opcional)'
+                : 'Escreva sua resposta… (/ para respostas rápidas)'
           }
           value={texto}
           disabled={!minha || !detalhe.dentroDaJanela}
@@ -256,7 +347,12 @@ export function HistoricoDaConversa({
         <button
           className="primario"
           onClick={enviar}
-          disabled={!minha || enviando || !texto.trim() || !detalhe.dentroDaJanela}
+          disabled={
+            !minha ||
+            enviando ||
+            (!texto.trim() && !arquivo) ||
+            !detalhe.dentroDaJanela
+          }
         >
           {enviando ? 'Enviando…' : 'Enviar'}
         </button>

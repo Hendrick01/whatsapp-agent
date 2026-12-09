@@ -785,6 +785,16 @@ audio.anexo {
   background: var(--card);
 }
 
+/* Lote 2: arquivo escolhido, antes de enviar. */
+.composer-anexo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem 0;
+  background: var(--card);
+  font-size: 0.85rem;
+}
+
 .composer textarea {
   flex: 1;
   resize: none;

@@ -9,6 +9,7 @@ import {
   listarMensagens,
   listarRespostasRapidas,
   marcarConversaComoLida,
+  enviarMidiaNaConversa,
   responderConversa,
   salvarDadosDoCliente,
 } from '../../lib/api';
@@ -145,14 +146,19 @@ export function PainelConversas({
       setAba('minhas');
     });
 
-  const enviar = async (texto: string) => {
+  const enviar = async (texto: string, arquivo?: File) => {
     if (!selecionada) return;
 
     setEnviando(true);
     setErro(null);
 
     try {
-      await responderConversa(selecionada, texto);
+      // Com arquivo, o texto vai como legenda dele (Lote 2).
+      if (arquivo) {
+        await enviarMidiaNaConversa(selecionada, arquivo, texto || undefined);
+      } else {
+        await responderConversa(selecionada, texto);
+      }
       await carregarConversa(selecionada);
       void carregarLista();
     } catch (falha) {
@@ -184,7 +190,7 @@ export function PainelConversas({
         usuarioId={usuarioId}
         enviando={enviando}
         erro={erro}
-        aoEnviar={(texto) => void enviar(texto)}
+        aoEnviar={(texto, arquivo) => void enviar(texto, arquivo)}
         respostasRapidas={respostasRapidas}
         aoEnviarTemplate={() => {
           // O componente de template já enviou; aqui só recarregamos para a

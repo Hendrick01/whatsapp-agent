@@ -22,6 +22,8 @@ describe('EnvioService', () => {
     enviarBotoes: jest.fn(),
     enviarLista: jest.fn(),
     enviarTemplate: jest.fn(),
+    subirMidia: jest.fn(),
+    enviarMidia: jest.fn(),
   };
   const realtime = { broadcastParaClinica: jest.fn() };
 
@@ -209,6 +211,83 @@ describe('EnvioService', () => {
         }),
       }),
     );
+  });
+
+  describe('midia do atendente (Lote 2)', () => {
+    const foto = {
+      conteudo: Buffer.from([0xff, 0xd8, 0xff]),
+      mime: 'image/jpeg',
+      nome: 'raio-x.jpg',
+      tipo: TipoMensagem.IMAGEM,
+      tipoNaMeta: 'image' as const,
+      caminho: 'clinica-1/2026-08/x.jpg',
+    };
+
+    beforeEach(() => {
+      meta.subirMidia.mockResolvedValue({ mediaId: 'media-42', simulada: false });
+      meta.enviarMidia.mockResolvedValue({
+        waMessageId: 'wamid.FOTO',
+        simulado: false,
+      });
+    });
+
+    it('grava a mensagem com o arquivo antes de subir, e manda pelo id', async () => {
+      await service.enviarMidia(CLINICA, CONVERSA, foto, 'Segue', {
+        remetente: RemetenteMensagem.ATENDENTE,
+        usuarioId: 'usuario-7',
+      });
+
+      expect(mensagem.create.mock.calls[0][0].data).toMatchObject({
+        tipo: TipoMensagem.IMAGEM,
+        texto: 'Segue',
+        arquivoUrl: 'clinica-1/2026-08/x.jpg',
+        arquivoMime: 'image/jpeg',
+        arquivoNome: 'raio-x.jpg',
+        statusEntrega: StatusEntrega.PENDENTE,
+      });
+      expect(meta.subirMidia).toHaveBeenCalledWith(
+        foto.conteudo,
+        'image/jpeg',
+        'raio-x.jpg',
+      );
+      expect(meta.enviarMidia).toHaveBeenCalledWith(
+        TELEFONE,
+        'image',
+        'media-42',
+        { legenda: 'Segue', nomeDoArquivo: 'raio-x.jpg' },
+      );
+      expect(mensagem.update).toHaveBeenCalledWith({
+        where: { id: 'mensagem-1' },
+        data: { waMessageId: 'wamid.FOTO', statusEntrega: StatusEntrega.ENVIADA },
+      });
+    });
+
+    it('upload recusado deixa a mensagem como FALHOU, com o motivo', async () => {
+      meta.subirMidia.mockRejectedValue(new Error('131053 Media upload error'));
+
+      await expect(
+        service.enviarMidia(CLINICA, CONVERSA, foto, undefined),
+      ).rejects.toThrow('131053');
+
+      expect(meta.enviarMidia).not.toHaveBeenCalled();
+      expect(mensagem.update).toHaveBeenCalledWith({
+        where: { id: 'mensagem-1' },
+        data: {
+          statusEntrega: StatusEntrega.FALHOU,
+          erro: '131053 Media upload error',
+        },
+      });
+    });
+
+    it('fora da janela de 24h nem sobe o arquivo', async () => {
+      conversaCom(new Date(Date.now() - 25 * 60 * 60 * 1000));
+
+      await expect(
+        service.enviarMidia(CLINICA, CONVERSA, foto, undefined),
+      ).rejects.toBeInstanceOf(ForaDaJanelaDe24hError);
+      expect(meta.subirMidia).not.toHaveBeenCalled();
+      expect(mensagem.create).not.toHaveBeenCalled();
+    });
   });
 
   it('guarda o atendente que enviou, para as metricas da ETP12', async () => {

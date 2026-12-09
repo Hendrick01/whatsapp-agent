@@ -35,6 +35,15 @@ export interface ResultadoEnvio {
   simulado: boolean;
 }
 
+export interface MidiaSubida {
+  /** Id da midia na Meta: e por ele que a mensagem aponta o arquivo. */
+  mediaId: string;
+  simulada: boolean;
+}
+
+/** Tipos de midia como a Cloud API chama no campo `type`. */
+export type TipoDeMidia = 'image' | 'audio' | 'video' | 'document';
+
 export interface MidiaBaixada {
   conteudo: Buffer;
   mime: string;
@@ -163,6 +172,92 @@ export class MetaApiClient {
   }
 
   /**
+   * Sobe o arquivo do atendente para a Meta (Lote 2, item 12 do comparativo).
+   *
+   * O guia manda um link publico para a Meta baixar; aqui isso contrariaria a
+   * regra da Fase 15 de nunca servir midia em publico. Subir para
+   * `/{phone_number_id}/media` e mandar pelo id nao deixa link nenhum no
+   * caminho: a Meta guarda o arquivo por 30 dias, so para a entrega.
+   */
+  async subirMidia(
+    conteudo: Buffer,
+    mime: string,
+    nome: string,
+  ): Promise<MidiaSubida> {
+    const { accessToken, phoneNumberId } =
+      this.config.getOrThrow<MetaConfig>('meta');
+
+    if (!accessToken || !phoneNumberId) {
+      this.logger.warn(
+        `Upload simulado de ${nome} (${conteudo.byteLength} bytes, sem META_ACCESS_TOKEN)`,
+      );
+
+      return {
+        mediaId: `SIMULADO-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        simulada: true,
+      };
+    }
+
+    const formulario = new FormData();
+    formulario.append('messaging_product', 'whatsapp');
+    formulario.append('type', mime);
+    formulario.append(
+      'file',
+      new Blob([new Uint8Array(conteudo)], { type: mime }),
+      nome,
+    );
+
+    // Sem Content-Type a mao: o fetch monta o multipart com a fronteira.
+    const resposta = await this.buscar(
+      `https://graph.facebook.com/${VERSAO_GRAPH}/${phoneNumberId}/media`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: formulario,
+      },
+    );
+
+    const json = await lerJson(resposta);
+
+    if (!resposta.ok) {
+      throw erroDaResposta(resposta, json);
+    }
+
+    const mediaId = typeof json.id === 'string' ? json.id : undefined;
+
+    if (!mediaId) {
+      throw new ErroDaMetaApi('Resposta da Meta sem id de midia', 502);
+    }
+
+    return { mediaId, simulada: false };
+  }
+
+  /**
+   * Mensagem que aponta a midia ja subida. Legenda vale para imagem, video e
+   * documento (audio nao tem); o nome do arquivo, so para documento.
+   */
+  enviarMidia(
+    telefone: string,
+    tipo: TipoDeMidia,
+    mediaId: string,
+    opcoes: { legenda?: string; nomeDoArquivo?: string } = {},
+  ): Promise<ResultadoEnvio> {
+    return this.enviar({
+      to: telefone,
+      type: tipo,
+      [tipo]: {
+        id: mediaId,
+        ...(opcoes.legenda && tipo !== 'audio'
+          ? { caption: opcoes.legenda }
+          : {}),
+        ...(opcoes.nomeDoArquivo && tipo === 'document'
+          ? { filename: opcoes.nomeDoArquivo }
+          : {}),
+      },
+    });
+  }
+
+  /**
    * Baixa a midia que o paciente mandou (Fase 15).
    *
    * Sao duas chamadas, e nao uma: a Graph devolve primeiro **uma URL temporaria**
@@ -264,17 +359,10 @@ export class MetaApiClient {
       },
     );
 
-    const texto = await resposta.text();
-    const json = texto ? (JSON.parse(texto) as Record<string, unknown>) : {};
+    const json = await lerJson(resposta);
 
     if (!resposta.ok) {
-      const erro = (json.error ?? {}) as { message?: string; code?: number };
-
-      throw new ErroDaMetaApi(
-        erro.message ?? `HTTP ${resposta.status}`,
-        resposta.status,
-        erro.code,
-      );
+      throw erroDaResposta(resposta, json);
     }
 
     const mensagens = json.messages as { id?: string }[] | undefined;
@@ -286,6 +374,40 @@ export class MetaApiClient {
 
     return { waMessageId, simulado: false };
   }
+}
+
+/**
+ * Corpo da resposta da Graph. Corpo que nao e JSON (pagina de erro de proxy,
+ * corte no meio) vira objeto vazio: quem decide e o status HTTP, e o erro
+ * certo e "a Meta respondeu 502", nao um SyntaxError do JSON.parse.
+ */
+async function lerJson(resposta: Response): Promise<Record<string, unknown>> {
+  const texto = await resposta.text();
+
+  if (!texto) return {};
+
+  try {
+    const valor: unknown = JSON.parse(texto);
+
+    return valor && typeof valor === 'object'
+      ? (valor as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function erroDaResposta(
+  resposta: Response,
+  json: Record<string, unknown>,
+): ErroDaMetaApi {
+  const erro = (json.error ?? {}) as { message?: string; code?: number };
+
+  return new ErroDaMetaApi(
+    erro.message ?? `HTTP ${resposta.status}`,
+    resposta.status,
+    erro.code,
+  );
 }
 
 /** Conteudo do arquivo de mentira, para o modo simulado ser reconhecivel. */

@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  PayloadTooLargeException,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import {
   EtapaBot,
@@ -13,6 +15,8 @@ import {
   TipoMensagem,
 } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
+import { ArquivoDoUpload } from '../midia/envio-de-midia';
+import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { RecursosService } from '../recursos/recursos.service';
@@ -83,10 +87,15 @@ describe('ConversasService', () => {
   const usuario = { findUnique: jest.fn() };
   const escopado = { conversa, mensagem, cliente, agendamento, usuario };
   const prisma = { paraClinica: jest.fn(() => escopado) };
-  const envio = { enviarTexto: jest.fn(), enviarTemplate: jest.fn() };
+  const envio = {
+    enviarTexto: jest.fn(),
+    enviarTemplate: jest.fn(),
+    enviarMidia: jest.fn(),
+  };
   const realtime = { broadcastParaClinica: jest.fn() };
   const templates = { buscar: jest.fn() };
   const recursos = { ligado: jest.fn() };
+  const midia = { armazenarEnviada: jest.fn(), descartarEnviada: jest.fn() };
 
   let service: ConversasService;
 
@@ -115,8 +124,15 @@ describe('ConversasService', () => {
       realtime as unknown as RealtimeGateway,
       templates as unknown as TemplatesService,
       recursos as unknown as RecursosService,
+      midia as unknown as MidiaService,
     );
     recursos.ligado.mockResolvedValue(false);
+    envio.enviarMidia.mockResolvedValue({
+      waMessageId: 'wamid.MIDIA',
+      simulado: true,
+    });
+    midia.armazenarEnviada.mockResolvedValue('clinica-1/2026-08/x.jpg');
+    midia.descartarEnviada.mockResolvedValue(undefined);
     usuario.findUnique.mockResolvedValue({ nome: 'Ana Paula Souza' });
   });
 
@@ -278,6 +294,155 @@ describe('ConversasService', () => {
       await service.mensagens(ana, CONVERSA, { limite: 5000 });
 
       expect(mensagem.findMany.mock.calls[0][0].take).toBe(200);
+    });
+  });
+
+  describe('midia do atendente (Lote 2)', () => {
+    const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const foto = (parcial: Partial<ArquivoDoUpload> = {}): ArquivoDoUpload => ({
+      buffer: JPEG,
+      mimetype: 'image/jpeg',
+      originalname: 'raio-x.jpg',
+      size: JPEG.byteLength,
+      ...parcial,
+    });
+
+    it('grava o arquivo e manda pela Meta como ATENDENTE', async () => {
+      const resultado = await service.responderComMidia(
+        ana,
+        CONVERSA,
+        foto(),
+        '  Segue o raio-x  ',
+      );
+
+      expect(midia.armazenarEnviada).toHaveBeenCalledWith(
+        CLINICA,
+        JPEG,
+        'image/jpeg',
+      );
+      expect(envio.enviarMidia).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        {
+          conteudo: JPEG,
+          mime: 'image/jpeg',
+          nome: 'raio-x.jpg',
+          tipo: TipoMensagem.IMAGEM,
+          tipoNaMeta: 'image',
+          caminho: 'clinica-1/2026-08/x.jpg',
+        },
+        'Segue o raio-x',
+        { remetente: RemetenteMensagem.ATENDENTE, usuarioId: ana.id },
+      );
+      expect(resultado.waMessageId).toBe('wamid.MIDIA');
+    });
+
+    it('com a chave ligada, o nome vai na legenda, mesmo sem texto', async () => {
+      recursos.ligado.mockResolvedValue(true);
+
+      await service.responderComMidia(ana, CONVERSA, foto());
+
+      expect(envio.enviarMidia.mock.calls[0][3]).toBe('*Ana:*');
+    });
+
+    it('audio nao leva legenda, nem a do nome', async () => {
+      recursos.ligado.mockResolvedValue(true);
+      const ogg = Buffer.from('OggS\u0000\u0002', 'latin1');
+
+      await service.responderComMidia(
+        ana,
+        CONVERSA,
+        foto({ buffer: ogg, mimetype: 'audio/ogg', originalname: 'a.ogg' }),
+      );
+
+      expect(envio.enviarMidia.mock.calls[0][2].tipoNaMeta).toBe('audio');
+      expect(envio.enviarMidia.mock.calls[0][3]).toBeUndefined();
+
+      await expect(
+        service.responderComMidia(
+          ana,
+          CONVERSA,
+          foto({ buffer: ogg, mimetype: 'audio/ogg' }),
+          'escuta isso',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('recusa tipo que o WhatsApp nao aceita', async () => {
+      await expect(
+        service.responderComMidia(
+          ana,
+          CONVERSA,
+          foto({ mimetype: 'image/gif', originalname: 'a.gif' }),
+        ),
+      ).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
+      expect(midia.armazenarEnviada).not.toHaveBeenCalled();
+    });
+
+    it('recusa imagem acima dos 5 MB da Meta', async () => {
+      await expect(
+        service.responderComMidia(
+          ana,
+          CONVERSA,
+          foto({ size: 6 * 1024 * 1024 }),
+        ),
+      ).rejects.toBeInstanceOf(PayloadTooLargeException);
+    });
+
+    it('recusa conteudo que nao bate com o tipo declarado', async () => {
+      await expect(
+        service.responderComMidia(
+          ana,
+          CONVERSA,
+          foto({ buffer: Buffer.from('<html><script>') }),
+        ),
+      ).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
+      expect(envio.enviarMidia).not.toHaveBeenCalled();
+    });
+
+    it('recusa quem nao assumiu a conversa', async () => {
+      conversa.findUnique.mockResolvedValue(
+        conversaBase({ atendenteId: 'outro-atendente' }),
+      );
+
+      await expect(
+        service.responderComMidia(ana, CONVERSA, foto()),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(midia.armazenarEnviada).not.toHaveBeenCalled();
+    });
+
+    it('sem arquivo, 400', async () => {
+      await expect(
+        service.responderComMidia(ana, CONVERSA, undefined),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('fora da janela de 24h, apaga o arquivo e explica o caminho', async () => {
+      envio.enviarMidia.mockRejectedValue(new ForaDaJanelaDe24hError(CONVERSA));
+
+      await expect(
+        service.responderComMidia(ana, CONVERSA, foto()),
+      ).rejects.toThrow('template aprovado');
+      expect(midia.descartarEnviada).toHaveBeenCalledWith(
+        'clinica-1/2026-08/x.jpg',
+      );
+    });
+
+    it('conserta o nome que o multer leu como latin1', async () => {
+      await service.responderComMidia(
+        ana,
+        CONVERSA,
+        foto({
+          buffer: Buffer.from('%PDF-1.7'),
+          mimetype: 'application/pdf',
+          originalname: Buffer.from('orçamento.pdf', 'utf8').toString('latin1'),
+        }),
+      );
+
+      expect(envio.enviarMidia.mock.calls[0][2]).toMatchObject({
+        nome: 'orçamento.pdf',
+        tipoNaMeta: 'document',
+      });
     });
   });
 
