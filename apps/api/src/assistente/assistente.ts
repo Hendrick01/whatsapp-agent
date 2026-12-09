@@ -1,4 +1,5 @@
 import { normalizar } from '../atendimento/escolha-digitada';
+import { blocoDeConhecimento, ItemDeConhecimento } from './conhecimento';
 
 /**
  * Assistente de IA em três degraus (Lote 3, item 18 do comparativo com o guia
@@ -385,12 +386,15 @@ export function falasParaOModelo(falas: FalaDaConversa[]): MensagemDoChat[] {
  * suposto. Ela só sabe o que está escrito aqui; o que não souber, a equipe
  * confirma.
  */
-export function instrucoes(
-  nomeDaEmpresa: string,
-  perfil: PerfilDaSecretaria,
-  fatos: Record<Assunto, string>,
-  servicos: string[],
-): string {
+export function instrucoes(entrada: {
+  empresa: string;
+  perfil: PerfilDaSecretaria;
+  fatos: Record<Assunto, string>;
+  servicos: string[];
+  /** Lote 6: só os itens da base que têm a ver com a conversa. */
+  conhecimentos?: Pick<ItemDeConhecimento, 'tipo' | 'titulo' | 'conteudo'>[];
+}): string {
+  const { empresa: nomeDaEmpresa, perfil, fatos, servicos } = entrada;
   const linhasDeFato = NOMES_DOS_ASSUNTOS.map(
     (assunto) =>
       `- ${ASSUNTOS[assunto]}: ${fatos[assunto].trim() || '(não informado)'}`,
@@ -411,6 +415,8 @@ export function instrucoes(
     'Fatos da empresa:',
     linhasDeFato,
     ...(servicos.length ? ['', `Serviços do menu: ${servicos.join(', ')}.`] : []),
+    '',
+    blocoDeConhecimento(entrada.conhecimentos ?? []),
     '',
     'Responda só com um JSON, sem texto fora dele:',
     `{"resposta": "<texto>", "assunto": "<${NOMES_DOS_ASSUNTOS.join('|')}|nenhum>", "variosAssuntos": <true|false>, "saude": <true|false>}`,

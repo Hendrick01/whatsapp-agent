@@ -678,6 +678,32 @@ export interface PerfilDaSecretaria {
   tom: TomDaSecretaria;
 }
 
+export type TipoDeConhecimento =
+  | 'PRODUTO'
+  | 'SERVICO'
+  | 'PERGUNTA'
+  | 'POLITICA'
+  | 'OUTRO';
+
+/** O que a secretária de IA sabe da empresa (Lote 6). */
+export interface Conhecimento {
+  id: string;
+  tipo: TipoDeConhecimento;
+  titulo: string;
+  conteudo: string;
+  palavrasChave: string[];
+  ativo: boolean;
+  atualizadoEm: string;
+}
+
+export interface DadosDoConhecimento {
+  tipo?: TipoDeConhecimento;
+  titulo?: string;
+  conteudo?: string;
+  palavrasChave?: string[];
+  ativo?: boolean;
+}
+
 export interface PainelDoAssistente {
   modo: ModoDoAssistente;
   perfil: PerfilDaSecretaria;

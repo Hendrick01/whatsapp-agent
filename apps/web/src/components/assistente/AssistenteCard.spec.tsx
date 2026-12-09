@@ -25,7 +25,10 @@ function painel(parcial: Partial<PainelDoAssistente> = {}): PainelDoAssistente {
     perfil: { ramo: '', tom: 'CORDIAL' },
     tons: [
       { chave: 'CORDIAL', rotulo: 'cordial e direta' },
-      { chave: 'FORMAL', rotulo: 'formal, tratando o cliente por senhor ou senhora' },
+      {
+        chave: 'FORMAL',
+        rotulo: 'formal, tratando o cliente por senhor ou senhora',
+      },
       { chave: 'DESCONTRAIDO', rotulo: 'descontraída e próxima, sem gíria' },
     ],
     fatos: { endereco: '', horario: '', convenios: '', pagamento: '' },
@@ -85,7 +88,9 @@ describe('AssistenteCard (Lote 3)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Secretária de IA' }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Em branco, ela não supõe o ramo/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Em branco, ela não supõe o ramo/),
+    ).toBeInTheDocument();
 
     await userEvent.type(
       screen.getByLabelText('O que a empresa faz'),

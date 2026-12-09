@@ -215,10 +215,12 @@ describe('assistente de IA (Lote 3)', () => {
   });
 
   it('as instrucoes levam os fatos e marcam o que falta', () => {
-    const texto = instrucoes('Clínica Sorriso', CONFIG_PADRAO.perfil, FATOS, [
-      'Limpeza',
-      'Implante',
-    ]);
+    const texto = instrucoes({
+      empresa: 'Clínica Sorriso',
+      perfil: CONFIG_PADRAO.perfil,
+      fatos: FATOS,
+      servicos: ['Limpeza', 'Implante'],
+    });
 
     expect(texto).toContain('Clínica Sorriso');
     expect(texto).toContain('Endereço e como chegar: Rua das Flores, 100');
@@ -229,7 +231,12 @@ describe('assistente de IA (Lote 3)', () => {
 
   describe('secretaria padrao, sem ramo (Lote 6)', () => {
     it('nao supoe clinica nem paciente: e uma secretaria nova', () => {
-      const texto = instrucoes('Loja da Bia', CONFIG_PADRAO.perfil, FATOS, []);
+      const texto = instrucoes({
+        empresa: 'Loja da Bia',
+        perfil: CONFIG_PADRAO.perfil,
+        fatos: FATOS,
+        servicos: [],
+      });
 
       expect(texto).toContain('Você é a secretária de atendimento da Loja da Bia');
       expect(texto).toContain('Você é nova na empresa');
@@ -240,12 +247,12 @@ describe('assistente de IA (Lote 3)', () => {
     });
 
     it('o ramo e o tom da empresa entram quando preenchidos', () => {
-      const texto = instrucoes(
-        'Escritório Lima',
-        { ramo: 'advocacia trabalhista', tom: 'FORMAL' },
-        FATOS,
-        [],
-      );
+      const texto = instrucoes({
+        empresa: 'Escritório Lima',
+        perfil: { ramo: 'advocacia trabalhista', tom: 'FORMAL' },
+        fatos: FATOS,
+        servicos: [],
+      });
 
       expect(texto).toContain('A empresa: advocacia trabalhista.');
       expect(texto).toContain('formal, tratando o cliente por senhor ou senhora');

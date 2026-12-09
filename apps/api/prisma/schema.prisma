@@ -236,6 +236,7 @@ model Clinica {
   acessosManutencao  AcessoManutencao[]
   respostasRapidas   RespostaRapida[]
   unidades           Unidade[]
+  conhecimentos      Conhecimento[]
   roteiroVersoes     RoteiroVersao[]
   sugestoesDoAssistente SugestaoDoAssistente[]
 
@@ -958,4 +959,41 @@ model AcessoManutencao {
 
   @@index([clinicaId, expiraEm])
   @@map("acessos_manutencao")
+}
+
+/// Lote 6: que tipo de coisa a secretaria de IA sabe.
+enum TipoDeConhecimento {
+  PRODUTO
+  SERVICO
+  /// Pergunta que os clientes fazem sempre, com a resposta da empresa.
+  PERGUNTA
+  /// Regra da casa: troca, entrega, garantia, cancelamento.
+  POLITICA
+  OUTRO
+}
+
+/// O que a secretaria de IA sabe da empresa (Lote 6). Nada aqui e dado de
+/// cliente: e o que a empresa conta sobre si. Para cada mensagem, so os itens
+/// que tem a ver com ela vao ao modelo (`src/assistente/conhecimento.ts`).
+model Conhecimento {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  tipo     TipoDeConhecimento
+  /// Ate 80 caracteres: o nome do produto, a pergunta, o nome da regra.
+  titulo   String
+  /// Ate 1.500 caracteres: o que a secretaria pode dizer.
+  conteudo String
+  /// Outras palavras que o cliente usa para o mesmo assunto ("cartao",
+  /// "parcelar"). Minusculas e sem acento.
+  palavrasChave String[] @default([]) @map("palavras_chave")
+  ativo         Boolean  @default(true)
+
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@index([clinicaId, ativo])
+  @@map("conhecimentos")
 }

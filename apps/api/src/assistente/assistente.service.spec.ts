@@ -14,6 +14,7 @@ import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { NOMES_DAS_CONFIRMACOES } from './assistente';
 import { AssistenteService } from './assistente.service';
+import { ConhecimentosService } from './conhecimentos.service';
 import { ModeloClient } from './modelo.client';
 
 const CLINICA = 'clinica-1';
@@ -86,6 +87,7 @@ describe('AssistenteService (Lote 3)', () => {
   const roteiro = { doBot: jest.fn() };
   const envio = { enviarTexto: jest.fn() };
   const realtime = { broadcastParaClinica: jest.fn() };
+  const conhecimentos = { ativos: jest.fn() };
 
   let service: AssistenteService;
 
@@ -137,7 +139,9 @@ describe('AssistenteService (Lote 3)', () => {
       roteiro as unknown as RoteiroService,
       envio as unknown as EnvioService,
       realtime as unknown as RealtimeGateway,
+      conhecimentos as unknown as ConhecimentosService,
     );
+    conhecimentos.ativos.mockResolvedValue([]);
   });
 
   describe('sugerir', () => {
@@ -176,6 +180,44 @@ describe('AssistenteService (Lote 3)', () => {
       expect(enviado).not.toMatch(/nota interna|11987654321/);
       expect(enviado).toContain('Meu cel [número]');
       expect(enviado).toContain('Clínica Sorriso');
+    });
+
+    it('so o conhecimento que tem a ver com a pergunta vai ao modelo (Lote 6)', async () => {
+      const item = (
+        titulo: string,
+        conteudo: string,
+        palavrasChave: string[] = [],
+      ) => ({
+        id: titulo,
+        tipo: 'POLITICA' as const,
+        titulo,
+        conteudo,
+        palavrasChave,
+        atualizadoEm: new Date('2026-12-01T00:00:00.000Z'),
+      });
+      conhecimentos.ativos.mockResolvedValue([
+        item('Como chegar', 'Ficamos na Rua das Flores, 100.', [
+          'endereco',
+          'localizacao',
+        ]),
+        item('Troca e devolução', 'Troca em até 30 dias com nota.'),
+      ]);
+
+      await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      expect(conhecimentos.ativos).toHaveBeenCalledWith(CLINICA);
+      const sistema = modelo.conversar.mock.calls[0][0][0].content as string;
+      expect(sistema).toContain(
+        '[1] Regra da casa · Como chegar: Ficamos na Rua das Flores, 100.',
+      );
+      expect(sistema).not.toContain('Troca');
+    });
+
+    it('sem conhecimento cadastrado, o modelo sabe que nao sabe', async () => {
+      await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      const sistema = modelo.conversar.mock.calls[0][0][0].content as string;
+      expect(sistema).toContain('nada cadastrado ainda');
     });
 
     it('sozinha: fato fixo sai do arquivo de fatos, com nota para a equipe', async () => {

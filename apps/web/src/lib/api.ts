@@ -15,6 +15,8 @@ import type {
   ComparacaoDoAssistente,
   ModoDoAssistente,
   PerfilDaSecretaria,
+  Conhecimento,
+  DadosDoConhecimento,
   AssuntoDoAssistente,
   VersaoDoRoteiro,
   HorarioAtendimento,
@@ -593,6 +595,30 @@ export const alterarAssistente = (dados: {
   confirmacoes?: string[];
 }): Promise<PainelDoAssistente> =>
   apiFetch('/api/assistente', { method: 'PUT', body: JSON.stringify(dados) });
+
+// Base de conhecimento da secretária (Lote 6)
+export const listarConhecimentos = (): Promise<Conhecimento[]> =>
+  apiFetch<Conhecimento[]>('/api/assistente/conhecimentos');
+
+export const criarConhecimento = (
+  dados: DadosDoConhecimento,
+): Promise<Conhecimento> =>
+  apiFetch('/api/assistente/conhecimentos', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const atualizarConhecimento = (
+  id: string,
+  dados: DadosDoConhecimento,
+): Promise<Conhecimento> =>
+  apiFetch(`/api/assistente/conhecimentos/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const apagarConhecimento = (id: string): Promise<void> =>
+  apiFetch(`/api/assistente/conhecimentos/${id}`, { method: 'DELETE' });
 
 export const comparacaoDoAssistente = (): Promise<ComparacaoDoAssistente> =>
   apiFetch<ComparacaoDoAssistente>('/api/assistente/comparacao');

@@ -36,6 +36,8 @@ import {
   problemaNaAlteracao,
   TONS,
 } from './assistente';
+import { escolherConhecimentos } from './conhecimento';
+import { ConhecimentosService } from './conhecimentos.service';
 import { ModeloClient } from './modelo.client';
 
 export interface PainelDoAssistente {
@@ -125,6 +127,7 @@ export class AssistenteService {
     private readonly roteiro: RoteiroService,
     private readonly envio: EnvioService,
     private readonly realtime: RealtimeGateway,
+    private readonly conhecimentos: ConhecimentosService,
   ) {}
 
   async config(clinicaId: string): Promise<ConfigDoAssistente> {
@@ -286,7 +289,7 @@ export class AssistenteService {
       return { feita: false, motivo: 'Sugestão já feita' };
     }
 
-    const [clinica, roteiro, falas] = await Promise.all([
+    const [clinica, roteiro, falas, base] = await Promise.all([
       this.prisma.clinica.findUniqueOrThrow({
         where: { id: clinicaId },
         select: { nome: true },
@@ -303,18 +306,31 @@ export class AssistenteService {
           statusEntrega: true,
         },
       }),
+      this.conhecimentos.ativos(clinicaId),
     ]);
+
+    // Lote 6: o que a base sabe sobre o que o cliente acabou de perguntar.
+    // As duas últimas falas dele, para "e no cartão?" depois de "quanto custa".
+    const doCliente = falas
+      .filter((fala) => fala.remetente === RemetenteMensagem.CLIENTE)
+      .slice(0, 2)
+      .map((fala) => fala.texto ?? '')
+      .join(' ');
+    const conhecimentos = escolherConhecimentos(doCliente, base).map(
+      ({ item }) => item,
+    );
 
     const inicio = Date.now();
     const conteudo = await this.modelo.conversar([
       {
         role: 'system',
-        content: instrucoes(
-          clinica.nome,
-          config.perfil,
-          config.fatos,
-          roteiro.servicos.map((s) => s.titulo),
-        ),
+        content: instrucoes({
+          empresa: clinica.nome,
+          perfil: config.perfil,
+          fatos: config.fatos,
+          servicos: roteiro.servicos.map((s) => s.titulo),
+          conhecimentos,
+        }),
       },
       ...falasParaOModelo(
         falas.reverse().map((fala) => ({
