@@ -55,6 +55,34 @@ nano deploy/certs/origin.key   # cole a chave privada
 chmod 600 deploy/certs/origin.key
 ```
 
+4. **Nao desafie o webhook da Meta** (Lote 4). Quem chama
+   `/api/webhooks/whatsapp` e servidor da Meta, nao navegador: um desafio
+   (JS challenge, Managed Challenge, captcha) devolve uma pagina HTML no
+   lugar do 200, a Meta trata como falha e reenvia mais tarde, e a mensagem
+   do paciente nao chega ao painel. A protecao desse caminho nao depende do
+   Cloudflare: a API confere a assinatura `X-Hub-Signature-256` de cada
+   chamada, e o Nginx limita por IP.
+   - **Plano Free: Bot Fight Mode desligado** (Security → Bots). Ele roda
+     fora das regras do WAF, e nenhuma regra de Skip consegue tirar o webhook
+     dele.
+   - **Plano Pro ou acima:** o Super Bot Fight Mode pode ficar ligado com uma
+     regra que pula o webhook. Em Security → WAF → Custom rules, crie a regra
+     com a expressao
+     `(http.request.uri.path eq "/api/webhooks/whatsapp")`, acao **Skip**,
+     marcando *All Super Bot Fight Mode rules*, *All managed rules*, *All rate
+     limiting rules*, *Browser Integrity Check* e *Security Level*. Deixe-a
+     em primeiro lugar na lista.
+   - Ligou o *I'm Under Attack* ou criou uma regra que desafia? Repita o
+     item 5.
+5. **Conferir.** No app da Meta, WhatsApp → Configuration → Webhook, use o
+   **Test** do campo `messages`. Em seguida, em Security → Events do
+   Cloudflare, filtre pelo caminho `/api/webhooks/whatsapp`: nao pode haver
+   *Challenge* nem *Block*. No servidor, o log do Nginx mostra o POST com 200:
+
+```bash
+./deploy/scripts/prod.sh logs web --since 10m | grep webhooks/whatsapp
+```
+
 ## 3. Primeiro deploy
 
 ```bash
