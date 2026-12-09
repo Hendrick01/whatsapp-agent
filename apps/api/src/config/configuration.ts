@@ -49,7 +49,10 @@ export interface LoginConfig {
 export interface CustoMetaConfig {
   /** Reais por mensagem cobrada, pela categoria do `pricing` da Meta. */
   precos: Record<string, number>;
-  /** Teto do mes por clinica; `null` = sem aviso. */
+  /**
+   * Teto do mes por clinica; `null` = sem aviso. Desde o Lote 9 e o padrao:
+   * o operador pode dar um teto proprio a cada empresa.
+   */
   alertaMensal: number | null;
 }
 

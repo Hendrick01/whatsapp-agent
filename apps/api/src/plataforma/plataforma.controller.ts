@@ -19,6 +19,7 @@ import { OperadorGuard } from './operador.guard';
 import {
   NovaEmpresaDto,
   SituacaoDaEmpresaDto,
+  TetoDaEmpresaDto,
   UsoDoMesDto,
   WhatsappDaEmpresaDto,
 } from './plataforma.dto';
@@ -71,6 +72,15 @@ export class PlataformaController {
     @Body() dto: SituacaoDaEmpresaDto,
   ): Promise<EmpresaDaPlataforma> {
     return this.plataforma.alterarSituacao(autor, id, dto.ativa);
+  }
+
+  @Put('empresas/:id/teto')
+  definirTeto(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TetoDaEmpresaDto,
+  ): Promise<EmpresaDaPlataforma> {
+    return this.plataforma.definirTeto(autor, id, dto.teto);
   }
 
   @Put('empresas/:id/whatsapp')

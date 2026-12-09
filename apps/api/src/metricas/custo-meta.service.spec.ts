@@ -108,6 +108,40 @@ describe('CustoMetaService (Lote 1)', () => {
     });
   });
 
+  it('usa o teto da empresa no lugar do .env (Lote 9)', async () => {
+    clinica.findUniqueOrThrow.mockResolvedValue({
+      fusoHorario: 'America/Sao_Paulo',
+      tetoCustoMetaMes: { toString: () => '6.50' },
+    });
+
+    const custo = await criar({ alertaMensal: 50 }).resumo(
+      supervisora,
+      periodo,
+      AGORA,
+    );
+
+    expect(custo.mesAtual).toMatchObject({
+      total: 7,
+      limite: 6.5,
+      acimaDoLimite: true,
+    });
+  });
+
+  it('teto zero na empresa tira o aviso, mesmo com teto no .env', async () => {
+    clinica.findUniqueOrThrow.mockResolvedValue({
+      fusoHorario: 'America/Sao_Paulo',
+      tetoCustoMetaMes: { toString: () => '0.00' },
+    });
+
+    const custo = await criar({ alertaMensal: 5 }).resumo(
+      supervisora,
+      periodo,
+      AGORA,
+    );
+
+    expect(custo.mesAtual).toMatchObject({ limite: null, acimaDoLimite: false });
+  });
+
   it('nao avisa abaixo do teto', async () => {
     const custo = await criar({ alertaMensal: 50 }).resumo(
       supervisora,

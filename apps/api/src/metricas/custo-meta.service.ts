@@ -5,10 +5,12 @@ import { CustoMetaConfig } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import {
+  emReais,
   GrupoDeCobranca,
   inicioDoMes,
   ResumoDeCusto,
   resumirCusto,
+  tetoDaEmpresa,
 } from './custo-meta';
 import { Periodo } from './metricas.service';
 
@@ -50,8 +52,13 @@ export class CustoMetaService {
 
     const clinica = await this.prisma.clinica.findUniqueOrThrow({
       where: { id: autor.clinicaId },
-      select: { fusoHorario: true },
+      select: { fusoHorario: true, tetoCustoMetaMes: true },
     });
+    // O teto da empresa, se o operador definiu um (Lote 9); senao o do .env.
+    const limite = tetoDaEmpresa(
+      emReais(clinica.tetoCustoMetaMes),
+      alertaMensal,
+    );
     const comecoDoMes = inicioDoMes(agora, clinica.fusoHorario);
 
     const [doPeriodo, doMes] = await Promise.all([
@@ -68,8 +75,8 @@ export class CustoMetaService {
       mesAtual: {
         de: comecoDoMes,
         total: totalDoMes,
-        limite: alertaMensal,
-        acimaDoLimite: alertaMensal !== null && totalDoMes > alertaMensal,
+        limite,
+        acimaDoLimite: limite !== null && totalDoMes > limite,
       },
       precos,
     };

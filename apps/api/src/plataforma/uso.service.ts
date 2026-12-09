@@ -2,7 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, RemetenteMensagem, StatusEntrega } from '@prisma/client';
 import { CustoMetaConfig } from '../config/configuration';
-import { ResumoDeCusto, resumirCusto } from '../metricas/custo-meta';
+import {
+  emReais,
+  ResumoDeCusto,
+  resumirCusto,
+  tetoDaEmpresa,
+} from '../metricas/custo-meta';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ACEITAS_PELA_META,
@@ -33,6 +38,8 @@ export interface UsoDaEmpresa {
   teto: {
     /** Reais no mes; `null` = sem aviso. */
     valor: number | null;
+    /** Definido pelo operador so para esta empresa; senao vem do `.env`. */
+    proprio: boolean;
     acima: boolean;
   };
 }
@@ -88,13 +95,19 @@ export class UsoDaPlataformaService {
         slug: true,
         ativa: true,
         fusoHorario: true,
+        tetoCustoMetaMes: true,
       },
     });
 
     const empresas = await Promise.all(
-      linhas.map((linha) =>
-        this.daEmpresa(linha, mesPedido, precos, alertaMensal),
-      ),
+      linhas.map(({ tetoCustoMetaMes, ...linha }) => {
+        const proprio = emReais(tetoCustoMetaMes);
+
+        return this.daEmpresa(linha, mesPedido, precos, {
+          valor: tetoDaEmpresa(proprio, alertaMensal),
+          proprio: proprio !== null,
+        });
+      }),
     );
 
     return { mes: mesPedido, precos, empresas, total: totalizar(empresas) };
@@ -104,7 +117,7 @@ export class UsoDaPlataformaService {
     empresa: Pick<UsoDaEmpresa, 'id' | 'nome' | 'slug' | 'ativa' | 'fusoHorario'>,
     mes: string,
     precos: Record<string, number>,
-    teto: number | null,
+    teto: { valor: number | null; proprio: boolean },
   ): Promise<UsoDaEmpresa> {
     const periodo = limitesDoMes(mes, empresa.fusoHorario);
     const doMes = {
@@ -165,7 +178,10 @@ export class UsoDaPlataformaService {
         })),
       ),
       custo: { ...custo, aguardandoMeta },
-      teto: { valor: teto, acima: teto !== null && custo.total > teto },
+      teto: {
+        ...teto,
+        acima: teto.valor !== null && custo.total > teto.valor,
+      },
     };
   }
 }

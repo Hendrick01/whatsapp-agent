@@ -1,4 +1,9 @@
-import { inicioDoMes, resumirCusto } from './custo-meta';
+import {
+  emReais,
+  inicioDoMes,
+  resumirCusto,
+  tetoDaEmpresa,
+} from './custo-meta';
 
 const PRECOS = { marketing: 0.32, utility: 0.035, service: 0.035 };
 
@@ -120,5 +125,28 @@ describe('inicioDoMes', () => {
     expect(
       inicioDoMes(new Date('2026-12-08T15:00:00.000Z'), 'America/Manaus'),
     ).toEqual(new Date('2026-12-01T04:00:00.000Z'));
+  });
+});
+
+describe('teto por empresa (Lote 9)', () => {
+  it('sem teto proprio, vale o da plataforma', () => {
+    expect(tetoDaEmpresa(null, 50)).toBe(50);
+    expect(tetoDaEmpresa(null, null)).toBeNull();
+  });
+
+  it('o teto proprio vence o da plataforma, para mais ou para menos', () => {
+    expect(tetoDaEmpresa(300, 50)).toBe(300);
+    expect(tetoDaEmpresa(10, 50)).toBe(10);
+    expect(tetoDaEmpresa(10, null)).toBe(10);
+  });
+
+  it('zero tira o aviso so desta empresa', () => {
+    expect(tetoDaEmpresa(0, 50)).toBeNull();
+  });
+
+  it('emReais le o Decimal do Prisma e mantem o nulo', () => {
+    expect(emReais({ toString: () => '123.45' })).toBe(123.45);
+    expect(emReais(null)).toBeNull();
+    expect(emReais(undefined)).toBeNull();
   });
 });

@@ -90,6 +90,24 @@ export function resumirCusto(
   };
 }
 
+/** Decimal do Prisma (ou numero) em reais; nulo continua nulo. */
+export const emReais = (
+  valor: { toString(): string } | null | undefined,
+): number | null => (valor == null ? null : Number(valor.toString()));
+
+/**
+ * Teto que vale para a empresa (Lote 9): o dela, se o operador definiu; senao
+ * o da plataforma (`META_ALERTA_CUSTO_MES`). Zero desliga o aviso so dela.
+ */
+export function tetoDaEmpresa(
+  proprio: number | null,
+  daPlataforma: number | null,
+): number | null {
+  if (proprio === null) return daPlataforma;
+
+  return proprio > 0 ? proprio : null;
+}
+
 /** Diferenca entre o relogio do fuso e o UTC naquele instante, em ms. */
 function deslocamentoDoFuso(instante: Date, fuso: string): number {
   const partes = Object.fromEntries(

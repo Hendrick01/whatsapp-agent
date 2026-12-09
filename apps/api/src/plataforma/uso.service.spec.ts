@@ -149,8 +149,35 @@ describe('UsoDaPlataformaService (Lote 9)', () => {
 
     const uso = await service.doMes('2026-12');
 
-    expect(uso.empresas[0].teto).toEqual({ valor: null, acima: false });
+    expect(uso.empresas[0].teto).toEqual({
+      valor: null,
+      proprio: false,
+      acima: false,
+    });
     expect(uso.total.acimaDoTeto).toBe(0);
+  });
+
+  it('o teto proprio da empresa vence o do .env; zero tira o aviso so dela', async () => {
+    prisma.clinica.findMany.mockResolvedValue([
+      { ...empresa('sp', 'America/Sao_Paulo'), tetoCustoMetaMes: { toString: () => '300.00' } },
+      { ...empresa('am', 'America/Manaus'), tetoCustoMetaMes: { toString: () => '0.00' } },
+      { ...empresa('rj', 'America/Sao_Paulo'), tetoCustoMetaMes: null },
+    ]);
+    prisma.mensagem.groupBy.mockImplementation(({ by }) =>
+      by.includes('remetente')
+        ? []
+        : [{ cobrancaCategoria: 'marketing', cobrada: true, _count: { _all: 200 } }],
+    );
+
+    const uso = await service.doMes('2026-12');
+
+    // 200 x 0,32 = 64 para cada uma; o teto do .env e 50.
+    expect(uso.empresas.map((e) => e.teto)).toEqual([
+      { valor: 300, proprio: true, acima: false },
+      { valor: null, proprio: true, acima: false },
+      { valor: 50, proprio: false, acima: true },
+    ]);
+    expect(uso.total.acimaDoTeto).toBe(1);
   });
 
   it('sem mes, usa o mes corrente de Sao Paulo', async () => {

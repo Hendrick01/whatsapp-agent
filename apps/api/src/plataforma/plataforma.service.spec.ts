@@ -29,6 +29,7 @@ function linha(extra: Record<string, unknown> = {}) {
     metaPhoneNumberId: null,
     metaWabaId: null,
     metaAccessToken: null,
+    tetoCustoMetaMes: null,
     _count: { usuarios: 1 },
     ...extra,
   };
@@ -48,7 +49,7 @@ describe('PlataformaService (Lote 8)', () => {
     templateMensagem: { upsert: jest.fn() },
   };
   const prisma = {
-    clinica: { findMany: jest.fn(), findUnique: jest.fn() },
+    clinica: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
     usuario: { findUnique: jest.fn() },
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
   };
@@ -251,6 +252,68 @@ describe('PlataformaService (Lote 8)', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
 
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('teto do custo da Meta (Lote 9)', () => {
+    beforeEach(() => {
+      prisma.clinica.findUnique.mockImplementation(({ select }) =>
+        select._count
+          ? linha({ tetoCustoMetaMes: { toString: () => '300.00' } })
+          : { tetoCustoMetaMes: null },
+      );
+    });
+
+    it('grava o teto da empresa e registra antes e depois na trilha dela', async () => {
+      const empresa = await service.definirTeto(OPERADOR, 'empresa-nova', 300);
+
+      expect(prisma.clinica.update).toHaveBeenCalledWith({
+        where: { id: 'empresa-nova' },
+        data: { tetoCustoMetaMes: 300 },
+      });
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clinicaId: 'empresa-nova',
+          usuarioId: 'op-1',
+          acao: 'Teto do custo da Meta alterado pela plataforma',
+          detalhes: { antes: null, depois: 300 },
+        }),
+      );
+      expect(empresa.tetoCustoMetaMes).toBe(300);
+    });
+
+    it('null volta ao padrao da plataforma', async () => {
+      prisma.clinica.findUnique.mockImplementation(({ select }) =>
+        select._count ? linha() : { tetoCustoMetaMes: { toString: () => '80.00' } },
+      );
+
+      const empresa = await service.definirTeto(OPERADOR, 'empresa-nova', null);
+
+      expect(prisma.clinica.update.mock.calls[0][0].data).toEqual({
+        tetoCustoMetaMes: null,
+      });
+      expect(auditoria.registrar.mock.calls[0][0].detalhes).toEqual({
+        antes: 80,
+        depois: null,
+      });
+      expect(empresa.tetoCustoMetaMes).toBeNull();
+    });
+
+    it('recusa empresa desconhecida e teto igual ao atual', async () => {
+      prisma.clinica.findUnique.mockResolvedValue(null);
+      await expect(
+        service.definirTeto(OPERADOR, 'sumiu', 10),
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      prisma.clinica.findUnique.mockResolvedValue({
+        tetoCustoMetaMes: { toString: () => '10.00' },
+      });
+      await expect(
+        service.definirTeto(OPERADOR, 'empresa-nova', 10),
+      ).rejects.toThrow('Nada para alterar');
+
+      expect(prisma.clinica.update).not.toHaveBeenCalled();
+      expect(auditoria.registrar).not.toHaveBeenCalled();
     });
   });
 });
