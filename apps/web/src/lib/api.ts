@@ -23,6 +23,11 @@ import type {
   VersaoDoRoteiro,
   HorarioAtendimento,
   ConcessaoDeManutencao,
+  EmpresaCriada,
+  EmpresaDaPlataforma,
+  ItemDaConferencia,
+  LigacaoDoWhatsapp,
+  NovaEmpresa,
   DesafioDeSegundoFator,
   LogDeAuditoria,
   ResultadoDeLogin,
@@ -317,6 +322,43 @@ export const encerrarManutencao = (id: string): Promise<void> =>
   apiFetch(`/api/lgpd/manutencao/${id}`, { method: 'DELETE' });
 
 // ---------------------------------------------------------------------------
+// Plataforma (Lote 8): so o operador
+
+export const listarEmpresas = (): Promise<EmpresaDaPlataforma[]> =>
+  apiFetch<EmpresaDaPlataforma[]>('/api/plataforma/empresas');
+
+export const criarEmpresa = (dados: NovaEmpresa): Promise<EmpresaCriada> =>
+  apiFetch('/api/plataforma/empresas', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const alterarSituacaoDaEmpresa = (
+  id: string,
+  ativa: boolean,
+): Promise<EmpresaDaPlataforma> =>
+  apiFetch(`/api/plataforma/empresas/${id}/situacao`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ativa }),
+  });
+
+export const ligarWhatsappDaEmpresa = (
+  id: string,
+  dados: LigacaoDoWhatsapp,
+): Promise<EmpresaDaPlataforma> =>
+  apiFetch(`/api/plataforma/empresas/${id}/whatsapp`, {
+    method: 'PUT',
+    body: JSON.stringify(dados),
+  });
+
+export const conferirWhatsappDaEmpresa = (
+  id: string,
+): Promise<ItemDaConferencia[]> =>
+  apiFetch(`/api/plataforma/empresas/${id}/whatsapp/conferir`, {
+    method: 'POST',
+  });
+
+// ---------------------------------------------------------------------------
 // Painel de conversas (ETP6) e fila (ETP8/ETP9)
 // ---------------------------------------------------------------------------
 
@@ -424,8 +466,6 @@ export const salvarConfiguracaoDaClinica = (dados: {
   horarioAtendimento?: HorarioAtendimento;
   feriados?: FeriadosDaClinica;
   recursos?: Partial<RecursosDaClinica>;
-  metaPhoneNumberId?: string;
-  metaWabaId?: string;
 }): Promise<ConfiguracaoDaClinica> =>
   apiFetch('/api/clinica', { method: 'PATCH', body: JSON.stringify(dados) });
 

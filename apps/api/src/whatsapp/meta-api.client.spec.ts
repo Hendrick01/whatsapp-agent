@@ -1,12 +1,19 @@
 import { ConfigService } from '@nestjs/config';
 import { MetaConfig } from '../config/configuration';
+import { CredenciaisMetaService } from './credenciais-meta.service';
 import { ErroDaMetaApi, MetaApiClient, VERSAO_GRAPH } from './meta-api.client';
 
 const TELEFONE = '5511987654321';
+const CLINICA = 'clinica-1';
 
+/**
+ * `meta` aqui e o que a empresa tem cadastrado: o `CredenciaisMetaService`
+ * (com os testes dele) e quem decide entre o token dela e o da plataforma.
+ */
 function cliente(
   meta: Partial<MetaConfig>,
   buscar: jest.Mock,
+  ativa = true,
 ): MetaApiClient {
   const config = {
     getOrThrow: () => ({
@@ -18,8 +25,19 @@ function cliente(
       ...meta,
     }),
   } as unknown as ConfigService;
+  const credenciais = {
+    daEmpresa: async (clinicaId: string) => {
+      expect(clinicaId).toBe(CLINICA);
 
-  return new MetaApiClient(config, buscar as unknown as typeof fetch);
+      return {
+        accessToken: meta.accessToken ?? '',
+        phoneNumberId: meta.phoneNumberId || null,
+        ativa,
+      };
+    },
+  } as unknown as CredenciaisMetaService;
+
+  return new MetaApiClient(config, buscar as unknown as typeof fetch, credenciais);
 }
 
 function resposta(corpo: unknown, ok = true, status = 200): Response {
@@ -42,6 +60,7 @@ describe('MetaApiClient', () => {
       .mockResolvedValue(resposta({ messages: [{ id: 'wamid.SAIU' }] }));
 
     const resultado = await cliente(CONFIGURADO, buscar).enviarTexto(
+      CLINICA,
       TELEFONE,
       'Bom dia!',
     );
@@ -66,7 +85,7 @@ describe('MetaApiClient', () => {
       .fn()
       .mockResolvedValue(resposta({ messages: [{ id: 'wamid.B' }] }));
 
-    await cliente(CONFIGURADO, buscar).enviarBotoes(TELEFONE, 'Confirma?', [
+    await cliente(CONFIGURADO, buscar).enviarBotoes(CLINICA, TELEFONE, 'Confirma?', [
       { id: 'sim', titulo: 'Sim' },
       { id: 'nao', titulo: 'Não' },
       { id: 'talvez', titulo: 'Talvez' },
@@ -87,6 +106,7 @@ describe('MetaApiClient', () => {
       .mockResolvedValue(resposta({ messages: [{ id: 'wamid.L' }] }));
 
     await cliente(CONFIGURADO, buscar).enviarLista(
+      CLINICA,
       TELEFONE,
       'Escolha',
       'Ver serviços',
@@ -109,6 +129,7 @@ describe('MetaApiClient', () => {
       .mockResolvedValue(resposta({ messages: [{ id: 'wamid.T' }] }));
 
     await cliente(CONFIGURADO, buscar).enviarTemplate(
+      CLINICA,
       TELEFONE,
       'lembrete_consulta',
       'pt_BR',
@@ -132,6 +153,7 @@ describe('MetaApiClient', () => {
       .mockResolvedValue(resposta({ messages: [{ id: 'wamid.T' }] }));
 
     await cliente(CONFIGURADO, buscar).enviarTemplate(
+      CLINICA,
       TELEFONE,
       'aviso',
       'pt_BR',
@@ -157,7 +179,7 @@ describe('MetaApiClient', () => {
     );
 
     const erro = await cliente(CONFIGURADO, buscar)
-      .enviarTexto(TELEFONE, 'Oi')
+      .enviarTexto(CLINICA, TELEFONE, 'Oi')
       .catch((e: unknown) => e);
 
     expect(erro).toBeInstanceOf(ErroDaMetaApi);
@@ -168,7 +190,7 @@ describe('MetaApiClient', () => {
     const buscar = jest.fn().mockResolvedValue(resposta({ messages: [] }));
 
     await expect(
-      cliente(CONFIGURADO, buscar).enviarTexto(TELEFONE, 'Oi'),
+      cliente(CONFIGURADO, buscar).enviarTexto(CLINICA, TELEFONE, 'Oi'),
     ).rejects.toBeInstanceOf(ErroDaMetaApi);
   });
 
@@ -176,6 +198,7 @@ describe('MetaApiClient', () => {
     const buscar = jest.fn();
 
     const resultado = await cliente({ accessToken: '' }, buscar).enviarTexto(
+      CLINICA,
       TELEFONE,
       'Oi',
     );
@@ -185,6 +208,37 @@ describe('MetaApiClient', () => {
     expect(resultado.waMessageId).toContain('SIMULADO');
   });
 
+  it('com token mas sem numero da empresa, falha sem sair por outro numero (Lote 8)', async () => {
+    const buscar = jest.fn();
+    const meta = cliente({ accessToken: 'token-de-teste', phoneNumberId: '' }, buscar);
+
+    await expect(meta.enviarTexto(CLINICA, TELEFONE, 'Oi')).rejects.toMatchObject({
+      name: 'ErroDaMetaApi',
+      status: 409,
+      message: expect.stringContaining('numero do WhatsApp'),
+    });
+    await expect(
+      meta.subirMidia(CLINICA, Buffer.from('x'), 'image/jpeg', 'a.jpg'),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(buscar).not.toHaveBeenCalled();
+  });
+
+  it('empresa desativada nao envia, nem simulado (Lote 8)', async () => {
+    const buscar = jest.fn();
+
+    for (const meta of [
+      cliente(CONFIGURADO, buscar, false),
+      cliente({ accessToken: '' }, buscar, false),
+    ]) {
+      await expect(meta.enviarTexto(CLINICA, TELEFONE, 'Oi')).rejects.toMatchObject({
+        name: 'ErroDaMetaApi',
+        status: 409,
+        message: expect.stringContaining('desativada'),
+      });
+    }
+    expect(buscar).not.toHaveBeenCalled();
+  });
+
   describe('numero registrado (Lote 3)', () => {
     it('le o display_phone_number e devolve so os digitos', async () => {
       const buscar = jest
@@ -192,7 +246,7 @@ describe('MetaApiClient', () => {
         .mockResolvedValue(resposta({ display_phone_number: '+55 11 8765-4321' }));
 
       await expect(
-        cliente(CONFIGURADO, buscar).numeroRegistrado(),
+        cliente(CONFIGURADO, buscar).numeroRegistrado(CLINICA),
       ).resolves.toBe('551187654321');
       expect(buscar.mock.calls[0][0]).toBe(
         `https://graph.facebook.com/${VERSAO_GRAPH}/109876543210987?fields=display_phone_number`,
@@ -202,7 +256,7 @@ describe('MetaApiClient', () => {
     it('sem token nem chama a Graph', async () => {
       const buscar = jest.fn();
 
-      await expect(cliente({}, buscar).numeroRegistrado()).resolves.toBeNull();
+      await expect(cliente({}, buscar).numeroRegistrado(CLINICA)).resolves.toBeNull();
       expect(buscar).not.toHaveBeenCalled();
     });
 
@@ -212,7 +266,7 @@ describe('MetaApiClient', () => {
         .mockResolvedValue(resposta({ error: { code: 100 } }, false, 400));
 
       await expect(
-        cliente(CONFIGURADO, buscar).numeroRegistrado(),
+        cliente(CONFIGURADO, buscar).numeroRegistrado(CLINICA),
       ).rejects.toBeInstanceOf(ErroDaMetaApi);
     });
   });
@@ -222,6 +276,7 @@ describe('MetaApiClient', () => {
       const buscar = jest.fn().mockResolvedValue(resposta({ id: 'media-42' }));
 
       const subida = await cliente(CONFIGURADO, buscar).subirMidia(
+        CLINICA,
         Buffer.from([0xff, 0xd8, 0xff]),
         'image/jpeg',
         'raio-x.jpg',
@@ -255,6 +310,7 @@ describe('MetaApiClient', () => {
 
       await expect(
         cliente(CONFIGURADO, buscar).subirMidia(
+          CLINICA,
           Buffer.from('x'),
           'image/png',
           'a.png',
@@ -266,6 +322,7 @@ describe('MetaApiClient', () => {
       const buscar = jest.fn();
 
       const subida = await cliente({}, buscar).subirMidia(
+        CLINICA,
         Buffer.from('x'),
         'image/png',
         'a.png',
@@ -281,6 +338,7 @@ describe('MetaApiClient', () => {
         .mockResolvedValue(resposta({ messages: [{ id: 'wamid.FOTO' }] }));
 
       await cliente(CONFIGURADO, buscar).enviarMidia(
+        CLINICA,
         TELEFONE,
         'image',
         'media-42',
@@ -301,11 +359,11 @@ describe('MetaApiClient', () => {
         .mockResolvedValue(resposta({ messages: [{ id: 'wamid.X' }] }));
       const meta = cliente(CONFIGURADO, buscar);
 
-      await meta.enviarMidia(TELEFONE, 'document', 'm1', {
+      await meta.enviarMidia(CLINICA, TELEFONE, 'document', 'm1', {
         legenda: 'Orcamento',
         nomeDoArquivo: 'orcamento.pdf',
       });
-      await meta.enviarMidia(TELEFONE, 'audio', 'm2', { legenda: 'ignorada' });
+      await meta.enviarMidia(CLINICA, TELEFONE, 'audio', 'm2', { legenda: 'ignorada' });
 
       expect(JSON.parse(buscar.mock.calls[0][1].body).document).toEqual({
         id: 'm1',
@@ -326,7 +384,7 @@ describe('MetaApiClient', () => {
     } as unknown as Response);
 
     const erro = await cliente(CONFIGURADO, buscar)
-      .enviarTexto(TELEFONE, 'Oi')
+      .enviarTexto(CLINICA, TELEFONE, 'Oi')
       .catch((e: unknown) => e);
 
     expect(erro).toBeInstanceOf(ErroDaMetaApi);

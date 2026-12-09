@@ -403,5 +403,6 @@ export function paraUsuarioPublico(
     precisa2fa: precisaAtivarDoisFatores(usuario, exigir2faGestao),
     deveTrocarSenha: usuario.deveTrocarSenha,
     unidadeIds: usuario.unidadeIds,
+    operador: usuario.operador,
   };
 }

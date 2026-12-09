@@ -81,7 +81,7 @@ describe('divulgacao (Lote 3)', () => {
     it('numero registrado vem da Meta', async () => {
       meta.numeroRegistrado.mockResolvedValue('5511987654321');
 
-      await expect(service.dados()).resolves.toEqual({
+      await expect(service.dados('clinica-1')).resolves.toEqual({
         numero: '5511987654321',
         aviso: null,
       });
@@ -89,13 +89,13 @@ describe('divulgacao (Lote 3)', () => {
 
     it('sem token ou com a Meta fora, pede o numero com aviso', async () => {
       meta.numeroRegistrado.mockResolvedValue(null);
-      await expect(service.dados()).resolves.toEqual({
+      await expect(service.dados('clinica-1')).resolves.toEqual({
         numero: null,
-        aviso: expect.stringContaining('Sem token'),
+        aviso: expect.stringContaining('Sem o WhatsApp da empresa'),
       });
 
       meta.numeroRegistrado.mockRejectedValue(new Error('504'));
-      await expect(service.dados()).resolves.toEqual({
+      await expect(service.dados('clinica-1')).resolves.toEqual({
         numero: null,
         aviso: expect.stringContaining('não respondeu'),
       });

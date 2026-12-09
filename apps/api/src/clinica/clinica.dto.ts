@@ -51,14 +51,7 @@ export class AtualizarClinicaDto {
   @IsObject()
   recursos?: Record<string, unknown>;
 
-  /** Só ADMIN altera — ver a nota de permissao no ClinicaService. */
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  metaPhoneNumberId?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  metaWabaId?: string;
+  // Sem `metaPhoneNumberId` e `metaWabaId` desde o Lote 8: quem liga o
+  // WhatsApp e o operador, pela area Plataforma. Mandar esses campos aqui da
+  // 400 (`forbidNonWhitelisted`), em vez de sumir calado.
 }

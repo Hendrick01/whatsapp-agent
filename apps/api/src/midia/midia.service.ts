@@ -84,7 +84,7 @@ export class MidiaService {
       return { baixada: false, motivo: 'ja baixada' };
     }
 
-    const midia = await this.meta.baixarMidia(mensagem.arquivoId);
+    const midia = await this.meta.baixarMidia(clinicaId, mensagem.arquivoId);
     // O mime que vale e o da resposta da Meta: o do webhook e declarado pelo
     // aparelho do paciente e nem sempre bate com o que chega. A excecao e o
     // download simulado (sem META_ACCESS_TOKEN), cujo `text/plain` e do

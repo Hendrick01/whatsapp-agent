@@ -1649,6 +1649,14 @@ audio.anexo {
   margin-top: 0.5rem;
 }
 
+/* Botoes do WhatsApp da empresa na area Plataforma (Lote 8). */
+.plataforma-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
 .template-acoes {
   display: flex;
   align-items: center;

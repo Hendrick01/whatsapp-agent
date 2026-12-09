@@ -43,6 +43,10 @@ const WAMID_TEXTO_LIVRE = `wamid.SIM-LIVRE-${EXECUCAO}`;
 const WAMID_ESCOLHA = `wamid.SIM-ESCOLHA-${EXECUCAO}`;
 const WAMID_FORA = `wamid.SIM-FORA-${EXECUCAO}`;
 const WAMID_FORA_ESCOLHA = `wamid.SIM-FORA-ESCOLHA-${EXECUCAO}`;
+/** Lote 8: o mesmo telefone falando com duas empresas. */
+const TELEFONE_DUAS = '5511987650009';
+const WAMID_DUAS_A = `wamid.SIM-DUAS-A-${EXECUCAO}`;
+const WAMID_DUAS_B = `wamid.SIM-DUAS-B-${EXECUCAO}`;
 
 /** Toda mensagem que o "paciente" manda nesta execucao, para conferir a dedup. */
 const WAMIDS_DO_PACIENTE = [
@@ -1030,7 +1034,83 @@ async function main(): Promise<void> {
     'aprovacao de template registrada como evento TEMPLATE (Lote 1)',
   );
 
+  // Lote 8: uma segunda empresa, temporaria, com numero proprio. O mesmo
+  // telefone fala com as duas; cada uma ganha o proprio cliente e a propria
+  // conversa, e o bot de cada uma responde na dela. Por qual numero e com qual
+  // token cada resposta sai e conferido pelo verifica:tenant, com o
+  // MetaApiClient de verdade: aqui o envio pode estar simulado.
+  console.log('\nduas empresas (Lote 8):');
+  const numeroB = `9${Date.now()}`.slice(0, 15);
+  const empresaB = await prisma.clinica.create({
+    data: {
+      nome: `Empresa B simulada ${EXECUCAO}`,
+      slug: `simulada-b-${EXECUCAO}`,
+      metaPhoneNumberId: numeroB,
+      horarioAtendimento: SEMPRE_ABERTO,
+    },
+    select: { id: true },
+  });
+
+  const paraA = await postar(
+    mensagens(phoneNumberId, {
+      id: WAMID_DUAS_A,
+      from: TELEFONE_DUAS,
+      timestamp: agora(),
+      type: 'text',
+      text: { body: 'Oi, empresa A' },
+    }),
+  );
+  const paraB = await postar(
+    mensagens(numeroB, {
+      id: WAMID_DUAS_B,
+      from: TELEFONE_DUAS,
+      timestamp: agora(),
+      type: 'text',
+      text: { body: 'Oi, empresa B' },
+    }),
+  );
+  conferir(
+    paraA.status === 200 && paraB.status === 200,
+    `webhook aceita a mensagem para cada numero (${paraA.status}, ${paraB.status})`,
+  );
+
+  const conversaA = await conversaDaMensagem(WAMID_DUAS_A);
+  const conversaB = await conversaDaMensagem(WAMID_DUAS_B);
+  conferir(
+    conversaA?.clinicaId === clinica.id,
+    'a mensagem para o numero da empresa A ficou na empresa A',
+  );
+  conferir(
+    conversaB?.clinicaId === empresaB.id,
+    'a mensagem para o numero da empresa B ficou na empresa B',
+  );
+  conferir(
+    !!conversaA && !!conversaB && conversaA.clienteId !== conversaB.clienteId,
+    'o mesmo telefone vira um cliente em cada empresa',
+  );
+
+  const respostasA = conversaA
+    ? await esperarRespostaDoBot(conversaA.id, 1)
+    : [];
+  const respostasB = conversaB
+    ? await esperarRespostaDoBot(conversaB.id, 1)
+    : [];
+  conferir(
+    respostasA.length >= 1 && respostasB.length >= 1,
+    `o bot de cada empresa respondeu na conversa dela (${respostasA.length} e ${respostasB.length})`,
+  );
+  conferir(
+    respostasB.length > 0 &&
+      respostasB.every((resposta) => resposta.clinicaId === empresaB.id),
+    'as respostas para a empresa B ficaram so na empresa B',
+  );
+
   console.log('\nlimpeza:');
+  // O cascade da empresa B leva o cliente, a conversa e as mensagens dela.
+  await prisma.clinica.delete({ where: { id: empresaB.id } });
+  if (conversaA) {
+    await prisma.cliente.delete({ where: { id: conversaA.clienteId } });
+  }
   // O cascade do cliente leva conversa e mensagem.
   await prisma.clinica.update({
     where: { id: clinica.id },

@@ -91,7 +91,7 @@ export class EnvioService {
       destino,
       { tipo: TipoMensagem.TEXTO, texto },
       opcoes,
-      () => this.meta.enviarTexto(destino.telefone, texto),
+      () => this.meta.enviarTexto(clinicaId, destino.telefone, texto),
     );
   }
 
@@ -120,15 +120,19 @@ export class EnvioService {
       opcoes,
       async () => {
         const { mediaId } = await this.meta.subirMidia(
+          clinicaId,
           midia.conteudo,
           midia.mime,
           midia.nome,
         );
 
-        return this.meta.enviarMidia(destino.telefone, midia.tipoNaMeta, mediaId, {
-          legenda,
-          nomeDoArquivo: midia.nome,
-        });
+        return this.meta.enviarMidia(
+          clinicaId,
+          destino.telefone,
+          midia.tipoNaMeta,
+          mediaId,
+          { legenda, nomeDoArquivo: midia.nome },
+        );
       },
     );
   }
@@ -147,7 +151,7 @@ export class EnvioService {
       destino,
       { tipo: TipoMensagem.INTERATIVO, texto },
       opcoes,
-      () => this.meta.enviarBotoes(destino.telefone, texto, botoes),
+      () => this.meta.enviarBotoes(clinicaId, destino.telefone, texto, botoes),
     );
   }
 
@@ -166,7 +170,14 @@ export class EnvioService {
       destino,
       { tipo: TipoMensagem.INTERATIVO, texto },
       opcoes,
-      () => this.meta.enviarLista(destino.telefone, texto, rotuloBotao, itens),
+      () =>
+        this.meta.enviarLista(
+          clinicaId,
+          destino.telefone,
+          texto,
+          rotuloBotao,
+          itens,
+        ),
     );
   }
 
@@ -191,6 +202,7 @@ export class EnvioService {
       opcoes,
       () =>
         this.meta.enviarTemplate(
+          clinicaId,
           destino.telefone,
           template.nome,
           idioma,

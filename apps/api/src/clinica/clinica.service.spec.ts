@@ -1,14 +1,15 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
+  ValidationPipe,
 } from '@nestjs/common';
-import { PapelUsuario, Prisma } from '@prisma/client';
+import { PapelUsuario } from '@prisma/client';
 import { FERIADOS_PADRAO } from '../atendimento/feriados';
 import { HORARIO_PADRAO } from '../atendimento/horario';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { recursosPadrao } from '../recursos/recursos';
 import { PrismaService } from '../prisma/prisma.service';
+import { AtualizarClinicaDto } from './clinica.dto';
 import { ClinicaService } from './clinica.service';
 
 const CLINICA = 'clinica-1';
@@ -240,42 +241,22 @@ describe('ClinicaService (Fase 14.5)', () => {
       expect(clinica.update).toHaveBeenCalled();
     });
 
-    it('supervisor nao mexe nos ids da Meta', async () => {
-      // Trocar o phone_number_id decide de qual clinica o webhook acha que a
-      // mensagem e — nao e campo para ajustar junto com o expediente.
-      await expect(
-        criar().atualizar(supervisor, { metaPhoneNumberId: '999' }),
-      ).rejects.toThrow(ForbiddenException);
-      expect(clinica.update).not.toHaveBeenCalled();
-    });
+    it('nem o admin troca os ids da Meta por aqui (Lote 8)', async () => {
+      // Quem liga o WhatsApp e o operador, pela area Plataforma: com o admin
+      // editando, uma empresa podia ligar o numero de outra.
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
 
-    it('admin mexe nos ids da Meta', async () => {
-      await criar().atualizar(admin, { metaPhoneNumberId: '999' });
-
-      expect(clinica.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { metaPhoneNumberId: '999' } }),
-      );
-    });
-
-    it('numero em branco vira nulo, e nao string vazia', async () => {
-      await criar().atualizar(admin, { metaPhoneNumberId: '   ' });
-
-      expect(clinica.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { metaPhoneNumberId: null } }),
-      );
-    });
-
-    it('numero ja usado por outra clinica vira 409', async () => {
-      clinica.update.mockRejectedValue(
-        new Prisma.PrismaClientKnownRequestError('unique', {
-          code: 'P2002',
-          clientVersion: '6.19.0',
-        }),
-      );
-
-      await expect(
-        criar().atualizar(admin, { metaPhoneNumberId: '999' }),
-      ).rejects.toThrow(ConflictException);
+      for (const campo of ['metaPhoneNumberId', 'metaWabaId']) {
+        await expect(
+          pipe.transform(
+            { [campo]: '999' },
+            { type: 'body', metatype: AtualizarClinicaDto },
+          ),
+        ).rejects.toThrow(BadRequestException);
+      }
     });
   });
 });

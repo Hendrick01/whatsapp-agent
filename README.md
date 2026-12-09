@@ -45,7 +45,9 @@ de base do domínio: a campanha "Orgânico" (default da ETP10), as cinco tags da
 ETP4 e os quatro templates que as automações da ETP14 precisam. É idempotente:
 rodar de novo não duplica nada, não sobrescreve senha e não desfaz ajustes
 feitos nos templates. Sem `SEED_CLINICA_NOME`, ele reaproveita a primeira
-empresa que já existir, em vez de criar outra.
+empresa que já existir, em vez de criar outra. Enquanto não houver nenhum
+operador da plataforma, o admin do seed recebe essa marca (ver
+[Várias empresas na mesma instalação](#várias-empresas-na-mesma-instalação-lote-8)).
 
 - Painel: <http://localhost:5173>
 - API: <http://localhost:3000/api>
@@ -72,6 +74,7 @@ docker compose exec api npm run reprocessa:pendentes -w @whatsapp-agent/api  # r
 docker compose exec api npm run verifica:fila -w @whatsapp-agent/api   # fila multiatendente ponta a ponta
 docker compose exec api npm run verifica:painel -w @whatsapp-agent/api # painel, kanban e agenda ponta a ponta
 docker compose exec api npm run verifica:automacoes -w @whatsapp-agent/api  # as 4 regras da ETP14
+docker compose exec api npm run operador -w @whatsapp-agent/api -- pessoa@empresa.com  # marca operador da plataforma
 docker compose exec api sh -c "cd apps/api && npx prisma migrate dev"  # nova migration
 ```
 
@@ -118,6 +121,7 @@ apps/api                   backend NestJS
   src/kanban               quadro do funil e movimentação de cartão (ETP7)
   src/agenda               agendamentos, comparecimento e cadastro de dentistas
   src/automacoes           as 4 regras da ETP14 e a varredura periódica
+  src/plataforma           área do operador: empresas, WhatsApp de cada uma (Lote 8)
   src/realtime             gateway Socket.io (handshake autenticado)
   src/health               readiness/liveness
   src/system               endpoints de diagnóstico
@@ -125,6 +129,7 @@ apps/web                   painel React + Vite
   src/components/painel    painel de 3 colunas (ETP6) + presença do atendente
   src/components/kanban    quadro do funil (ETP7)
   src/components/agenda    agenda do dia e marcação a partir da conversa (ETP1)
+  src/components/plataforma  empresas da instalação e o WhatsApp de cada uma (Lote 8)
   src/teste/setup.ts       preparo do vitest (jsdom + testing-library)
   src/lib/api.ts           fetch autenticado com refresh automático
   src/contexts             sessão do usuário e conexão Socket.io compartilhada
@@ -153,8 +158,13 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | POST   | `/api/usuarios`          | ADMIN             | Cria usuário                                     |
 | PATCH  | `/api/usuarios/:id`      | ADMIN             | Altera nome, papel ou situação                   |
 | POST   | `/api/usuarios/:id/senha` | ADMIN            | Reseta a senha (devolve uma temporária)          |
-| GET    | `/api/clinica`           | ADMIN, SUPERVISOR | Horário de atendimento, fuso e ids da Meta       |
-| PATCH  | `/api/clinica`           | ADMIN, SUPERVISOR | Altera a configuração (ids da Meta: só ADMIN)    |
+| GET    | `/api/clinica`           | ADMIN, SUPERVISOR | Horário de atendimento, fuso e ids da Meta (só leitura) |
+| PATCH  | `/api/clinica`           | ADMIN, SUPERVISOR | Altera a configuração (recursos: só ADMIN)       |
+| GET    | `/api/plataforma/empresas` | operador        | Empresas da instalação (Lote 8)                  |
+| POST   | `/api/plataforma/empresas` | operador        | Cria a empresa e o primeiro admin (senha provisória) |
+| PATCH  | `/api/plataforma/empresas/:id/situacao` | operador | Ativa ou desativa a empresa               |
+| PUT    | `/api/plataforma/empresas/:id/whatsapp` | operador | Liga número, WABA e token da empresa      |
+| POST   | `/api/plataforma/empresas/:id/whatsapp/conferir` | operador | Confere na Meta com as credenciais dela |
 | POST   | `/api/system/queue-ping` | ADMIN             | Enfileira um job de teste                        |
 | GET    | `/api/fila`              | atendimento       | Conversas aguardando, mais antiga primeiro       |
 | GET    | `/api/fila/minhas`       | atendimento       | Minhas conversas + minutos até a auto-liberação  |
@@ -226,6 +236,12 @@ caracteres — em produção, gere com `openssl rand -hex 32`.
 se recusa a subir sem elas, em vez de descobrir a ausência no primeiro webhook.
 Em desenvolvimento, `.env.example` traz valores locais que fazem o simulador
 funcionar de imediato.
+
+Com várias empresas (Lote 8), `META_ACCESS_TOKEN` é o token **da plataforma**:
+vale para toda empresa que não tiver token próprio. `META_PHONE_NUMBER_ID` e
+`META_WABA_ID` só servem para o seed ligar a primeira empresa e para o
+`meta:conferir`. O envio nunca usa o número do ambiente: cada empresa envia
+pelo dela.
 
 `CRIPTO_CHAVE` é a chave AES-256 dos campos sensíveis em repouso (ETP15).
 Também é obrigatória em produção, e a chave de desenvolvimento do
@@ -391,10 +407,15 @@ recusar, ela fica no histórico como `FALHOU` com o motivo, em vez de o paciente
 receber algo que o painel não mostra. Texto livre é barrado quando a conversa
 está fora da janela de 24h (ETP2) — só template aprovado passa.
 
-Sem `META_ACCESS_TOKEN`, o envio é **simulado**: o payload vai para o log e a
-resposta traz um id local, o que permite exercitar a triagem inteira sem número
-real. Isso nunca acontece em produção, porque o boot exige as variáveis `META_*`
-quando `NODE_ENV=production`.
+O envio sai pelo número da empresa dona da conversa e com o token dela, ou com
+o `META_ACCESS_TOKEN` da plataforma se ela não tiver um (Lote 8). Empresa sem
+número ligado não envia, e empresa desativada também não.
+
+Sem token nenhum (nem o da empresa, nem o `META_ACCESS_TOKEN`), o envio é
+**simulado**: o payload vai para o log e a resposta traz um id local, o que
+permite exercitar a triagem inteira sem número real. Isso nunca acontece em
+produção, porque o boot exige as variáveis `META_*` quando
+`NODE_ENV=production`.
 
 ## Fila multiatendente (ETP8/ETP9)
 
@@ -719,6 +740,57 @@ legítimo) — quem decide não oferecer o botão ali é a interface, porque den
 janela o texto livre é gratuito.
 
 Verificação: `npm run verifica:templates -w @whatsapp-agent/api`.
+
+## Várias empresas na mesma instalação (Lote 8)
+
+Uma instalação atende várias empresas, cada uma com o próprio número do
+WhatsApp, a própria equipe e os próprios dados (o escopo por clínica descrito
+acima). Quem cadastra e liga as empresas é o **operador da plataforma**: uma
+marca no usuário (`usuarios.operador`), à parte do papel que ele tem dentro da
+própria empresa. Para ele aparece a aba Plataforma.
+
+- **Quem é operador.** O seed marca o admin que cria quando ainda não há
+  nenhum operador. Dar ou tirar a marca de outra pessoa só pelo servidor:
+
+  ```bash
+  docker compose exec api npm run operador -w @whatsapp-agent/api -- pessoa@empresa.com
+  docker compose exec api npm run operador -w @whatsapp-agent/api -- pessoa@empresa.com --remover
+  ```
+
+  Não há rota que dê a marca: quem entra no painel de uma empresa não vira
+  dono das outras. Com `EXIGIR_2FA_GESTAO=true` (o padrão em produção), a área
+  exige o segundo fator ativo.
+- **Nova empresa.** Plataforma → Nova empresa: nome, endereço (opcional, gerado
+  do nome), roteiro padrão do bot e o primeiro administrador. A empresa nasce
+  com o horário, as etiquetas, a campanha "Orgânico" e os modelos de mensagem
+  padrão, os mesmos do seed. A senha provisória do admin aparece **uma vez
+  só**, e ele é obrigado a trocá-la no primeiro acesso.
+- **WhatsApp da empresa.** Botão WhatsApp na linha da empresa: phone number ID,
+  WABA ID e, se ela tiver, o token próprio da Meta. O token fica cifrado no
+  banco e nunca volta para a tela; sem ele, a empresa usa o `META_ACCESS_TOKEN`
+  da plataforma (um token de Usuário do Sistema com acesso à WABA dela serve a
+  várias empresas). "Conferir na Meta" roda a conferência do `meta:conferir`
+  com as credenciais daquela empresa. Um número só pode estar em uma empresa,
+  e na configuração da própria empresa os ids da Meta aparecem só para
+  leitura.
+- **Cada empresa responde pelo próprio número.** O webhook acha a empresa pelo
+  `phone_number_id`, e o envio sai pelo número e pelo token dela. Empresa sem
+  número ligado não recebe nada, e o envio dela falha com o motivo escrito em
+  vez de sair pelo número de outra.
+- **Desativar.** Desativada, a empresa não entra no painel (as sessões abertas
+  são revogadas; o token de acesso já emitido vale até expirar, 15 minutos por
+  padrão), as mensagens para o número dela são descartadas, nada sai pelo
+  WhatsApp dela e ela fica fora das automações. Nada é apagado: reativar
+  devolve tudo como estava. O operador não desativa a empresa da própria
+  conta.
+- **Trilha.** Tudo o que o operador faz entra na trilha de auditoria da
+  empresa afetada, com o nome dos campos e nunca os valores.
+
+`verifica:tenant` confere, com o `MetaApiClient` de verdade e uma Graph de
+mentira, que cada empresa envia pelo próprio número e com o próprio token.
+`simula:webhook` cria uma segunda empresa temporária e confere que o mesmo
+telefone vira um cliente e uma conversa em cada uma, com o bot de cada empresa
+respondendo na conversa dela.
 
 ## Testes do painel
 

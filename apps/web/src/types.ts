@@ -32,6 +32,55 @@ export interface UsuarioPublico {
   deveTrocarSenha: boolean;
   /** Unidades que a pessoa atende (Lote 5). Vazio = todas. */
   unidadeIds: string[];
+  /** Operador da plataforma (Lote 8): ve a area Plataforma. */
+  operador: boolean;
+}
+
+/** Roteiro padrao do bot com que a empresa nasce (Lote 7). */
+export type ModeloDoRoteiro = 'GERAL' | 'ODONTOLOGIA';
+
+/** Empresa como o operador da plataforma a ve (Lote 8). */
+export interface EmpresaDaPlataforma {
+  id: string;
+  nome: string;
+  slug: string;
+  ativa: boolean;
+  modeloDoRoteiro: ModeloDoRoteiro;
+  criadoEm: string;
+  usuariosAtivos: number;
+  whatsapp: {
+    phoneNumberId: string | null;
+    wabaId: string | null;
+    /** Se a empresa tem token proprio; o valor nunca chega ao painel. */
+    tokenProprio: boolean;
+  };
+}
+
+export interface NovaEmpresa {
+  nome: string;
+  slug?: string;
+  modeloDoRoteiro: ModeloDoRoteiro;
+  adminNome: string;
+  adminEmail: string;
+}
+
+/** O que muda no WhatsApp da empresa. Ausente nao mexe; `null` desliga. */
+export interface LigacaoDoWhatsapp {
+  phoneNumberId?: string | null;
+  wabaId?: string | null;
+  accessToken?: string;
+  removerToken?: boolean;
+}
+
+/** Uma linha da conferencia com a Meta (Lote 1, por empresa no Lote 8). */
+export interface ItemDaConferencia {
+  nivel: 'ok' | 'info' | 'aviso' | 'erro';
+  texto: string;
+}
+
+export interface EmpresaCriada {
+  empresa: EmpresaDaPlataforma;
+  admin: { nome: string; email: string; senhaProvisoria: string };
 }
 
 /**

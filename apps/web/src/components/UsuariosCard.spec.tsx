@@ -31,6 +31,7 @@ function usuario(parcial: Partial<UsuarioDaEquipe> = {}): UsuarioDaEquipe {
     precisa2fa: false,
     deveTrocarSenha: false,
     unidadeIds: [],
+    operador: false,
     bloqueadoPorSegundos: 0,
     ...parcial,
   };
