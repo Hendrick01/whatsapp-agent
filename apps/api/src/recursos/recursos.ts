@@ -23,6 +23,11 @@ export const RECURSOS = {
     descricao:
       'Automações: lembrete de consulta, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
   },
+  retornoAoAtendente: {
+    padrao: false,
+    descricao:
+      'Paciente que volta em até 7 dias é sugerido a quem o atendeu da última vez, se estiver online, e recebe um aviso',
+  },
   nomeDoAtendente: {
     padrao: false,
     descricao:

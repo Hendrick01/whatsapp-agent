@@ -91,6 +91,10 @@ export const Textos = {
   servicoInvalido: (): string =>
     'Não consegui identificar o serviço. Toque em "Ver serviços" e escolha uma opção, ou escreva só o nome dele (por exemplo: implante).',
 
+  /** Paciente que volta e e sugerido a quem o atendeu (Lote 2). */
+  retornoAoAtendente: (atendente: string): string =>
+    `Oi de novo! Sua mensagem já foi para ${atendente}, que te atendeu da última vez. É só aguardar por aqui.`,
+
   handoff: (nome?: string): string =>
     `${nome ? `Pronto, ${nome}! ` : 'Pronto! '}` +
     'Já registrei suas informações e estou transferindo você para um atendente da nossa equipe. É só aguardar aqui neste chat.',

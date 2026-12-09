@@ -2,6 +2,7 @@ import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { FilaService } from '../fila/fila.service';
 import { MidiaQueueService } from '../midia/midia-queue.service';
+import { EnvioService } from '../whatsapp/envio.service';
 import { EntradaService } from './entrada.service';
 import { IdentificacaoService } from './identificacao.service';
 import { TriagemService } from './triagem.service';
@@ -42,14 +43,16 @@ function identificacaoCom(
 describe('EntradaService', () => {
   const identificacao = { processarMensagem: jest.fn() };
   const triagem = { processar: jest.fn() };
-  const fila = { sugerirAtendente: jest.fn() };
+  const fila = { sugerirAtendente: jest.fn(), sugerirNoRetorno: jest.fn() };
   const midia = { enfileirar: jest.fn() };
+  const envio = { enviarTexto: jest.fn() };
 
   const service = new EntradaService(
     identificacao as unknown as IdentificacaoService,
     triagem as unknown as TriagemService,
     fila as unknown as FilaService,
     midia as unknown as MidiaQueueService,
+    envio as unknown as EnvioService,
   );
 
   beforeEach(() => {
@@ -58,6 +61,63 @@ describe('EntradaService', () => {
     triagem.processar.mockResolvedValue({
       acao: 'PERGUNTOU_SERVICO',
       etapa: EtapaBot.AGUARDANDO_TRATAMENTO,
+    });
+  });
+
+  describe('paciente que volta (Lote 2)', () => {
+    const voltou = () =>
+      identificacao.processarMensagem.mockResolvedValue({
+        ...identificacaoCom({ statusConversa: StatusConversa.AGUARDANDO }),
+        novaConversa: false,
+        novoCliente: false,
+      });
+
+    it('sugere a quem atendeu e avisa o paciente pelo primeiro nome', async () => {
+      voltou();
+      fila.sugerirNoRetorno.mockResolvedValue({ id: 'ana', nome: 'Ana Paula' });
+
+      await service.processarMensagem(CLINICA, evento);
+
+      expect(fila.sugerirNoRetorno).toHaveBeenCalledWith(
+        CLINICA,
+        'conversa-1',
+        'mensagem-1',
+      );
+      expect(envio.enviarTexto).toHaveBeenCalledWith(
+        CLINICA,
+        'conversa-1',
+        expect.stringContaining('já foi para Ana, que te atendeu'),
+      );
+      expect(triagem.processar).not.toHaveBeenCalled();
+    });
+
+    it('sem retorno valido, nada e enviado', async () => {
+      voltou();
+      fila.sugerirNoRetorno.mockResolvedValue(undefined);
+
+      await service.processarMensagem(CLINICA, evento);
+
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+    });
+
+    it('falha no retorno nao derruba a entrada da mensagem', async () => {
+      voltou();
+      fila.sugerirNoRetorno.mockRejectedValue(new Error('banco fora'));
+
+      await expect(
+        service.processarMensagem(CLINICA, evento),
+      ).resolves.toBeDefined();
+    });
+
+    it('conversa nova nao passa pelo retorno', async () => {
+      identificacao.processarMensagem.mockResolvedValue(
+        identificacaoCom({ statusConversa: StatusConversa.AGUARDANDO }),
+      );
+
+      await service.processarMensagem(CLINICA, evento);
+
+      expect(fila.sugerirNoRetorno).not.toHaveBeenCalled();
+      expect(fila.sugerirAtendente).toHaveBeenCalled();
     });
   });
 

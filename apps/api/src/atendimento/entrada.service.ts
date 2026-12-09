@@ -1,12 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { StatusConversa } from '@prisma/client';
+import { primeiroNomeDoAtendente } from '../conversas/assinatura';
 import { FilaService } from '../fila/fila.service';
 import { MidiaQueueService } from '../midia/midia-queue.service';
+import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import {
   IdentificacaoService,
   ResultadoIdentificacao,
 } from './identificacao.service';
+import { Textos } from './triagem.mensagens';
 import { ResultadoTriagem, TriagemService } from './triagem.service';
 
 export interface ResultadoEntrada {
@@ -35,6 +38,7 @@ export class EntradaService {
     private readonly triagem: TriagemService,
     private readonly fila: FilaService,
     private readonly midia: MidiaQueueService,
+    private readonly envio: EnvioService,
   ) {}
 
   async processarMensagem(
@@ -81,6 +85,14 @@ export class EntradaService {
         await this.fila.sugerirAtendente(clinicaId, identificacao.conversaId);
       }
 
+      // Paciente que volta a uma conversa que ja estava na fila (Lote 2).
+      if (
+        !identificacao.novaConversa &&
+        identificacao.statusConversa === StatusConversa.AGUARDANDO
+      ) {
+        await this.avisarRetorno(clinicaId, identificacao);
+      }
+
       return { identificacao };
     }
 
@@ -101,4 +113,37 @@ export class EntradaService {
 
     return { identificacao, triagem };
   }
+
+  /**
+   * Sugere a conversa a quem atendeu da ultima vez e avisa o paciente. Falha
+   * aqui vira log: o paciente ja esta na fila, e a sugestao por carga continua
+   * valendo.
+   */
+  private async avisarRetorno(
+    clinicaId: string,
+    identificacao: { conversaId: string; mensagemId?: string },
+  ): Promise<void> {
+    try {
+      const atendente = await this.fila.sugerirNoRetorno(
+        clinicaId,
+        identificacao.conversaId,
+        identificacao.mensagemId,
+      );
+
+      if (atendente) {
+        await this.envio.enviarTexto(
+          clinicaId,
+          identificacao.conversaId,
+          Textos.retornoAoAtendente(primeiroNomeDoAtendente(atendente.nome)),
+        );
+      }
+    } catch (erro) {
+      this.logger.error(
+        `Retorno ao atendente falhou na conversa ${identificacao.conversaId}: ${
+          erro instanceof Error ? erro.message : String(erro)
+        }`,
+      );
+    }
+  }
+
 }
