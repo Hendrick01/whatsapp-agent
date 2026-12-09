@@ -133,7 +133,7 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
         <dt>Idade</dt>
         <dd>{cliente.idade ?? '—'}</dd>
 
-        <dt>Tratamento</dt>
+        <dt>Assunto</dt>
         <dd>{cliente.tratamento ?? '—'}</dd>
 
         <dt>Dentista</dt>

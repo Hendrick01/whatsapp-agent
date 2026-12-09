@@ -9,6 +9,9 @@ import type {
   ServicoDoRoteiro,
   VersaoDoRoteiro,
 } from '../../types';
+
+/** Somem do editor quando a pergunta da idade esta desligada (Lote 7). */
+const TEXTOS_DA_IDADE: ChaveDeTexto[] = ['perguntaIdade', 'idadeInvalida'];
 import { Cena, CENAS, PreviaNoCelular } from './PreviaNoCelular';
 
 /**
@@ -185,7 +188,7 @@ export function RoteiroDoBotCard() {
         O que o bot escreve na triagem e a lista de serviços. Use{' '}
         <code>{'{nome}'}</code> para o nome do cliente; um trecho entre
         colchetes some quando falta o dado dele, como em{' '}
-        <code>{'[Obrigado, {nome}! ]Qual a sua idade?'}</code>. O pedido de
+        <code>{'[{nome}, ]como podemos ajudar?'}</code>. O pedido de
         consentimento não é editável: é a prova do aceite do cliente.
       </p>
       <p className="muted">
@@ -196,7 +199,24 @@ export function RoteiroDoBotCard() {
 
       <div className="roteiro-colunas">
         <div className="roteiro-edicao">
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={rascunho.perguntarIdade}
+              onChange={(e) =>
+                mexer({ ...rascunho, perguntarIdade: e.target.checked })
+              }
+            />
+            Perguntar a idade do cliente na triagem
+          </label>
           {dados.definicoes.map((definicao) => {
+            if (
+              !rascunho.perguntarIdade &&
+              TEXTOS_DA_IDADE.includes(definicao.chave)
+            ) {
+              return null;
+            }
+
             const valor = rascunho.textos[definicao.chave];
             const problema = problemaDe(`textos.${definicao.chave}`);
             const id = `roteiro-${definicao.chave}`;

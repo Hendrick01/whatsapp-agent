@@ -28,7 +28,7 @@ export const MOTIVOS_DA_PERDA: Record<MotivoPerda, string> = {
   PAGAMENTO: 'Forma de pagamento',
   OUTRA_CLINICA: 'Escolheu outra empresa',
   PAROU_DE_RESPONDER: 'Parou de responder',
-  DESISTIU: 'Desistiu do tratamento',
+  DESISTIU: 'Desistiu',
   OUTRO: 'Outro motivo',
 };
 
@@ -360,7 +360,7 @@ function Cartao({
     >
       <strong>{nome}</strong>
       <p className="item-previa">
-        {cartao.tratamento ?? 'Sem tratamento informado'} · {cartao.origem}
+        {cartao.tratamento ?? 'Sem assunto informado'} · {cartao.origem}
       </p>
 
       {coluna === 'ORCAMENTO' && (

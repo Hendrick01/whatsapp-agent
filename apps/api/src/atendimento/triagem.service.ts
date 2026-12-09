@@ -349,7 +349,8 @@ export class TriagemService {
       return { acao: 'PERGUNTOU_NOME', etapa: EtapaBot.AGUARDANDO_NOME };
     }
 
-    if (cliente.idade === null) {
+    // A idade so e perguntada quando o roteiro pede (Lote 7).
+    if (roteiro.perguntarIdade && cliente.idade === null) {
       await this.envio.enviarTexto(
         clinicaId,
         conversaId,

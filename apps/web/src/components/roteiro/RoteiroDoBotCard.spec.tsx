@@ -37,6 +37,7 @@ const padrao: RoteiroDoBot = {
     { id: 'trat_implante', titulo: 'Implante' },
   ],
   rotuloLista: 'Ver serviços',
+  perguntarIdade: true,
 };
 
 function publico(
@@ -160,6 +161,32 @@ describe('RoteiroDoBotCard (Lote 3)', () => {
       ),
     );
     expect(await screen.findByText(/Salvo como versão 1/)).toBeInTheDocument();
+  });
+
+  it('desligar a pergunta da idade tira o texto dela do editor e da previa (Lote 7)', async () => {
+    render(<RoteiroDoBotCard />);
+    const caixa = await screen.findByRole('checkbox', {
+      name: 'Perguntar a idade do cliente na triagem',
+    });
+
+    expect(caixa).toBeChecked();
+    expect(screen.getByLabelText('Pergunta da idade')).toBeInTheDocument();
+
+    await userEvent.click(caixa);
+
+    expect(screen.queryByLabelText('Pergunta da idade')).not.toBeInTheDocument();
+    expect(
+      within(previa()).queryByText('Obrigado, Maria! Qual a sua idade?'),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(api.salvarRoteiro).toHaveBeenCalledWith(
+        expect.objectContaining({ perguntarIdade: false }),
+        null,
+      ),
+    );
   });
 
   it('mostra o problema que a API apontou ao lado do campo', async () => {

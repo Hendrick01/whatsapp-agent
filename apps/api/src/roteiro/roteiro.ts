@@ -81,7 +81,7 @@ export const TEXTOS_EDITAVEIS = {
   },
   perguntaIdade: {
     rotulo: 'Pergunta da idade',
-    quando: 'Depois do nome.',
+    quando: 'Depois do nome, quando a pergunta da idade está ligada.',
     padrao: '[Obrigado, {nome}! ]Qual a sua idade?',
     variaveis: ['nome'],
     maximo: PERGUNTA_MAXIMA,
@@ -205,6 +205,11 @@ export interface RoteiroDoBot {
   textos: Record<ChaveDeTexto, string>;
   servicos: ServicoDoRoteiro[];
   rotuloLista: string;
+  /**
+   * Lote 7: empresa nova nao pergunta a idade (nem todo ramo precisa dela);
+   * quem ja usava continua perguntando.
+   */
+  perguntarIdade: boolean;
 }
 
 export interface ProblemaDoRoteiro {
@@ -245,11 +250,13 @@ export const ROTEIROS_PADRAO: Record<ModeloDoRoteiro, RoteiroDoBot> = {
     textos: TEXTOS_GERAIS,
     servicos: comoServicos(SERVICOS_GERAIS),
     rotuloLista: ROTULO_LISTA_GERAL,
+    perguntarIdade: false,
   },
   ODONTOLOGIA: {
     textos: { ...TEXTOS_GERAIS, ...TEXTOS_ODONTOLOGIA },
     servicos: comoServicos(SERVICOS_ODONTOLOGIA),
     rotuloLista: ROTULO_LISTA_ODONTOLOGIA,
+    perguntarIdade: true,
   },
 };
 
@@ -463,7 +470,18 @@ export function validarRoteiro(
 
   problemas.push(...problemasDosBaloes(textos));
 
-  return { roteiro: { textos, servicos, rotuloLista }, problemas };
+  let perguntarIdade = padrao.perguntarIdade;
+
+  if (typeof bruto.perguntarIdade === 'boolean') {
+    perguntarIdade = bruto.perguntarIdade;
+  } else if (bruto.perguntarIdade !== undefined) {
+    problemas.push({ campo: 'perguntarIdade', mensagem: 'Formato inválido' });
+  }
+
+  return {
+    roteiro: { textos, servicos, rotuloLista, perguntarIdade },
+    problemas,
+  };
 }
 
 /**
@@ -615,6 +633,11 @@ export function roteiroGuardado(
       rotulo && rotulo.length <= LIMITES_DO_ROTEIRO.rotuloListaMaximo
         ? rotulo
         : padrao.rotuloLista,
+    // Versao gravada antes do Lote 7 nao tem o campo: vale o do modelo.
+    perguntarIdade:
+      typeof bruto.perguntarIdade === 'boolean'
+        ? bruto.perguntarIdade
+        : padrao.perguntarIdade,
   };
 }
 
@@ -630,6 +653,14 @@ export function mudancas(antes: RoteiroDoBot, depois: RoteiroDoBot): string[] {
 
   if (antes.rotuloLista !== depois.rotuloLista) {
     lista.push('Botão da lista');
+  }
+
+  if (antes.perguntarIdade !== depois.perguntarIdade) {
+    lista.push(
+      depois.perguntarIdade
+        ? 'Pergunta da idade ligada'
+        : 'Pergunta da idade desligada',
+    );
   }
 
   return lista;

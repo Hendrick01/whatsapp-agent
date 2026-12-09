@@ -124,9 +124,13 @@ function montarCena(
       { de: 'clinica', texto: t('perguntaNome') },
       { de: 'paciente', texto: '123' },
       { de: 'clinica', texto: t('nomeInvalido') },
-      { de: 'nota', texto: 'Na idade:' },
-      { de: 'paciente', texto: 'não sei' },
-      { de: 'clinica', texto: t('idadeInvalida') },
+      ...(roteiro.perguntarIdade
+        ? ([
+            { de: 'nota', texto: 'Na idade:' },
+            { de: 'paciente', texto: 'não sei' },
+            { de: 'clinica', texto: t('idadeInvalida') },
+          ] satisfies Fala[])
+        : []),
       { de: 'nota', texto: 'Na lista de serviços:' },
       { de: 'paciente', texto: 'quero marcar' },
       { de: 'clinica', texto: t('servicoInvalido') },
@@ -147,8 +151,12 @@ function montarCena(
     { de: 'paciente', texto: fixos.botoesConsentimento[0] ?? 'Aceito' },
     { de: 'clinica', texto: t('perguntaNome') },
     { de: 'paciente', texto: NOME },
-    { de: 'clinica', texto: t('perguntaIdade', { nome: NOME }) },
-    { de: 'paciente', texto: '34' },
+    ...(roteiro.perguntarIdade
+      ? ([
+          { de: 'clinica', texto: t('perguntaIdade', { nome: NOME }) },
+          { de: 'paciente', texto: '34' },
+        ] satisfies Fala[])
+      : []),
     {
       de: 'clinica',
       texto: t('perguntaServico', { nome: NOME }),

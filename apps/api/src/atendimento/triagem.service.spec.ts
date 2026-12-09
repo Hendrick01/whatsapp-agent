@@ -872,6 +872,26 @@ ${Textos.consentimento('Clinica Modelo')}`,
   });
 
   describe('escolha do servico e handoff', () => {
+    it('pergunta da idade desligada: depois do nome vai direto ao assunto (Lote 7)', async () => {
+      roteiro.doBot.mockResolvedValue(roteiroPadrao('GERAL'));
+      conversaNoBot(EtapaBot.NAO_INICIADA, { idade: null });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        NO_HORARIO,
+      );
+
+      expect(resultado.acao).toBe('PERGUNTOU_SERVICO');
+      expect(envio.enviarLista).toHaveBeenCalled();
+      expect(conversa.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ etapaBot: EtapaBot.AGUARDANDO_IDADE }),
+        }),
+      );
+    });
+
     it('empresa nova: a lista geral vale do mesmo jeito (Lote 7)', async () => {
       roteiro.doBot.mockResolvedValue(roteiroPadrao('GERAL'));
       conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);

@@ -619,6 +619,8 @@ export interface RoteiroDoBot {
   textos: Record<ChaveDeTexto, string>;
   servicos: ServicoDoRoteiro[];
   rotuloLista: string;
+  /** Lote 7: a triagem pergunta a idade? */
+  perguntarIdade: boolean;
 }
 
 export interface DefinicaoDeTexto {

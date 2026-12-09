@@ -337,6 +337,40 @@ describe('roteiro do bot (Lote 3)', () => {
     });
   });
 
+  describe('pergunta da idade (Lote 7)', () => {
+    it('empresa nova nao pergunta a idade; quem ja usava continua perguntando', () => {
+      expect(roteiroPadrao('GERAL').perguntarIdade).toBe(false);
+      expect(roteiroPadrao('ODONTOLOGIA').perguntarIdade).toBe(true);
+    });
+
+    it('salvar liga ou desliga; sem o campo, vale o do modelo', () => {
+      expect(
+        validarRoteiro({ perguntarIdade: true }).roteiro.perguntarIdade,
+      ).toBe(true);
+      expect(validarRoteiro({}).roteiro.perguntarIdade).toBe(false);
+      expect(
+        validarRoteiro({}, 'ODONTOLOGIA').roteiro.perguntarIdade,
+      ).toBe(true);
+    });
+
+    it('recusa valor que nao e sim ou nao', () => {
+      expect(validarRoteiro({ perguntarIdade: 'sim' }).problemas).toEqual([
+        { campo: 'perguntarIdade', mensagem: 'Formato inválido' },
+      ]);
+    });
+
+    it('versao gravada antes do Lote 7 segue o modelo da empresa', () => {
+      const antiga = { rotuloLista: 'Ver serviços' };
+
+      expect(roteiroGuardado(antiga, 'ODONTOLOGIA').perguntarIdade).toBe(true);
+      expect(roteiroGuardado(antiga, 'GERAL').perguntarIdade).toBe(false);
+      expect(
+        roteiroGuardado({ perguntarIdade: false }, 'ODONTOLOGIA')
+          .perguntarIdade,
+      ).toBe(false);
+    });
+  });
+
   describe('roteiroGuardado', () => {
     it('sem nada gravado, e o padrao', () => {
       expect(roteiroGuardado(null)).toEqual(ROTEIRO_PADRAO);
@@ -382,6 +416,17 @@ describe('roteiro do bot (Lote 3)', () => {
         'Botão da lista',
       ]);
       expect(mudancas(ROTEIRO_PADRAO, ROTEIRO_PADRAO)).toEqual([]);
+    });
+
+    it('conta quando a pergunta da idade foi ligada ou desligada (Lote 7)', () => {
+      const ligada = { ...ROTEIRO_PADRAO, perguntarIdade: true };
+
+      expect(mudancas(ROTEIRO_PADRAO, ligada)).toEqual([
+        'Pergunta da idade ligada',
+      ]);
+      expect(mudancas(ligada, ROTEIRO_PADRAO)).toEqual([
+        'Pergunta da idade desligada',
+      ]);
     });
   });
 });

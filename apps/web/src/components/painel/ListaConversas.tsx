@@ -101,7 +101,7 @@ export function ListaConversas({
                   <span className="tempo">{desde(item.esperandoDesde)}</span>
                 </div>
                 <p className="item-previa">
-                  {item.tratamento ?? 'Sem tratamento informado'} · {item.origem}
+                  {item.tratamento ?? 'Sem assunto informado'} · {item.origem}
                 </p>
                 <div className="item-acoes">
                   {item.atendenteSugeridoId === usuarioId && (
