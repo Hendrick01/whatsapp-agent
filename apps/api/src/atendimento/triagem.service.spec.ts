@@ -138,6 +138,42 @@ describe('TriagemService', () => {
       expect(envio.enviarTexto.mock.calls[0][2]).toContain('hoje às 08:00');
     });
 
+    it('feriado nacional fecha mesmo dentro do horario (Lote 1)', async () => {
+      // Sexta-feira, 25/12/2026, 10:00 em Sao Paulo; a clinica nunca mexeu nos
+      // feriados (coluna nula), entao vale o padrao: fecha nos nacionais.
+      const natal = new Date('2026-12-25T13:00:00.000Z');
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        natal,
+      );
+
+      expect(resultado.acao).toBe('FORA_DE_HORARIO');
+      // O dia seguinte (sabado) abre as 08:00; pular varios dias fechados e
+      // coberto em horario.spec.ts.
+      expect(envio.enviarTexto.mock.calls[0][2]).toContain('amanhã às 08:00');
+    });
+
+    it('clinica que abre no feriado atende normalmente', async () => {
+      clinica.findUniqueOrThrow.mockResolvedValue({
+        nome: 'Clinica Modelo',
+        fusoHorario: 'America/Sao_Paulo',
+        horarioAtendimento: HORARIO_PADRAO,
+        feriados: { nacionais: false },
+      });
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento(),
+        new Date('2026-12-25T13:00:00.000Z'),
+      );
+
+      expect(resultado.acao).not.toBe('FORA_DE_HORARIO');
+    });
+
     it('sem horario calculavel, a mensagem nao promete um retorno inventado', () => {
       // A promessa e omitida no texto; a decisao de quando ela existe esta em
       // proximaAbertura (coberta em horario.spec.ts).

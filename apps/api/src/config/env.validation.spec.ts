@@ -31,6 +31,20 @@ describe('validateEnv', () => {
     expect(validateEnv({ ...baseEnv }).TRUST_PROXY).toBe('');
   });
 
+  it('precos da Meta nascem preenchidos e o teto do mes desligado (Lote 1)', () => {
+    const env = validateEnv({ ...baseEnv });
+
+    expect(env.META_PRECO_UTILITY).toBe(0.035);
+    expect(env.META_PRECO_MARKETING).toBe(0.32);
+    expect(env.META_ALERTA_CUSTO_MES).toBe(0);
+  });
+
+  it('recusa preco negativo da Meta', () => {
+    expect(() =>
+      validateEnv({ ...baseEnv, META_PRECO_MARKETING: '-1' }),
+    ).toThrow(/META_PRECO_MARKETING/);
+  });
+
   it('converte numeros que chegam como string do ambiente', () => {
     const env = validateEnv({ ...baseEnv, PORT: '8080', REDIS_PORT: '6380' });
 

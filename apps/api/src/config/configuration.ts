@@ -39,6 +39,14 @@ export interface LoginConfig {
   bloqueioMaxMinutos: number;
 }
 
+/** Custo das mensagens na Meta (Lote 1). */
+export interface CustoMetaConfig {
+  /** Reais por mensagem cobrada, pela categoria do `pricing` da Meta. */
+  precos: Record<string, number>;
+  /** Teto do mes por clinica; `null` = sem aviso. */
+  alertaMensal: number | null;
+}
+
 /** Midia recebida do paciente (Fase 15). */
 export interface MidiaConfig {
   pasta: string;
@@ -57,6 +65,7 @@ export interface AppConfig {
   lgpd: LgpdConfig;
   login: LoginConfig;
   midia: MidiaConfig;
+  custoMeta: CustoMetaConfig;
   trustProxy: string;
 }
 
@@ -113,6 +122,16 @@ export const configuration = (): AppConfig => {
     midia: {
       pasta: env.MIDIA_DIR,
       tamanhoMaximoBytes: env.MIDIA_TAMANHO_MAXIMO_MB * 1024 * 1024,
+    },
+    custoMeta: {
+      // Chaves iguais as categorias que a Meta manda em `pricing.category`.
+      precos: {
+        marketing: env.META_PRECO_MARKETING,
+        utility: env.META_PRECO_UTILITY,
+        authentication: env.META_PRECO_AUTHENTICATION,
+        service: env.META_PRECO_SERVICE,
+      },
+      alertaMensal: env.META_ALERTA_CUSTO_MES > 0 ? env.META_ALERTA_CUSTO_MES : null,
     },
     trustProxy: env.TRUST_PROXY,
   };

@@ -131,6 +131,9 @@ enum StatusAprovacaoMeta {
   APROVADO
   REJEITADO
   PAUSADO
+  /// Desativado, arquivado ou apagado na Meta: nao envia mais. Diferente da
+  /// pausa, que a propria Meta desfaz sozinha depois de algumas horas.
+  DESATIVADO
 }
 
 /// Passo da triagem automatica do bot (ETP11). Vive na conversa, nao no cliente:
@@ -155,9 +158,11 @@ enum TipoEventoWebhook {
   MENSAGEM_RECEBIDA
   /// Callback de entrega/leitura de algo que nos enviamos.
   STATUS_MENSAGEM
-  /// Qualquer outra notificacao da Meta (aprovacao de template, alertas da
-  /// conta...). Guardada para auditoria, sem tratamento proprio ainda.
+  /// Qualquer outra notificacao da Meta (alertas da conta, qualidade do
+  /// numero...). Guardada para auditoria, sem tratamento proprio ainda.
   OUTRO
+  /// Mudanca de status ou de categoria de um template na Meta (Lote 1).
+  TEMPLATE
 }
 
 // ---------------------------------------------------------------------------
@@ -186,6 +191,11 @@ model Clinica {
   /// 7 = domingo; dia ausente = fechado). O bot responde 24h, mas fora dessas
   /// janelas ele informa o retorno e encerra a conversa.
   horarioAtendimento Json? @map("horario_atendimento")
+  /// Feriados (Lote 1): `{ nacionais, carnaval, corpusChristi, fechada: [],
+  /// abre: [] }`, com datas em MM-DD (todo ano) ou AAAA-MM-DD (uma vez).
+  /// Nulo = fecha nos feriados nacionais. Feriado fecha o dia inteiro, por
+  /// cima do horario da semana.
+  feriados Json?
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
@@ -544,6 +554,12 @@ model Mensagem {
   statusEntrega StatusEntrega @default(PENDENTE) @map("status_entrega")
   erro          String?
 
+  /// Cobranca informada pela Meta no callback de status (`pricing`), so para
+  /// o que sai daqui. A Meta diz a categoria e se cobra, nunca o valor: o
+  /// custo e categoria x preco configurado (Lote 1). Nulo = ainda nao veio.
+  cobrancaCategoria String?  @map("cobranca_categoria")
+  cobrada           Boolean?
+
   /// Horario informado pela Meta (ou o do envio, para o que sai daqui).
   enviadaEm DateTime @default(now()) @map("enviada_em")
   criadoEm  DateTime @default(now()) @map("criado_em")
@@ -553,6 +569,7 @@ model Mensagem {
   usuario  Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
 
   @@index([conversaId, enviadaEm])
+  // Serve tambem o custo da Meta por periodo (Lote 1).
   @@index([clinicaId, enviadaEm])
   @@map("mensagens")
 }
@@ -616,6 +633,14 @@ model TemplateMensagem {
   idioma    String              @default("pt_BR")
   /// Corpo com os placeholders {{1}}, {{2}}... como registrados na Meta.
   texto     String
+
+  /// Ultimo motivo informado pela Meta (rejeicao, pausa, reclassificacao),
+  /// ja em texto para o painel. Limpo quando alguem muda o status na mao.
+  metaMotivo       String?   @map("meta_motivo")
+  /// Horario da ultima notificacao da Meta aplicada. Serve tambem para nao
+  /// deixar uma notificacao atrasada desfazer uma mais nova: a Meta nao garante
+  /// a ordem de entrega.
+  metaAtualizadoEm DateTime? @map("meta_atualizado_em")
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")

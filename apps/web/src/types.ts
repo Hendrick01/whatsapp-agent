@@ -73,6 +73,17 @@ export interface JanelaAtendimento {
 /** Chave = dia ISO da semana (1 = segunda … 7 = domingo). Dia ausente = fechado. */
 export type HorarioAtendimento = Record<string, JanelaAtendimento[]>;
 
+/** Feriados da clínica (Lote 1): o bot trata o dia inteiro como fechado. */
+export interface FeriadosDaClinica {
+  nacionais: boolean;
+  carnaval: boolean;
+  corpusChristi: boolean;
+  /** `MM-DD` (todo ano) ou `AAAA-MM-DD` (uma vez só). */
+  fechada: string[];
+  /** Feriados em que a clínica abre mesmo assim, no mesmo formato. */
+  abre: string[];
+}
+
 export interface ConfiguracaoDaClinica {
   id: string;
   nome: string;
@@ -80,6 +91,9 @@ export interface ConfiguracaoDaClinica {
   horarioAtendimento: HorarioAtendimento;
   /** `true` quando o que vale é o padrão, e não algo que alguém configurou. */
   horarioPadrao: boolean;
+  feriados: FeriadosDaClinica;
+  /** Próximos dias fechados por feriado, `AAAA-MM-DD`. */
+  proximosFeriados: Array<{ data: string; nome: string }>;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
 }
@@ -94,7 +108,8 @@ export type StatusAprovacaoMeta =
   | 'PENDENTE'
   | 'APROVADO'
   | 'REJEITADO'
-  | 'PAUSADO';
+  | 'PAUSADO'
+  | 'DESATIVADO';
 
 export interface TemplateDoPainel {
   id: string;
@@ -109,6 +124,10 @@ export interface TemplateDoPainel {
   parametros: number;
   /** Usado por uma automação da ETP14: nome e formato travados. */
   usadoPorAutomacao: boolean;
+  /** Último motivo que a Meta informou pelo webhook (rejeição, pausa...). */
+  metaMotivo: string | null;
+  /** Quando a Meta mandou a última notificação aplicada. */
+  metaAtualizadoEm: string | null;
   atualizadoEm: string;
 }
 
@@ -400,6 +419,33 @@ export interface LinhaDeCampanha {
   receita: number;
   investimento: number | null;
   roi: number | null;
+}
+
+/** Custo das mensagens na Meta (Lote 1). */
+export interface LinhaDeCusto {
+  /** Categoria como a Meta manda: marketing, utility, service... */
+  categoria: string;
+  mensagens: number;
+  /** Reais por mensagem; null = categoria sem preço configurado. */
+  precoUnitario: number | null;
+  total: number | null;
+}
+
+export interface CustoMeta {
+  periodo: { de: string; ate: string };
+  cobradas: number;
+  gratuitas: number;
+  porCategoria: LinhaDeCusto[];
+  total: number;
+  /** Alguma categoria cobrada sem preço: o total está abaixo do real. */
+  incompleto: boolean;
+  mesAtual: {
+    de: string;
+    total: number;
+    limite: number | null;
+    acimaDoLimite: boolean;
+  };
+  precos: Record<string, number>;
 }
 
 export interface Metricas {

@@ -11,6 +11,8 @@ import {
   StatusAprovacaoMeta,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import type { EventoTemplate } from '../whatsapp/payload';
+import { MudancaDeTemplate, mudancaDoEvento } from './eventos-meta';
 import {
   PARAMETROS_DAS_AUTOMACOES,
   problemaNaNumeracao,
@@ -26,11 +28,22 @@ export interface TemplateDoPainel {
   status: StatusAprovacaoMeta;
   idioma: string;
   texto: string;
+  /** Ultimo motivo que a Meta informou (rejeicao, pausa, reclassificacao). */
+  metaMotivo: string | null;
+  /** Quando a Meta mandou a ultima notificacao aplicada; null = so manual. */
+  metaAtualizadoEm: Date | null;
   /** Quantos valores o envio precisa mandar, derivado do texto. */
   parametros: number;
   /** Template chamado por uma automacao da ETP14: nome e formato travados. */
   usadoPorAutomacao: boolean;
   atualizadoEm: Date;
+}
+
+export interface ResultadoEventoDaMeta {
+  /** Templates da clinica que a notificacao alterou. */
+  atualizados: number;
+  /** O que a notificacao pedia; ausente quando ela nao muda nada. */
+  mudanca?: MudancaDeTemplate;
 }
 
 /**
@@ -47,6 +60,10 @@ export interface TemplateDoPainel {
  * aqui a clinica registra o resultado. Sincronizar automaticamente exigiria o
  * negocio ja verificado, que e processo externo e ainda nao aconteceu — fica
  * anotado para quando a integracao real existir.
+ *
+ * Desde o Lote 1 o caminho de volta existe: a notificacao de status e de
+ * categoria que a Meta manda pelo webhook atualiza o cadastro sozinha
+ * (`aplicarEventoDaMeta`). O registro manual continua valendo para corrigir.
  */
 @Injectable()
 export class TemplatesService {
@@ -132,6 +149,11 @@ export class TemplatesService {
             : {}),
           ...(dados.idioma !== undefined ? { idioma: dados.idioma } : {}),
           ...(dados.status !== undefined ? { status: dados.status } : {}),
+          // Quem muda o status na mao assume o lugar da Meta: o motivo dela
+          // descreveria um estado que deixou de valer.
+          ...(dados.status !== undefined && dados.status !== atual.status
+            ? { metaMotivo: null }
+            : {}),
           ...(dados.categoria !== undefined
             ? { categoria: dados.categoria }
             : {}),
@@ -166,6 +188,76 @@ export class TemplatesService {
       .templateMensagem.delete({ where: { id } });
 
     this.logger.warn(`Template ${template.nome} removido (clinica ${clinicaId})`);
+  }
+
+  /**
+   * Aplica uma notificacao de template vinda do webhook (Lote 1).
+   *
+   * Ate aqui o status so mudava pelo painel, e a notificacao da Meta nem
+   * chegava ao banco. Na pratica a clinica descobria uma pausa ou uma rejeicao
+   * quando o lembrete do dia seguinte nao saia.
+   *
+   * O template e achado pelo nome registrado na Meta (`meta_template_name`) ou,
+   * sem ele, pelo nome interno, que e o que o envio usa nesse caso. Uma
+   * notificacao mais antiga que a ultima aplicada e ignorada: a Meta nao garante
+   * a ordem, e um "pendente" atrasado nao pode desfazer uma aprovacao.
+   */
+  async aplicarEventoDaMeta(
+    clinicaId: string,
+    evento: EventoTemplate,
+  ): Promise<ResultadoEventoDaMeta> {
+    const mudanca = mudancaDoEvento(evento);
+    const descricao = `${evento.nomeTemplate} (${evento.idioma ?? 'sem idioma'})`;
+
+    if (!mudanca) {
+      this.logger.log(
+        `Template ${descricao}: ${evento.eventoMeta ?? evento.campo} da Meta registrado, sem mudanca no cadastro`,
+      );
+      return { atualizados: 0 };
+    }
+
+    const momento = new Date(evento.ocorridoEm);
+
+    const { count } = await this.prisma
+      .paraClinica(clinicaId)
+      .templateMensagem.updateMany({
+        where: {
+          AND: [
+            {
+              OR: [
+                { metaTemplateName: evento.nomeTemplate },
+                { metaTemplateName: null, nome: evento.nomeTemplate },
+              ],
+            },
+            ...(evento.idioma ? [{ idioma: evento.idioma }] : []),
+            {
+              OR: [
+                { metaAtualizadoEm: null },
+                { metaAtualizadoEm: { lte: momento } },
+              ],
+            },
+          ],
+        },
+        data: {
+          ...(mudanca.status ? { status: mudanca.status } : {}),
+          ...(mudanca.categoria ? { categoria: mudanca.categoria } : {}),
+          metaMotivo: mudanca.motivo,
+          metaAtualizadoEm: momento,
+        },
+      });
+
+    if (count === 0) {
+      this.logger.warn(
+        `Notificacao da Meta para o template ${descricao} nao alterou nada: ` +
+          'nao ha template com esse nome nesta clinica, ou ja foi aplicada uma notificacao mais nova',
+      );
+    } else {
+      this.logger.log(
+        `Template ${descricao} atualizado pela Meta: ${mudanca.motivo ?? mudanca.status}`,
+      );
+    }
+
+    return { atualizados: count, mudanca };
   }
 
   async buscar(clinicaId: string, id: string) {
@@ -213,6 +305,8 @@ function paraPainel(template: {
   status: StatusAprovacaoMeta;
   idioma: string;
   texto: string;
+  metaMotivo: string | null;
+  metaAtualizadoEm: Date | null;
   atualizadoEm: Date;
 }): TemplateDoPainel {
   return {
@@ -223,6 +317,8 @@ function paraPainel(template: {
     status: template.status,
     idioma: template.idioma,
     texto: template.texto,
+    metaMotivo: template.metaMotivo,
+    metaAtualizadoEm: template.metaAtualizadoEm,
     parametros: quantidadeDeParametros(template.texto),
     usadoPorAutomacao: TEMPLATES_DAS_AUTOMACOES.includes(template.nome),
     atualizadoEm: template.atualizadoEm,

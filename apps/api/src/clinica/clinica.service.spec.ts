@@ -4,6 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PapelUsuario, Prisma } from '@prisma/client';
+import { FERIADOS_PADRAO } from '../atendimento/feriados';
 import { HORARIO_PADRAO } from '../atendimento/horario';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -128,6 +129,52 @@ describe('ClinicaService (Fase 14.5)', () => {
       await expect(
         criar().atualizar(admin, { horarioAtendimento: {} }),
       ).rejects.toThrow(/pelo menos um dia/);
+    });
+  });
+
+  describe('feriados (Lote 1)', () => {
+    const FERIADOS = {
+      nacionais: true,
+      carnaval: true,
+      corpusChristi: false,
+      fechada: ['01-25', '2026-12-24'],
+      abre: ['11-20'],
+    };
+
+    it('clinica que nunca configurou fecha nos nacionais e ve os proximos', async () => {
+      clinica.findUniqueOrThrow.mockResolvedValue(
+        clinicaFake({ feriados: null }),
+      );
+
+      const configuracao = await criar().configuracao(
+        CLINICA,
+        new Date('2026-12-08T15:00:00.000Z'),
+      );
+
+      expect(configuracao.feriados).toEqual(FERIADOS_PADRAO);
+      expect(configuracao.proximosFeriados.slice(0, 2)).toEqual([
+        { data: '2026-12-25', nome: 'Natal' },
+        { data: '2027-01-01', nome: 'Confraternização Universal' },
+      ]);
+    });
+
+    it('supervisor configura os feriados, que vao normalizados ao banco', async () => {
+      await criar().atualizar(supervisor, {
+        feriados: { ...FERIADOS, extra: 'ignorado' },
+      });
+
+      expect(clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { feriados: FERIADOS } }),
+      );
+    });
+
+    it('recusa data que nao existe, em vez de descartar calada', async () => {
+      await expect(
+        criar().atualizar(supervisor, {
+          feriados: { ...FERIADOS, fechada: ['02-30'] },
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(clinica.update).not.toHaveBeenCalled();
     });
   });
 

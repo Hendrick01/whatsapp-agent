@@ -6,6 +6,7 @@ import type {
   LinhaSimples,
   Metricas,
 } from '../../types';
+import { CustoMetaCard } from './CustoMetaCard';
 
 /** Atalhos de periodo: a pergunta da clinica quase sempre e "e neste mes?". */
 const ATALHOS: { rotulo: string; dias: number }[] = [
@@ -153,6 +154,11 @@ export function Dashboard() {
               />
             </div>
           </section>
+
+          <CustoMetaCard
+            de={new Date(`${periodo.de}T00:00:00`).toISOString()}
+            ate={new Date(`${periodo.ate}T23:59:59`).toISOString()}
+          />
 
           <section className="card">
             <h2>Leads por campanha</h2>

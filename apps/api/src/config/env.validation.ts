@@ -47,6 +47,21 @@ export const envSchema = z.object({
   META_PHONE_NUMBER_ID: z.string().default(''),
   META_WABA_ID: z.string().default(''),
 
+  // --- Custo da Meta (Lote 1) ---------------------------------------------
+  // Preco por mensagem cobrada, em reais, por categoria. A Meta diz em cada
+  // callback de status se cobra a mensagem e em qual categoria, mas nunca o
+  // valor: o valor vem daqui. Defaults: tabela do Brasil citada no guia de
+  // plataforma de atendimento (dez/2026). A Meta muda a tabela de tempos em
+  // tempos e cobra na moeda da WABA (`npm run meta:conferir` mostra qual):
+  // confira na tabela oficial antes de usar o numero para cobrar alguem.
+  META_PRECO_MARKETING: z.coerce.number().nonnegative().default(0.32),
+  META_PRECO_UTILITY: z.coerce.number().nonnegative().default(0.035),
+  META_PRECO_AUTHENTICATION: z.coerce.number().nonnegative().default(0.035),
+  META_PRECO_SERVICE: z.coerce.number().nonnegative().default(0.035),
+  // Teto do gasto do mes por clinica, em reais. Passou, o dashboard avisa.
+  // 0 desliga o aviso.
+  META_ALERTA_CUSTO_MES: z.coerce.number().nonnegative().default(0),
+
   // Interruptor de operacao das automacoes da ETP14. Existe para a clinica
   // pausar os disparos (e o custo por mensagem da Meta) sem precisar de deploy —
   // e nao para configurar regras, que seguem fixas no codigo.

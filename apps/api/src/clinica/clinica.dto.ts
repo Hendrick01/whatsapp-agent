@@ -34,6 +34,15 @@ export class AtualizarClinicaDto {
   @IsObject()
   horarioAtendimento?: Record<string, unknown>;
 
+  /**
+   * `{ nacionais, carnaval, corpusChristi, fechada: ["12-24"], abre: [] }`
+   * (Lote 1). Datas em MM-DD (todo ano) ou AAAA-MM-DD (uma vez); a forma
+   * completa e validada no servico.
+   */
+  @IsOptional()
+  @IsObject()
+  feriados?: Record<string, unknown>;
+
   /** Só ADMIN altera — ver a nota de permissao no ClinicaService. */
   @IsOptional()
   @IsString()

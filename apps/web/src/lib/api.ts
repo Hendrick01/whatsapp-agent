@@ -4,6 +4,7 @@ import type {
   CadastroDeSegundoFator,
   CampanhaPublica,
   ConfiguracaoDaClinica,
+  FeriadosDaClinica,
   HorarioAtendimento,
   ConcessaoDeManutencao,
   DesafioDeSegundoFator,
@@ -24,6 +25,7 @@ import type {
   RegraDeAutomacao,
   ResumoDeAvisos,
   Metricas,
+  CustoMeta,
   Sessao,
   StatusAgendamento,
   StatusFunil,
@@ -373,6 +375,7 @@ export const salvarConfiguracaoDaClinica = (dados: {
   nome?: string;
   fusoHorario?: string;
   horarioAtendimento?: HorarioAtendimento;
+  feriados?: FeriadosDaClinica;
   metaPhoneNumberId?: string;
   metaWabaId?: string;
 }): Promise<ConfiguracaoDaClinica> =>
@@ -575,6 +578,23 @@ export const obterMetricas = (periodo: {
   const sufixo = query.toString();
 
   return apiFetch<Metricas>(`/api/metricas${sufixo ? `?${sufixo}` : ''}`);
+};
+
+/** Custo estimado das mensagens na Meta no período (Lote 1). */
+export const obterCustoMeta = (periodo: {
+  de?: string;
+  ate?: string;
+}): Promise<CustoMeta> => {
+  const query = new URLSearchParams();
+
+  if (periodo.de) query.set('de', periodo.de);
+  if (periodo.ate) query.set('ate', periodo.ate);
+
+  const sufixo = query.toString();
+
+  return apiFetch<CustoMeta>(
+    `/api/metricas/custo-meta${sufixo ? `?${sufixo}` : ''}`,
+  );
 };
 
 export const definirInvestimento = (

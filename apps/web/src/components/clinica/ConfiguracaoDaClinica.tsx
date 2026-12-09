@@ -3,9 +3,11 @@ import * as api from '../../lib/api';
 import { ApiError } from '../../lib/api';
 import type {
   ConfiguracaoDaClinica as Configuracao,
+  FeriadosDaClinica,
   HorarioAtendimento,
   JanelaAtendimento,
 } from '../../types';
+import { dataCompleta, datasDaTela, datasParaTela } from './datasDeFeriado';
 
 const DIAS: Array<{ chave: string; nome: string }> = [
   { chave: '1', nome: 'Segunda' },
@@ -26,6 +28,8 @@ const JANELA_PADRAO: JanelaAtendimento = { inicio: '08:00', fim: '18:00' };
  * SQL — mudar o expediente exigia um desenvolvedor, e o horário manda direto no
  * comportamento do bot (ETP11).
  *
+ * Feriados (Lote 1) ficam junto do horário: também são expediente.
+ *
  * Os ids da Meta só aparecem para ADMIN: trocar o `phone_number_id` decide de
  * qual clínica o webhook acha que a mensagem é, e não é campo para mexer junto
  * com o expediente.
@@ -33,6 +37,9 @@ const JANELA_PADRAO: JanelaAtendimento = { inicio: '08:00', fim: '18:00' };
 export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
   const [configuracao, setConfiguracao] = useState<Configuracao | null>(null);
   const [horario, setHorario] = useState<HorarioAtendimento>({});
+  const [feriados, setFeriados] = useState<FeriadosDaClinica | null>(null);
+  const [fechada, setFechada] = useState('');
+  const [abre, setAbre] = useState('');
   const [fuso, setFuso] = useState('');
   const [phoneNumberId, setPhoneNumberId] = useState('');
   const [wabaId, setWabaId] = useState('');
@@ -46,6 +53,9 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
 
       setConfiguracao(atual);
       setHorario(atual.horarioAtendimento);
+      setFeriados(atual.feriados);
+      setFechada(datasParaTela(atual.feriados.fechada));
+      setAbre(datasParaTela(atual.feriados.abre));
       setFuso(atual.fusoHorario);
       setPhoneNumberId(atual.metaPhoneNumberId ?? '');
       setWabaId(atual.metaWabaId ?? '');
@@ -86,14 +96,45 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
     mexer({ ...horario, [chave]: janelas });
   };
 
+  const marcarFeriado = (
+    campo: 'nacionais' | 'carnaval' | 'corpusChristi',
+    valor: boolean,
+  ) => {
+    setFeriados((atual) => (atual ? { ...atual, [campo]: valor } : atual));
+    setSalvo(false);
+  };
+
   const salvar = async () => {
     setErro(null);
+
+    const datasFechada = datasDaTela(fechada);
+    const datasAbre = datasDaTela(abre);
+    const invalidas = [...datasFechada.invalidas, ...datasAbre.invalidas];
+
+    // Recusa aqui, com a data como foi digitada: o servidor recusaria também,
+    // mas falando de MM-DD, que não é o que a pessoa escreveu.
+    if (invalidas.length > 0) {
+      setErro(
+        `Data inválida: ${invalidas.join(', ')}. Use DD/MM (todo ano) ou DD/MM/AAAA (uma vez só).`,
+      );
+      return;
+    }
+
     setSalvando(true);
 
     try {
       const atualizada = await api.salvarConfiguracaoDaClinica({
         fusoHorario: fuso,
         horarioAtendimento: horario,
+        ...(feriados
+          ? {
+              feriados: {
+                ...feriados,
+                fechada: datasFechada.datas,
+                abre: datasAbre.datas,
+              },
+            }
+          : {}),
         ...(ehAdmin
           ? { metaPhoneNumberId: phoneNumberId, metaWabaId: wabaId }
           : {}),
@@ -209,6 +250,86 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
           );
         })}
       </ul>
+
+      {feriados && (
+        <>
+          <h3>Feriados</h3>
+          <p className="subtitle">
+            Em feriado a clínica fica fechada o dia inteiro: o bot avisa e diz
+            quando ela volta, como fora do expediente.
+          </p>
+
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={feriados.nacionais}
+              onChange={(evento) =>
+                marcarFeriado('nacionais', evento.target.checked)
+              }
+            />
+            Fechar nos feriados nacionais
+          </label>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={feriados.carnaval}
+              onChange={(evento) =>
+                marcarFeriado('carnaval', evento.target.checked)
+              }
+            />
+            Fechar no Carnaval (segunda e terça)
+          </label>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={feriados.corpusChristi}
+              onChange={(evento) =>
+                marcarFeriado('corpusChristi', evento.target.checked)
+              }
+            />
+            Fechar em Corpus Christi
+          </label>
+
+          <label htmlFor="feriados-fechada">
+            Outras datas em que a clínica fecha
+          </label>
+          <textarea
+            id="feriados-fechada"
+            rows={3}
+            placeholder={'Uma por linha: 25/01 (todo ano) ou 24/12/2026 (uma vez só)'}
+            value={fechada}
+            onChange={(evento) => {
+              setFechada(evento.target.value);
+              setSalvo(false);
+            }}
+          />
+
+          <label htmlFor="feriados-abre">Feriados em que a clínica abre</label>
+          <textarea
+            id="feriados-abre"
+            rows={2}
+            placeholder="Mesmo formato. Vale mais que as regras acima."
+            value={abre}
+            onChange={(evento) => {
+              setAbre(evento.target.value);
+              setSalvo(false);
+            }}
+          />
+
+          {configuracao.proximosFeriados.length > 0 && (
+            <>
+              <p className="subtitle">Próximos dias fechados (já salvos):</p>
+              <ul className="proximos-feriados">
+                {configuracao.proximosFeriados.map((feriado) => (
+                  <li key={feriado.data}>
+                    {dataCompleta(feriado.data)} — {feriado.nome}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
 
       <label htmlFor="fuso">Fuso horário</label>
       <input

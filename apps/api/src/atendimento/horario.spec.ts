@@ -1,3 +1,4 @@
+import { FERIADOS_PADRAO } from './feriados';
 import {
   estaEmHorarioDeAtendimento,
   fusoValido,
@@ -136,6 +137,72 @@ describe('proximaAbertura', () => {
 
   it('sem nenhum horario valido, prefere nao prometer nada', () => {
     expect(proximaAbertura(segundaDeManha, {}, FUSO)).toBeUndefined();
+  });
+
+  it('sabado e domingo levam "no", e nao "na"', () => {
+    // Quinta-feira 20/08/2026 20:00 local; so abre sabado.
+    const quintaANoite = new Date('2026-08-20T23:00:00.000Z');
+
+    expect(
+      proximaAbertura(quintaANoite, { '6': [{ inicio: '08:00', fim: '12:00' }] }, FUSO),
+    ).toBe('no sábado às 08:00');
+  });
+});
+
+describe('feriados (Lote 1)', () => {
+  // 25/12/2026 e uma sexta-feira.
+  const natalDeManha = new Date('2026-12-25T13:00:00.000Z'); // 10:00 local
+  const vesperaANoite = new Date('2026-12-24T23:00:00.000Z'); // 20:00 local
+
+  it('feriado fecha o dia inteiro, mesmo dentro da janela da semana', () => {
+    expect(
+      estaEmHorarioDeAtendimento(natalDeManha, HORARIO_PADRAO, FUSO, FERIADOS_PADRAO),
+    ).toBe(false);
+  });
+
+  it('sem feriados informados, o comportamento antigo segue igual', () => {
+    expect(estaEmHorarioDeAtendimento(natalDeManha, HORARIO_PADRAO, FUSO)).toBe(
+      true,
+    );
+  });
+
+  it('feriado em que a clinica abre volta a seguir o horario', () => {
+    expect(
+      estaEmHorarioDeAtendimento(natalDeManha, HORARIO_PADRAO, FUSO, {
+        ...FERIADOS_PADRAO,
+        abre: ['12-25'],
+      }),
+    ).toBe(true);
+  });
+
+  it('a reabertura pula o feriado', () => {
+    expect(
+      proximaAbertura(vesperaANoite, HORARIO_PADRAO, FUSO, FERIADOS_PADRAO),
+    ).toBe('no sábado às 08:00');
+  });
+
+  it('retorno a uma semana ou mais vai pela data, como no recesso', () => {
+    // Sabado 19/12/2026 15:00 local, depois do meio periodo; recesso ate 02/01.
+    const sabadoDeTardeDezembro = new Date('2026-12-19T18:00:00.000Z');
+    const recesso = {
+      ...FERIADOS_PADRAO,
+      fechada: [
+        '2026-12-21',
+        '2026-12-22',
+        '2026-12-23',
+        '2026-12-24',
+        '2026-12-26',
+        '2026-12-28',
+        '2026-12-29',
+        '2026-12-30',
+        '2026-12-31',
+        '2027-01-02',
+      ],
+    };
+
+    expect(
+      proximaAbertura(sabadoDeTardeDezembro, HORARIO_PADRAO, FUSO, recesso),
+    ).toBe('no dia 04/01 às 08:00');
   });
 });
 

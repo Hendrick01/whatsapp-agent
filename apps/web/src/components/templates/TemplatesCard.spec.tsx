@@ -18,6 +18,15 @@ vi.mock('../../lib/api', async () => {
   };
 });
 
+// Guarda o handler que a tela assina, para o teste disparar o evento do socket.
+const assinados = new Map<string, () => void>();
+
+vi.mock('../../contexts/RealtimeContext', () => ({
+  useEventoRealtime: (evento: string, handler: () => void) => {
+    assinados.set(evento, handler);
+  },
+}));
+
 const api = await import('../../lib/api');
 
 function template(parcial: Partial<TemplateDoPainel> = {}): TemplateDoPainel {
@@ -31,6 +40,8 @@ function template(parcial: Partial<TemplateDoPainel> = {}): TemplateDoPainel {
     texto: 'Olá, {{1}}! Consulta amanhã, {{2}}, na {{3}}.',
     parametros: 3,
     usadoPorAutomacao: true,
+    metaMotivo: null,
+    metaAtualizadoEm: null,
     atualizadoEm: '2026-08-20T12:00:00.000Z',
     ...parcial,
   };
@@ -137,6 +148,46 @@ describe('TemplatesCard (ETP2/ETP14, Fase 14.5)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Remover' }));
 
     expect(api.removerTemplate).toHaveBeenCalledWith('template-1');
+  });
+
+  it('mostra o motivo que a Meta deu pela rejeição', async () => {
+    vi.mocked(api.listarTemplates).mockResolvedValue([
+      template({
+        status: 'REJEITADO',
+        metaMotivo: 'Rejeitado pela Meta (INCORRECT_CATEGORY)',
+      }),
+    ]);
+
+    render(<TemplatesCard />);
+
+    expect(
+      await screen.findByText('Rejeitado pela Meta (INCORRECT_CATEGORY)'),
+    ).toBeInTheDocument();
+  });
+
+  it('recarrega sozinho quando a Meta muda um template', async () => {
+    render(<TemplatesCard />);
+    await screen.findByText('lembrete_consulta');
+
+    vi.mocked(api.listarTemplates).mockResolvedValue([
+      template({ status: 'PAUSADO', metaMotivo: 'Pausado pela Meta' }),
+    ]);
+    assinados.get('templates:meta')?.();
+
+    expect(await screen.findByText('Pausado pela Meta')).toBeInTheDocument();
+    expect(api.listarTemplates).toHaveBeenCalledTimes(2);
+  });
+
+  it('oferece DESATIVADO entre as situações', async () => {
+    render(<TemplatesCard />);
+
+    const seletor = await screen.findByLabelText(
+      /Situação na Meta de lembrete_consulta/,
+    );
+
+    expect(
+      Array.from((seletor as HTMLSelectElement).options).map((o) => o.value),
+    ).toContain('DESATIVADO');
   });
 
   it('cria um template novo', async () => {

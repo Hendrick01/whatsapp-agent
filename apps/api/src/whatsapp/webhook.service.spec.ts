@@ -32,7 +32,7 @@ function corpoComMensagens(quantidade: number): CorpoWebhookMeta {
 }
 
 describe('WebhookService', () => {
-  const clinica = { findUnique: jest.fn() };
+  const clinica = { findUnique: jest.fn(), findMany: jest.fn() };
   const fila = { enfileirarEvento: jest.fn() };
 
   let service: WebhookService;
@@ -127,6 +127,111 @@ describe('WebhookService', () => {
 
     expect(resultado.ignorados).toBe(1);
     expect(clinica.findUnique).not.toHaveBeenCalled();
+  });
+
+  describe('notificacao da WABA, sem numero (Lote 1)', () => {
+    const aprovacao: CorpoWebhookMeta = {
+      entry: [
+        {
+          id: 'waba-1',
+          time: 1765000000,
+          changes: [
+            {
+              field: 'message_template_status_update',
+              value: {
+                event: 'APPROVED',
+                message_template_name: 'lembrete_consulta',
+                message_template_language: 'pt_BR',
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    it('vai para cada clinica ativa da WABA, com a clinica na chave', async () => {
+      clinica.findMany.mockResolvedValue([
+        { id: 'clinica-1' },
+        { id: 'clinica-2' },
+      ]);
+
+      const resultado = await service.ingerir(aprovacao);
+
+      expect(resultado).toEqual({
+        enfileirados: 2,
+        duplicados: 0,
+        ignorados: 0,
+      });
+      expect(clinica.findMany).toHaveBeenCalledWith({
+        where: { metaWabaId: 'waba-1', ativa: true },
+        select: { id: true },
+      });
+      const chaves = fila.enfileirarEvento.mock.calls.map(
+        ([clinicaId, evento]) => [clinicaId, evento.chaveDedup],
+      );
+      expect(chaves).toEqual([
+        ['clinica-1', expect.stringMatching(/^tpl:.*:clinica-1$/)],
+        ['clinica-2', expect.stringMatching(/^tpl:.*:clinica-2$/)],
+      ]);
+      // A clinica nao e resolvida pelo numero, que nao existe neste evento.
+      expect(clinica.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('WABA sem clinica cadastrada e descartada', async () => {
+      clinica.findMany.mockResolvedValue([]);
+
+      const resultado = await service.ingerir(aprovacao);
+
+      expect(resultado).toEqual({
+        enfileirados: 0,
+        duplicados: 0,
+        ignorados: 1,
+      });
+      expect(fila.enfileirarEvento).not.toHaveBeenCalled();
+    });
+
+    it('alerta da conta tambem chega, para auditoria', async () => {
+      clinica.findMany.mockResolvedValue([{ id: CLINICA_ID }]);
+
+      const resultado = await service.ingerir({
+        entry: [
+          {
+            id: 'waba-1',
+            changes: [{ field: 'account_alerts', value: { alerta: 'x' } }],
+          },
+        ],
+      });
+
+      expect(resultado.enfileirados).toBe(1);
+      expect(fila.enfileirarEvento).toHaveBeenCalledWith(
+        CLINICA_ID,
+        expect.objectContaining({ tipo: 'OUTRO', campo: 'account_alerts' }),
+      );
+    });
+
+    it('mensagem de paciente nunca e resolvida pela WABA', async () => {
+      await service.ingerir({
+        entry: [
+          {
+            id: 'waba-1',
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  messages: [
+                    { id: 'wamid.X', from: '5511987654321', type: 'text' },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      // Uma WABA pode ter varios numeros: mandar a mensagem para todas as
+      // clinicas dela entregaria o paciente para a clinica errada.
+      expect(clinica.findMany).not.toHaveBeenCalled();
+    });
   });
 
   it('corpo sem eventos nao toca banco nem fila', async () => {

@@ -25,6 +25,7 @@
     "verifica:login": "ts-node scripts/verifica-login.ts",
     "verifica:restauracao": "ts-node scripts/verifica-restauracao.ts",
     "verifica:midia": "ts-node scripts/verifica-midia.ts",
+    "meta:conferir": "ts-node scripts/meta-conferir.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },
@@ -43,6 +44,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "cookie-parser": "^1.4.7",
+    "express": "^5.2.1",
     "ioredis": "^5.4.1",
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",

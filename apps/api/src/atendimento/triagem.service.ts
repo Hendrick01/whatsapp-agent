@@ -3,6 +3,7 @@ import { EtapaBot, StatusConversa } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
+import { feriadosDaClinica } from './feriados';
 import {
   estaEmHorarioDeAtendimento,
   horarioDaClinica,
@@ -104,17 +105,30 @@ export class TriagemService {
 
     const clinica = await this.prisma.clinica.findUniqueOrThrow({
       where: { id: clinicaId },
-      select: { nome: true, fusoHorario: true, horarioAtendimento: true },
+      select: {
+        nome: true,
+        fusoHorario: true,
+        horarioAtendimento: true,
+        feriados: true,
+      },
     });
 
     const horario = horarioDaClinica(clinica.horarioAtendimento);
+    const feriados = feriadosDaClinica(clinica.feriados);
 
-    if (!estaEmHorarioDeAtendimento(agora, horario, clinica.fusoHorario)) {
+    if (
+      !estaEmHorarioDeAtendimento(
+        agora,
+        horario,
+        clinica.fusoHorario,
+        feriados,
+      )
+    ) {
       return this.encerrarForaDeHorario(
         clinicaId,
         conversaId,
         clinica.nome,
-        proximaAbertura(agora, horario, clinica.fusoHorario),
+        proximaAbertura(agora, horario, clinica.fusoHorario, feriados),
       );
     }
 

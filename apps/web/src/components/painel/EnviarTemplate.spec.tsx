@@ -29,6 +29,8 @@ function template(parcial: Partial<TemplateDoPainel> = {}): TemplateDoPainel {
     texto: 'Olá, {{1}}! Consulta amanhã, {{2}}.',
     parametros: 2,
     usadoPorAutomacao: true,
+    metaMotivo: null,
+    metaAtualizadoEm: null,
     atualizadoEm: '2026-08-20T12:00:00.000Z',
     ...parcial,
   };

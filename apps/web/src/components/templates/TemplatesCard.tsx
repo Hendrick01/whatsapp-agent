@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useEventoRealtime } from '../../contexts/RealtimeContext';
 import * as api from '../../lib/api';
 import { ApiError } from '../../lib/api';
 import type {
@@ -12,6 +13,7 @@ const STATUS: StatusAprovacaoMeta[] = [
   'APROVADO',
   'REJEITADO',
   'PAUSADO',
+  'DESATIVADO',
 ];
 
 const CATEGORIAS: CategoriaTemplate[] = [
@@ -28,8 +30,9 @@ const CATEGORIAS: CategoriaTemplate[] = [
  * da ETP14 ficavam inertes até alguém rodar SQL na mão.
  *
  * O cadastro e a aprovação continuam sendo feitos no painel da Meta (decisão da
- * ETP2 de ir direto, sem BSP). Aqui a clínica **registra o resultado** e ajusta
- * o texto de referência.
+ * ETP2 de ir direto, sem BSP). Desde o Lote 1 o resultado chega sozinho pelo
+ * webhook (aprovação, rejeição, pausa, mudança de categoria) e a lista recarrega
+ * quando ele chega; o registro manual continua aqui para corrigir.
  */
 export function TemplatesCard() {
   const [templates, setTemplates] = useState<TemplateDoPainel[]>([]);
@@ -54,6 +57,8 @@ export function TemplatesCard() {
   useEffect(() => {
     void carregar();
   }, [carregar]);
+
+  useEventoRealtime('templates:meta', () => void carregar());
 
   const executar = async (acao: () => Promise<void>) => {
     setErro(null);
@@ -91,7 +96,8 @@ export function TemplatesCard() {
       <h2>Templates da Meta</h2>
       <p className="subtitle">
         Fora da janela de 24 h, só template aprovado sai. O cadastro e a
-        aprovação acontecem no painel da Meta; aqui você registra o resultado.
+        aprovação acontecem no painel da Meta, que avisa aqui quando aprova,
+        pausa ou muda a categoria. Dá para corrigir a situação na mão.
       </p>
 
       {pendentes.length > 0 && (
@@ -121,6 +127,10 @@ export function TemplatesCard() {
                 {template.parametros} campo(s) · {template.categoria}
               </span>
             </div>
+
+            {template.metaMotivo && (
+              <p className="aviso template-motivo">{template.metaMotivo}</p>
+            )}
 
             {emEdicao === template.id ? (
               <div className="template-edicao">

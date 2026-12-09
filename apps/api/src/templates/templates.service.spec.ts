@@ -9,6 +9,7 @@ import {
   StatusAprovacaoMeta,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import type { EventoTemplate } from '../whatsapp/payload';
 import { TemplatesService } from './templates.service';
 
 const CLINICA = 'clinica-1';
@@ -22,8 +23,24 @@ function templateFake(sobrescreve: Record<string, unknown> = {}) {
     status: StatusAprovacaoMeta.PENDENTE,
     idioma: 'pt_BR',
     texto: 'Olá, {{1}}! Consulta amanhã, {{2}}, na {{3}}.',
+    metaMotivo: null,
+    metaAtualizadoEm: null,
     atualizadoEm: new Date('2026-08-20T12:00:00.000Z'),
     ...sobrescreve,
+  };
+}
+
+function notificacao(campos: Partial<EventoTemplate>): EventoTemplate {
+  return {
+    tipo: 'TEMPLATE',
+    campo: 'message_template_status_update',
+    chaveDedup: 'tpl:x',
+    payload: {},
+    nomeTemplate: 'lembrete_consulta',
+    idioma: 'pt_BR',
+    eventoMeta: 'APPROVED',
+    ocorridoEm: Date.parse('2026-12-08T15:00:00.000Z'),
+    ...campos,
   };
 }
 
@@ -33,6 +50,7 @@ describe('TemplatesService (ETP2/ETP14)', () => {
     findUnique: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
     delete: jest.fn(),
   };
   const prisma = { paraClinica: jest.fn(() => ({ templateMensagem })) };
@@ -169,8 +187,20 @@ describe('TemplatesService (ETP2/ETP14)', () => {
         data: {
           metaTemplateName: 'lembrete_consulta_v2',
           status: StatusAprovacaoMeta.APROVADO,
+          // Mudanca manual de status limpa o motivo que a Meta tinha dado.
+          metaMotivo: null,
         },
       });
+    });
+
+    it('salvar o mesmo status nao apaga o motivo da Meta', async () => {
+      await criar().atualizar(CLINICA, 'template-1', {
+        status: StatusAprovacaoMeta.PENDENTE,
+      });
+
+      expect(templateMensagem.update.mock.calls[0][0].data).not.toHaveProperty(
+        'metaMotivo',
+      );
     });
 
     it('template inexistente devolve 404', async () => {
@@ -201,6 +231,117 @@ describe('TemplatesService (ETP2/ETP14)', () => {
 
       expect(templateMensagem.delete).toHaveBeenCalledWith({
         where: { id: 'template-1' },
+      });
+    });
+  });
+
+  describe('notificacao da Meta pelo webhook (Lote 1)', () => {
+    beforeEach(() => {
+      templateMensagem.updateMany.mockResolvedValue({ count: 1 });
+    });
+
+    it('aprova pelo nome na Meta ou, sem ele, pelo nome interno', async () => {
+      const resultado = await criar().aplicarEventoDaMeta(
+        CLINICA,
+        notificacao({}),
+      );
+
+      expect(prisma.paraClinica).toHaveBeenCalledWith(CLINICA);
+      expect(templateMensagem.updateMany).toHaveBeenCalledWith({
+        where: {
+          AND: [
+            {
+              OR: [
+                { metaTemplateName: 'lembrete_consulta' },
+                { metaTemplateName: null, nome: 'lembrete_consulta' },
+              ],
+            },
+            { idioma: 'pt_BR' },
+            {
+              OR: [
+                { metaAtualizadoEm: null },
+                {
+                  metaAtualizadoEm: {
+                    lte: new Date('2026-12-08T15:00:00.000Z'),
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        data: {
+          status: StatusAprovacaoMeta.APROVADO,
+          metaMotivo: null,
+          metaAtualizadoEm: new Date('2026-12-08T15:00:00.000Z'),
+        },
+      });
+      expect(resultado).toMatchObject({ atualizados: 1 });
+    });
+
+    it('reclassificacao muda a categoria e guarda o motivo', async () => {
+      await criar().aplicarEventoDaMeta(
+        CLINICA,
+        notificacao({
+          campo: 'template_category_update',
+          eventoMeta: undefined,
+          categoriaAnterior: 'UTILITY',
+          categoriaNova: 'MARKETING',
+        }),
+      );
+
+      expect(templateMensagem.updateMany.mock.calls[0][0].data).toEqual({
+        categoria: CategoriaTemplate.MARKETING,
+        metaMotivo: 'Categoria alterada pela Meta: UTILITY -> MARKETING',
+        metaAtualizadoEm: expect.any(Date),
+      });
+    });
+
+    it('sem idioma na notificacao, nao filtra por idioma', async () => {
+      await criar().aplicarEventoDaMeta(
+        CLINICA,
+        notificacao({ idioma: undefined }),
+      );
+
+      const { where } = templateMensagem.updateMany.mock.calls[0][0];
+      expect(where.AND).toHaveLength(2);
+    });
+
+    it('evento que nao muda nada nem toca o banco', async () => {
+      const resultado = await criar().aplicarEventoDaMeta(
+        CLINICA,
+        notificacao({ eventoMeta: 'ALGO_NOVO' }),
+      );
+
+      expect(resultado).toEqual({ atualizados: 0 });
+      expect(templateMensagem.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('template que a clinica nao tem devolve zero, sem erro', async () => {
+      templateMensagem.updateMany.mockResolvedValue({ count: 0 });
+
+      const resultado = await criar().aplicarEventoDaMeta(
+        CLINICA,
+        notificacao({ eventoMeta: 'PAUSED' }),
+      );
+
+      expect(resultado.atualizados).toBe(0);
+      expect(resultado.mudanca?.status).toBe(StatusAprovacaoMeta.PAUSADO);
+    });
+
+    it('a listagem leva o motivo e o horario da Meta para o painel', async () => {
+      templateMensagem.findMany.mockResolvedValue([
+        templateFake({
+          status: StatusAprovacaoMeta.REJEITADO,
+          metaMotivo: 'Rejeitado pela Meta (INCORRECT_CATEGORY)',
+          metaAtualizadoEm: new Date('2026-12-08T15:00:00.000Z'),
+        }),
+      ]);
+
+      const [template] = await criar().listar(CLINICA);
+
+      expect(template).toMatchObject({
+        metaMotivo: 'Rejeitado pela Meta (INCORRECT_CATEGORY)',
+        metaAtualizadoEm: new Date('2026-12-08T15:00:00.000Z'),
       });
     });
   });

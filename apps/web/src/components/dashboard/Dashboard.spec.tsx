@@ -1,15 +1,40 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Metricas } from '../../types';
+import type { CustoMeta, Metricas } from '../../types';
 import { Dashboard } from './Dashboard';
 
 vi.mock('../../lib/api', () => ({
   obterMetricas: vi.fn(),
   definirInvestimento: vi.fn(),
+  obterCustoMeta: vi.fn(),
 }));
 
-const { obterMetricas, definirInvestimento } = await import('../../lib/api');
+const { obterMetricas, definirInvestimento, obterCustoMeta } = await import(
+  '../../lib/api'
+);
+
+function custo(parcial: Partial<CustoMeta> = {}): CustoMeta {
+  return {
+    periodo: { de: '2026-11-08T03:00:00.000Z', ate: '2026-12-09T02:59:59.000Z' },
+    cobradas: 310,
+    gratuitas: 40,
+    porCategoria: [
+      { categoria: 'utility', mensagens: 300, precoUnitario: 0.035, total: 10.5 },
+      { categoria: 'marketing', mensagens: 10, precoUnitario: 0.32, total: 3.2 },
+    ],
+    total: 13.7,
+    incompleto: false,
+    mesAtual: {
+      de: '2026-12-01T03:00:00.000Z',
+      total: 4.2,
+      limite: null,
+      acimaDoLimite: false,
+    },
+    precos: { marketing: 0.32, utility: 0.035 },
+    ...parcial,
+  };
+}
 
 function metricas(parcial: Partial<Metricas> = {}): Metricas {
   return {
@@ -78,6 +103,85 @@ function metricas(parcial: Partial<Metricas> = {}): Metricas {
 describe('Dashboard (ETP12)', () => {
   beforeEach(() => {
     vi.mocked(obterMetricas).mockResolvedValue(metricas());
+    vi.mocked(obterCustoMeta).mockResolvedValue(custo());
+  });
+
+  describe('custo da Meta (Lote 1)', () => {
+    it('mostra o total do periodo, o do mes e a conta por categoria', async () => {
+      render(<Dashboard />);
+
+      expect(
+        await screen.findByText('Custo da Meta (estimativa)'),
+      ).toBeInTheDocument();
+      expect(await screen.findByText('R$ 13,70')).toBeInTheDocument();
+      expect(screen.getByText('310 mensagens cobradas')).toBeInTheDocument();
+      expect(screen.getByText('R$ 4,20')).toBeInTheDocument();
+      expect(screen.getByText('sem teto configurado')).toBeInTheDocument();
+      expect(screen.getByText('Utilidade')).toBeInTheDocument();
+      expect(screen.getByText('R$ 0,035')).toBeInTheDocument();
+      expect(screen.getByText('R$ 10,50')).toBeInTheDocument();
+    });
+
+    it('pede o custo do mesmo periodo do dashboard', async () => {
+      render(<Dashboard />);
+
+      await screen.findByText('Custo da Meta (estimativa)');
+      await waitFor(() => expect(obterCustoMeta).toHaveBeenCalled());
+
+      const pedidoMetricas = vi.mocked(obterMetricas).mock.calls[0][0];
+      expect(vi.mocked(obterCustoMeta).mock.calls[0][0]).toEqual(pedidoMetricas);
+    });
+
+    it('avisa quando o mes passou do teto', async () => {
+      vi.mocked(obterCustoMeta).mockResolvedValue(
+        custo({
+          mesAtual: {
+            de: '2026-12-01T03:00:00.000Z',
+            total: 150,
+            limite: 100,
+            acimaDoLimite: true,
+          },
+        }),
+      );
+
+      render(<Dashboard />);
+
+      expect(
+        await screen.findByText(/passou do teto de R\$ 100,00/),
+      ).toBeInTheDocument();
+    });
+
+    it('avisa quando falta preco para alguma categoria', async () => {
+      vi.mocked(obterCustoMeta).mockResolvedValue(
+        custo({
+          incompleto: true,
+          porCategoria: [
+            {
+              categoria: 'authentication_international',
+              mensagens: 5,
+              precoUnitario: null,
+              total: null,
+            },
+          ],
+        }),
+      );
+
+      render(<Dashboard />);
+
+      expect(await screen.findByText('sem preço')).toBeInTheDocument();
+      expect(
+        screen.getByText(/categoria sem preço configurado/),
+      ).toBeInTheDocument();
+    });
+
+    it('falha do custo nao derruba o resto do dashboard', async () => {
+      vi.mocked(obterCustoMeta).mockRejectedValue(new Error('custo fora'));
+
+      render(<Dashboard />);
+
+      expect(await screen.findByText('custo fora')).toBeInTheDocument();
+      expect(screen.getByText('42')).toBeInTheDocument();
+    });
   });
 
   it('mostra os indicadores da etapa como numeros de destaque', async () => {

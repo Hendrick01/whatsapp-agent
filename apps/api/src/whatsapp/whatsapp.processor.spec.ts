@@ -4,6 +4,7 @@ import { EntradaService } from '../atendimento/entrada.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { WhatsappEventoPayload } from '../queue/queue.constants';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { TemplatesService } from '../templates/templates.service';
 import { EventoWebhookSerializado } from './payload';
 import { WhatsappProcessor } from './whatsapp.processor';
 
@@ -61,6 +62,7 @@ describe('WhatsappProcessor', () => {
   const prisma = { paraClinica: jest.fn(() => escopado) };
   const realtime = { broadcastParaClinica: jest.fn() };
   const entrada = { processarMensagem: jest.fn() };
+  const templates = { aplicarEventoDaMeta: jest.fn() };
 
   let processor: WhatsappProcessor;
 
@@ -79,6 +81,7 @@ describe('WhatsappProcessor', () => {
       prisma as unknown as PrismaService,
       realtime as unknown as RealtimeGateway,
       entrada as unknown as EntradaService,
+      templates as unknown as TemplatesService,
     );
   });
 
@@ -200,6 +203,36 @@ describe('WhatsappProcessor', () => {
     );
   });
 
+  describe('cobranca da Meta (Lote 1)', () => {
+    const cobrado: EventoWebhookSerializado = {
+      ...statusEntregue,
+      cobranca: { categoria: 'utility', cobrada: true },
+    };
+
+    it('grava categoria e cobranca so na primeira vez que chegam', async () => {
+      await processor.process(job(cobrado));
+
+      expect(mensagem.updateMany).toHaveBeenCalledWith({
+        where: { waMessageId: 'wamid.SAIU', cobrancaCategoria: null },
+        data: { cobrancaCategoria: 'utility', cobrada: true },
+      });
+    });
+
+    it('grava mesmo quando o status chegou fora de ordem e nao mudou nada', async () => {
+      mensagem.updateMany.mockResolvedValue({ count: 0 });
+
+      await processor.process(job(cobrado));
+
+      expect(mensagem.updateMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('status sem pricing nao toca a cobranca', async () => {
+      await processor.process(job(statusEntregue));
+
+      expect(mensagem.updateMany).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('aplica o efeito antes de gravar o evento, para o retry nao perder o status', async () => {
     const ordem: string[] = [];
     mensagem.updateMany.mockImplementation(async () => {
@@ -260,12 +293,98 @@ describe('WhatsappProcessor', () => {
     );
   });
 
+  describe('notificacao de template (Lote 1)', () => {
+    const rejeicao: EventoWebhookSerializado = {
+      tipo: 'TEMPLATE',
+      campo: 'message_template_status_update',
+      chaveDedup: 'tpl:message_template_status_update:abc:clinica-1',
+      wabaId: 'waba-1',
+      payload: { campo: 'message_template_status_update' },
+      nomeTemplate: 'lembrete_consulta',
+      idioma: 'pt_BR',
+      eventoMeta: 'REJECTED',
+      motivo: 'INCORRECT_CATEGORY',
+      ocorridoEm: 1765000000000,
+    };
+
+    it('aplica no cadastro antes de gravar o evento, e conclui', async () => {
+      const ordem: string[] = [];
+      templates.aplicarEventoDaMeta.mockImplementation(async () => {
+        ordem.push('template');
+        return { atualizados: 0 };
+      });
+      webhookEvento.create.mockImplementation(async () => {
+        ordem.push('evento');
+        return { id: 'evento-1' };
+      });
+
+      await processor.process(job(rejeicao));
+
+      expect(templates.aplicarEventoDaMeta).toHaveBeenCalledWith(
+        CLINICA_ID,
+        rejeicao,
+      );
+      expect(ordem).toEqual(['template', 'evento']);
+      expect(webhookEvento.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            tipo: 'TEMPLATE',
+            waMessageId: null,
+            telefone: null,
+            processadoEm: expect.any(Date),
+          }),
+        }),
+      );
+    });
+
+    it('avisa o painel quando algum template mudou', async () => {
+      templates.aplicarEventoDaMeta.mockResolvedValue({
+        atualizados: 1,
+        mudanca: {
+          status: 'REJEITADO',
+          motivo: 'Rejeitado pela Meta (INCORRECT_CATEGORY)',
+          alerta: true,
+        },
+      });
+
+      await processor.process(job(rejeicao));
+
+      expect(realtime.broadcastParaClinica).toHaveBeenCalledWith(
+        CLINICA_ID,
+        'templates:meta',
+        expect.objectContaining({
+          nome: 'lembrete_consulta',
+          status: 'REJEITADO',
+          motivo: 'Rejeitado pela Meta (INCORRECT_CATEGORY)',
+          alerta: true,
+        }),
+      );
+    });
+
+    it('nao avisa quando nada mudou', async () => {
+      templates.aplicarEventoDaMeta.mockResolvedValue({ atualizados: 0 });
+
+      await processor.process(job(rejeicao));
+
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+    });
+
+    it('falha ao aplicar sobe para o BullMQ tentar de novo, sem gravar', async () => {
+      templates.aplicarEventoDaMeta.mockRejectedValue(new Error('banco fora'));
+
+      await expect(processor.process(job(rejeicao))).rejects.toThrow(
+        'banco fora',
+      );
+      expect(webhookEvento.create).not.toHaveBeenCalled();
+    });
+  });
+
   it('notificacao avulsa e apenas registrada, sem broadcast', async () => {
     const outro: EventoWebhookSerializado = {
       tipo: 'OUTRO',
-      campo: 'message_template_status_update',
-      chaveDedup: 'outro:message_template_status_update:abc',
-      payload: { event: 'APPROVED' },
+      campo: 'account_alerts',
+      chaveDedup: 'outro:account_alerts:abc',
+      payload: { alerta: 'x' },
     };
 
     const resultado = await processor.process(job(outro));
