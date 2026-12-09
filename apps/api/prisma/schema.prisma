@@ -191,6 +191,11 @@ model Clinica {
   /// 7 = domingo; dia ausente = fechado). O bot responde 24h, mas fora dessas
   /// janelas ele informa o retorno e encerra a conversa.
   horarioAtendimento Json? @map("horario_atendimento")
+  /// Feriados (Lote 1): `{ nacionais, carnaval, corpusChristi, fechada: [],
+  /// abre: [] }`, com datas em MM-DD (todo ano) ou AAAA-MM-DD (uma vez).
+  /// Nulo = fecha nos feriados nacionais. Feriado fecha o dia inteiro, por
+  /// cima do horario da semana.
+  feriados Json?
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")

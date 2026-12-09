@@ -4,6 +4,7 @@ import type {
   CadastroDeSegundoFator,
   CampanhaPublica,
   ConfiguracaoDaClinica,
+  FeriadosDaClinica,
   HorarioAtendimento,
   ConcessaoDeManutencao,
   DesafioDeSegundoFator,
@@ -374,6 +375,7 @@ export const salvarConfiguracaoDaClinica = (dados: {
   nome?: string;
   fusoHorario?: string;
   horarioAtendimento?: HorarioAtendimento;
+  feriados?: FeriadosDaClinica;
   metaPhoneNumberId?: string;
   metaWabaId?: string;
 }): Promise<ConfiguracaoDaClinica> =>

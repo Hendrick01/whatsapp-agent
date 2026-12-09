@@ -7,7 +7,18 @@
  * Sem dependencia de biblioteca de data: `Intl.DateTimeFormat` com `timeZone` ja
  * resolve dia da semana e hora local, o que importa aqui. Comparar direto o
  * horario do servidor (UTC) atenderia a clinica tres horas adiantado.
+ *
+ * Feriado (Lote 1) fecha o dia inteiro, por cima do horario da semana: as
+ * regras ficam em `feriados.ts`.
  */
+
+import {
+  diaDaSemana,
+  diaLocal,
+  feriadoDoDia,
+  FeriadosDaClinica,
+  somarDias,
+} from './feriados';
 
 /** Janela de atendimento em horario local, `HH:MM`. */
 export interface JanelaAtendimento {
@@ -33,15 +44,24 @@ export const HORARIO_PADRAO: HorarioAtendimento = {
 
 export const FUSO_PADRAO = 'America/Sao_Paulo';
 
+/** Nome do dia ja com o artigo: "no sabado", "na segunda-feira". */
 const DIAS = [
-  'domingo',
-  'segunda-feira',
-  'terça-feira',
-  'quarta-feira',
-  'quinta-feira',
-  'sexta-feira',
-  'sábado',
+  'no domingo',
+  'na segunda-feira',
+  'na terça-feira',
+  'na quarta-feira',
+  'na quinta-feira',
+  'na sexta-feira',
+  'no sábado',
 ];
+
+/**
+ * Ate onde procurar a reabertura. Recesso de fim de ano passa de uma semana;
+ * mais de um mes fechado e configuracao errada, e o bot prefere nao prometer.
+ */
+const HORIZONTE_DA_REABERTURA = 32;
+
+const doisDigitos = (numero: number): string => String(numero).padStart(2, '0');
 
 interface MomentoLocal {
   /** 1 = segunda ... 7 = domingo, como nas chaves do horario. */
@@ -128,7 +148,12 @@ export function estaEmHorarioDeAtendimento(
   agora: Date,
   horario: HorarioAtendimento = HORARIO_PADRAO,
   fuso: string = FUSO_PADRAO,
+  feriados?: FeriadosDaClinica,
 ): boolean {
+  if (feriados && feriadoDoDia(diaLocal(agora, fuso), feriados)) {
+    return false;
+  }
+
   const { diaIso, minutos } = momentoLocal(agora, fuso);
 
   return janelasDoDia(horario, diaIso).some(
@@ -138,22 +163,31 @@ export function estaEmHorarioDeAtendimento(
 
 /**
  * Quando a clinica volta a atender, em texto pronto para a mensagem do bot
- * ("hoje as 08:00", "amanha as 08:00", "na segunda-feira as 08:00").
+ * ("hoje as 08:00", "amanha as 08:00", "na segunda-feira as 08:00", e "no dia
+ * 02/01 as 08:00" quando o retorno passa de uma semana, como no recesso).
  *
- * Devolve `undefined` se nenhum dia tiver janela valida — melhor o bot omitir o
- * horario do que prometer um retorno inventado.
+ * Pula os feriados da clinica. Devolve `undefined` se nenhum dia tiver janela
+ * valida — melhor o bot omitir o horario do que prometer um retorno inventado.
  */
 export function proximaAbertura(
   agora: Date,
   horario: HorarioAtendimento = HORARIO_PADRAO,
   fuso: string = FUSO_PADRAO,
+  feriados?: FeriadosDaClinica,
 ): string | undefined {
-  const { diaIso, minutos } = momentoLocal(agora, fuso);
+  const { minutos } = momentoLocal(agora, fuso);
+  const hoje = diaLocal(agora, fuso);
 
-  for (let avanco = 0; avanco < 8; avanco += 1) {
-    const dia = ((diaIso - 1 + avanco) % 7) + 1;
+  for (let avanco = 0; avanco < HORIZONTE_DA_REABERTURA; avanco += 1) {
+    const dia = somarDias(hoje, avanco);
 
-    for (const janela of janelasDoDia(horario, dia)) {
+    if (feriados && feriadoDoDia(dia, feriados)) {
+      continue;
+    }
+
+    const semana = diaDaSemana(dia);
+
+    for (const janela of janelasDoDia(horario, semana)) {
       if (avanco === 0 && janela.inicio <= minutos) {
         continue;
       }
@@ -168,7 +202,13 @@ export function proximaAbertura(
         return `amanhã às ${hora}`;
       }
 
-      return `na ${DIAS[dia % 7]} às ${hora}`;
+      // Com uma semana ou mais, o nome do dia ficaria ambiguo ("na segunda"
+      // desta semana ou da proxima?): vai a data.
+      if (avanco >= 7) {
+        return `no dia ${doisDigitos(dia.dia)}/${doisDigitos(dia.mes)} às ${hora}`;
+      }
+
+      return `${DIAS[semana % 7]} às ${hora}`;
     }
   }
 

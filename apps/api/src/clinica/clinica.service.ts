@@ -14,6 +14,13 @@ import {
   HORARIO_PADRAO,
   problemaNoHorario,
 } from '../atendimento/horario';
+import {
+  diaLocal,
+  FeriadosDaClinica,
+  feriadosDaClinica,
+  problemaNosFeriados,
+  proximosFeriados,
+} from '../atendimento/feriados';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -24,6 +31,10 @@ export interface ConfiguracaoDaClinica {
   horarioAtendimento: HorarioAtendimento;
   /** `true` quando o horario acima e o padrao, e nao algo que alguem configurou. */
   horarioPadrao: boolean;
+  /** Feriados em que o bot trata a clinica como fechada (Lote 1). */
+  feriados: FeriadosDaClinica;
+  /** Proximos dias fechados por feriado, para a tela conferir as regras. */
+  proximosFeriados: Array<{ data: string; nome: string }>;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
 }
@@ -32,6 +43,7 @@ export interface AlteracaoDaClinica {
   nome?: string;
   fusoHorario?: string;
   horarioAtendimento?: unknown;
+  feriados?: unknown;
   metaPhoneNumberId?: string | null;
   metaWabaId?: string | null;
 }
@@ -44,6 +56,8 @@ export interface AlteracaoDaClinica {
  * recepcao faz sozinha em qualquer sistema — exigia um desenvolvedor, e o
  * horario manda direto no comportamento do bot (ETP11).
  *
+ * Feriados (Lote 1) entram junto com o horario: tambem sao expediente.
+ *
  * Divisao de permissao: **horario e fuso sao operacao** (ADMIN ou SUPERVISOR),
  * **os ids da Meta sao integracao** (so ADMIN). Trocar o `phone_number_id` e o
  * que decide de qual clinica o webhook acha que a mensagem e — nao e o tipo de
@@ -55,10 +69,14 @@ export class ClinicaService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async configuracao(clinicaId: string): Promise<ConfiguracaoDaClinica> {
+  async configuracao(
+    clinicaId: string,
+    agora: Date = new Date(),
+  ): Promise<ConfiguracaoDaClinica> {
     const clinica = await this.prisma.clinica.findUniqueOrThrow({
       where: { id: clinicaId },
     });
+    const feriados = feriadosDaClinica(clinica.feriados);
 
     // `horarioDaClinica` cai no padrao quando nao ha nada configurado; a tela
     // precisa saber a diferenca para nao apresentar o padrao como escolha da
@@ -73,6 +91,11 @@ export class ClinicaService {
         ? horarioDaClinica(clinica.horarioAtendimento)
         : HORARIO_PADRAO,
       horarioPadrao: !configurado,
+      feriados,
+      proximosFeriados: proximosFeriados(
+        diaLocal(agora, clinica.fusoHorario),
+        feriados,
+      ),
       metaPhoneNumberId: clinica.metaPhoneNumberId,
       metaWabaId: clinica.metaWabaId,
     };
@@ -105,6 +128,14 @@ export class ClinicaService {
       }
     }
 
+    if (dados.feriados !== undefined) {
+      const problema = problemaNosFeriados(dados.feriados);
+
+      if (problema) {
+        throw new BadRequestException(problema);
+      }
+    }
+
     try {
       const clinica = await this.prisma.clinica.update({
         where: { id: autor.clinicaId },
@@ -117,6 +148,14 @@ export class ClinicaService {
             ? {
                 horarioAtendimento:
                   dados.horarioAtendimento as Prisma.InputJsonValue,
+              }
+            : {}),
+          ...(dados.feriados !== undefined
+            ? {
+                // Normalizado: so os campos conhecidos vao para o banco.
+                feriados: feriadosDaClinica(
+                  dados.feriados,
+                ) as unknown as Prisma.InputJsonValue,
               }
             : {}),
           ...(dados.metaPhoneNumberId !== undefined

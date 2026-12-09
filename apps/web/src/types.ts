@@ -73,6 +73,17 @@ export interface JanelaAtendimento {
 /** Chave = dia ISO da semana (1 = segunda … 7 = domingo). Dia ausente = fechado. */
 export type HorarioAtendimento = Record<string, JanelaAtendimento[]>;
 
+/** Feriados da clínica (Lote 1): o bot trata o dia inteiro como fechado. */
+export interface FeriadosDaClinica {
+  nacionais: boolean;
+  carnaval: boolean;
+  corpusChristi: boolean;
+  /** `MM-DD` (todo ano) ou `AAAA-MM-DD` (uma vez só). */
+  fechada: string[];
+  /** Feriados em que a clínica abre mesmo assim, no mesmo formato. */
+  abre: string[];
+}
+
 export interface ConfiguracaoDaClinica {
   id: string;
   nome: string;
@@ -80,6 +91,9 @@ export interface ConfiguracaoDaClinica {
   horarioAtendimento: HorarioAtendimento;
   /** `true` quando o que vale é o padrão, e não algo que alguém configurou. */
   horarioPadrao: boolean;
+  feriados: FeriadosDaClinica;
+  /** Próximos dias fechados por feriado, `AAAA-MM-DD`. */
+  proximosFeriados: Array<{ data: string; nome: string }>;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
 }

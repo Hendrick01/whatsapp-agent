@@ -1583,6 +1583,13 @@ audio.anexo {
 
 /* --- Configuração da clínica (Fase 14.5) --------------------------------- */
 
+/* Proximos dias fechados por feriado (Lote 1), so para conferir. */
+.proximos-feriados {
+  margin: 0.25rem 0 1rem;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+}
+
 .dias {
   list-style: none;
   padding: 0;
