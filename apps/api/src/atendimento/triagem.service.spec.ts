@@ -187,7 +187,7 @@ describe('TriagemService', () => {
   });
 
   describe('primeira mensagem no horario', () => {
-    it('sauda e pergunta o servico quando nome e idade ja sao conhecidos', async () => {
+    it('sauda e pergunta o servico num balao so quando nome e idade ja sao conhecidos', async () => {
       conversaNoBot(EtapaBot.NAO_INICIADA);
 
       const resultado = await service.processar(
@@ -197,8 +197,13 @@ describe('TriagemService', () => {
         NO_HORARIO,
       );
 
-      expect(envio.enviarTexto.mock.calls[0][2]).toContain('Clinica Modelo');
-      expect(envio.enviarLista).toHaveBeenCalled();
+      // Lote 2, item 13: a saudacao vai no topo da lista, nao num texto antes.
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(envio.enviarLista.mock.calls[0][2]).toBe(
+        `${Textos.saudacao('Clinica Modelo')}
+
+${Textos.perguntaServico('Maria')}`,
+      );
       expect(resultado).toEqual({
         acao: 'PERGUNTOU_SERVICO',
         etapa: EtapaBot.AGUARDANDO_TRATAMENTO,
@@ -262,10 +267,14 @@ describe('TriagemService', () => {
       );
 
       expect(resultado.acao).toBe('PEDIU_CONSENTIMENTO');
+      // Saudacao e consentimento num balao so (Lote 2, item 13).
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
       expect(envio.enviarBotoes).toHaveBeenCalledWith(
         CLINICA,
         CONVERSA,
-        Textos.consentimento('Clinica Modelo'),
+        `${Textos.saudacao('Clinica Modelo')}
+
+${Textos.consentimento('Clinica Modelo')}`,
         expect.arrayContaining([
           expect.objectContaining({ id: 'lgpd_aceito' }),
           expect.objectContaining({ id: 'lgpd_recusado' }),

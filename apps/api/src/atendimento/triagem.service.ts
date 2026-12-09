@@ -139,17 +139,15 @@ export class TriagemService {
 
     switch (conversa.etapaBot) {
       case EtapaBot.NAO_INICIADA:
-        await this.envio.enviarTexto(
-          clinicaId,
-          conversaId,
-          Textos.saudacao(clinica.nome),
-        );
-
+        // Saudacao e primeira pergunta num balao so (Lote 2, item 13): o
+        // paciente le tudo de uma vez e a conversa abre com uma mensagem a
+        // menos.
         return this.perguntarProximo(
           clinicaId,
           conversaId,
           cliente,
           clinica.nome,
+          Textos.saudacao(clinica.nome),
         );
 
       case EtapaBot.AGUARDANDO_CONSENTIMENTO:
@@ -176,7 +174,10 @@ export class TriagemService {
     }
   }
 
-  /** Pergunta o proximo dado que falta, ou escala se nada falta. */
+  /**
+   * Pergunta o proximo dado que falta. Cada caminho manda exatamente uma
+   * mensagem; `abertura`, quando vem, entra no topo dela.
+   */
   private async perguntarProximo(
     clinicaId: string,
     conversaId: string,
@@ -186,6 +187,7 @@ export class TriagemService {
       consentimentoEm?: Date | null;
     },
     nomeClinica: string,
+    abertura?: string,
   ): Promise<ResultadoTriagem> {
     const prisma = this.prisma.paraClinica(clinicaId);
 
@@ -195,7 +197,7 @@ export class TriagemService {
       await this.envio.enviarBotoes(
         clinicaId,
         conversaId,
-        Textos.consentimento(nomeClinica),
+        comAbertura(abertura, Textos.consentimento(nomeClinica)),
         BOTOES_CONSENTIMENTO,
       );
 
@@ -214,7 +216,11 @@ export class TriagemService {
     }
 
     if (!cliente.nome) {
-      await this.envio.enviarTexto(clinicaId, conversaId, Textos.perguntaNome());
+      await this.envio.enviarTexto(
+        clinicaId,
+        conversaId,
+        comAbertura(abertura, Textos.perguntaNome()),
+      );
       await prisma.conversa.update({
         where: { id: conversaId },
         data: { etapaBot: EtapaBot.AGUARDANDO_NOME, tentativasBot: 0 },
@@ -227,7 +233,7 @@ export class TriagemService {
       await this.envio.enviarTexto(
         clinicaId,
         conversaId,
-        Textos.perguntaIdade(cliente.nome),
+        comAbertura(abertura, Textos.perguntaIdade(cliente.nome)),
       );
       await prisma.conversa.update({
         where: { id: conversaId },
@@ -237,18 +243,24 @@ export class TriagemService {
       return { acao: 'PERGUNTOU_IDADE', etapa: EtapaBot.AGUARDANDO_IDADE };
     }
 
-    return this.perguntarServico(clinicaId, conversaId, cliente.nome);
+    return this.perguntarServico(
+      clinicaId,
+      conversaId,
+      cliente.nome,
+      abertura,
+    );
   }
 
   private async perguntarServico(
     clinicaId: string,
     conversaId: string,
     nome: string | null,
+    abertura?: string,
   ): Promise<ResultadoTriagem> {
     await this.envio.enviarLista(
       clinicaId,
       conversaId,
-      Textos.perguntaServico(nome ?? undefined),
+      comAbertura(abertura, Textos.perguntaServico(nome ?? undefined)),
       ROTULO_LISTA,
       SERVICOS,
     );
@@ -588,4 +600,13 @@ export function interpretarIdade(texto: string | undefined): number | undefined 
   }
 
   return idade;
+}
+
+/**
+ * Junta a abertura (saudacao) com a pergunta num balao so. O corpo de botoes da
+ * Cloud API aceita 1024 caracteres; saudacao e consentimento juntos ficam bem
+ * abaixo disso, e o teste de mensagens confere.
+ */
+function comAbertura(abertura: string | undefined, texto: string): string {
+  return abertura ? `${abertura}\n\n${texto}` : texto;
 }
