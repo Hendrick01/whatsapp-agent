@@ -3,6 +3,7 @@ import { EtapaBot, StatusConversa } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
+import { escolhaPorTexto } from './escolha-digitada';
 import { feriadosDaClinica } from './feriados';
 import {
   estaEmHorarioDeAtendimento,
@@ -45,8 +46,10 @@ export const MAX_TENTATIVAS = 3;
  * Triagem automatica do chatbot (ETP11).
  *
  * Decisoes que vem travadas da etapa:
- *   - **Botoes e listas**, nao texto livre, para escolher o servico: menos erro de
- *     digitacao e suporte nativo da Cloud API. Nome e idade nao tem alternativa
+ *   - **Botoes e listas** para escolher o servico: menos erro de digitacao e
+ *     suporte nativo da Cloud API. Desde o Lote 2, o nome do servico digitado
+ *     tambem vale quando casa com uma unica opcao (`escolha-digitada.ts`);
+ *     frase livre continua recusada. Nome e idade nao tem alternativa
  *     interativa, entao seguem em texto.
  *   - **Fora do horario comercial** o bot informa quando a clinica volta e encerra
  *     a conversa ali, sem coletar dados. O paciente precisa escrever de novo no
@@ -403,9 +406,11 @@ export class TriagemService {
     conversa: ConversaEmTriagem,
     evento: EventoMensagemRecebida,
   ): Promise<ResultadoTriagem> {
-    // A escolha vale pelo id do item da lista; o texto digitado nao e
-    // interpretado de proposito (decisao de botoes/listas da ETP11).
-    const servico = servicoPorId(evento.respostaId);
+    // Toque na lista vale pelo id. Texto digitado vale quando casa com uma
+    // unica opcao (Lote 2); frase livre e texto ambiguo continuam recusados.
+    const servico = evento.respostaId
+      ? servicoPorId(evento.respostaId)
+      : escolhaPorTexto(evento.texto, SERVICOS);
 
     if (!servico) {
       if (conversa.tentativasBot + 1 >= MAX_TENTATIVAS) {

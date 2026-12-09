@@ -481,7 +481,24 @@ describe('TriagemService', () => {
       );
     });
 
-    it('nao interpreta texto livre como escolha de servico (ETP11)', async () => {
+    it('nome do servico digitado vale como escolha (Lote 2)', async () => {
+      conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
+
+      const resultado = await service.processar(
+        CLINICA,
+        CONVERSA,
+        evento({ texto: 'CÁRIE' }),
+        NO_HORARIO,
+      );
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: CLIENTE },
+        data: { tratamento: 'Restauração / cárie' },
+      });
+      expect(resultado.acao).toBe('ESCALOU');
+    });
+
+    it('frase livre continua recusada e a lista volta', async () => {
       conversaNoBot(EtapaBot.AGUARDANDO_TRATAMENTO);
 
       const resultado = await service.processar(
@@ -494,6 +511,7 @@ describe('TriagemService', () => {
       expect(cliente.update).not.toHaveBeenCalled();
       expect(resultado.acao).toBe('PERGUNTOU_SERVICO');
       expect(envio.enviarLista).toHaveBeenCalled();
+      expect(envio.enviarTexto.mock.calls[0][2]).toContain('escreva só o nome');
     });
 
     it('ignora id de servico inexistente', async () => {

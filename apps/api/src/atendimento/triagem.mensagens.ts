@@ -89,7 +89,7 @@ export const Textos = {
     'Não entendi o nome. Pode escrever apenas como prefere ser chamado(a)?',
 
   servicoInvalido: (): string =>
-    'Toque no botão da lista para escolher uma das opções — assim eu registro direitinho.',
+    'Não consegui identificar o serviço. Toque em "Ver serviços" e escolha uma opção, ou escreva só o nome dele (por exemplo: implante).',
 
   handoff: (nome?: string): string =>
     `${nome ? `Pronto, ${nome}! ` : 'Pronto! '}` +
