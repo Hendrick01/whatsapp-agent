@@ -9,10 +9,13 @@
  * se ha app inscrito no webhook e se os templates do painel existem na Meta
  * com o mesmo status. Nao muda nada na Meta nem no banco.
  *
- * Usa META_ACCESS_TOKEN (nunca impresso). META_GRAPH_URL troca a raiz da
- * Graph API, so para teste. Sai com codigo 1 se algum item der erro.
+ * Usa o token de cada empresa quando ela tem um (Lote 8) e, sem ele, o
+ * META_ACCESS_TOKEN da plataforma; nenhum dos dois e impresso. META_GRAPH_URL
+ * troca a raiz da Graph API, so para teste. Sai com codigo 1 se algum item der
+ * erro.
  */
 import { PrismaClient } from '@prisma/client';
+import { abrir } from './cripto';
 import {
   conferirMeta,
   ItemDaConferencia,
@@ -25,6 +28,8 @@ interface Alvo {
   phoneNumberId: string;
   wabaId: string;
   templatesLocais?: TemplateLocal[];
+  /** Token so desta empresa (Lote 8), ja decifrado. */
+  tokenProprio?: string | null;
 }
 
 const MARCA: Record<Nivel, string> = {
@@ -51,6 +56,7 @@ async function alvosDoBanco(): Promise<Alvo[]> {
         nome: true,
         metaPhoneNumberId: true,
         metaWabaId: true,
+        metaAccessToken: true,
         templates: {
           select: {
             nome: true,
@@ -67,6 +73,8 @@ async function alvosDoBanco(): Promise<Alvo[]> {
       rotulo: clinica.nome,
       phoneNumberId: clinica.metaPhoneNumberId ?? '',
       wabaId: clinica.metaWabaId ?? '',
+      // O cliente cru nao decifra: o token chega cifrado e e aberto aqui.
+      tokenProprio: abrir(clinica.metaAccessToken),
       templatesLocais: clinica.templates.map((template) => ({
         nome: template.metaTemplateName ?? template.nome,
         idioma: template.idioma,
@@ -91,8 +99,8 @@ async function main(): Promise<void> {
     wabaId: process.env.META_WABA_ID ?? '',
   };
 
-  // O par do ambiente entra quando nenhuma clinica usa o mesmo numero: e o
-  // que o envio usa quando a clinica ainda nao tem id proprio.
+  // O par do ambiente entra quando nenhuma empresa usa o mesmo numero: e o
+  // que o seed grava na primeira empresa.
   if (
     (doAmbiente.phoneNumberId || doAmbiente.wabaId) &&
     !alvos.some((alvo) => alvo.phoneNumberId === doAmbiente.phoneNumberId)
@@ -114,11 +122,11 @@ async function main(): Promise<void> {
 
   for (const alvo of alvos) {
     console.log(
-      `\n== ${alvo.rotulo} (numero ${alvo.phoneNumberId || '?'}, WABA ${alvo.wabaId || '?'})`,
+      `\n== ${alvo.rotulo} (numero ${alvo.phoneNumberId || '?'}, WABA ${alvo.wabaId || '?'}, ${alvo.tokenProprio ? 'token da empresa' : 'token da plataforma'})`,
     );
 
     const itens: ItemDaConferencia[] = await conferirMeta({
-      token,
+      token: alvo.tokenProprio || token,
       phoneNumberId: alvo.phoneNumberId,
       wabaId: alvo.wabaId,
       templatesLocais: alvo.templatesLocais,

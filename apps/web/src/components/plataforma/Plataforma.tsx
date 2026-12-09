@@ -6,6 +6,7 @@ import type {
   EmpresaDaPlataforma,
   ModeloDoRoteiro,
 } from '../../types';
+import { WhatsappDaEmpresa } from './WhatsappDaEmpresa';
 
 const ROTULO_DO_MODELO: Record<ModeloDoRoteiro, string> = {
   GERAL: 'Geral (qualquer ramo)',
@@ -19,7 +20,7 @@ const formatarData = (iso: string) =>
 export function enderecoDoNome(nome: string): string {
   return nome
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
@@ -42,6 +43,9 @@ export function Plataforma() {
   const [empresas, setEmpresas] = useState<EmpresaDaPlataforma[]>([]);
   const [form, setForm] = useState(VAZIO);
   const [criada, setCriada] = useState<EmpresaCriada | null>(null);
+  const [selecionada, setSelecionada] = useState<EmpresaDaPlataforma | null>(
+    null,
+  );
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
@@ -112,6 +116,7 @@ export function Plataforma() {
                 <th>Usuários ativos</th>
                 <th>Desde</th>
                 <th>Situação</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -128,12 +133,35 @@ export function Plataforma() {
                   <td>{empresa.usuariosAtivos}</td>
                   <td>{formatarData(empresa.criadoEm)}</td>
                   <td>{empresa.ativa ? 'Ativa' : 'Desativada'}</td>
+                  <td>
+                    <button
+                      className="secundario"
+                      aria-label={`WhatsApp de ${empresa.nome}`}
+                      onClick={() => setSelecionada(empresa)}
+                    >
+                      WhatsApp
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </section>
+
+      {selecionada && (
+        <WhatsappDaEmpresa
+          key={selecionada.id}
+          empresa={selecionada}
+          aoSalvar={(atualizada) => {
+            setSelecionada(atualizada);
+            setEmpresas((lista) =>
+              lista.map((e) => (e.id === atualizada.id ? atualizada : e)),
+            );
+          }}
+          aoFechar={() => setSelecionada(null)}
+        />
+      )}
 
       <section className="card">
         <h2>Nova empresa</h2>

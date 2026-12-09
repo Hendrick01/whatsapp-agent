@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import {
   ModeloDoRoteiro,
@@ -109,6 +110,19 @@ export class PlataformaService {
     });
 
     return linhas.map(paraEmpresa);
+  }
+
+  async obter(id: string): Promise<EmpresaDaPlataforma> {
+    const linha = await this.prisma.clinica.findUnique({
+      where: { id },
+      select: SELECAO,
+    });
+
+    if (!linha) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+
+    return paraEmpresa(linha);
   }
 
   /**

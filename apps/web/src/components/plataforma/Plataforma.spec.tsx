@@ -124,6 +124,25 @@ describe('Plataforma (Lote 8)', () => {
     ).toBeInTheDocument();
   });
 
+  it('abre o WhatsApp de uma empresa a partir da lista', async () => {
+    const usuario = userEvent.setup();
+    vi.mocked(api.listarEmpresas).mockResolvedValue([empresa()]);
+
+    render(<Plataforma />);
+
+    await usuario.click(
+      await screen.findByRole('button', { name: 'WhatsApp de Empresa Modelo' }),
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'WhatsApp de Empresa Modelo' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Phone number ID')).toHaveValue('109876');
+
+    await usuario.click(screen.getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByLabelText('Phone number ID')).not.toBeInTheDocument();
+  });
+
   it('endereco do nome tira acento e simbolos', () => {
     expect(enderecoDoNome('  Café & Cia. Ltda ')).toBe('cafe-cia-ltda');
   });

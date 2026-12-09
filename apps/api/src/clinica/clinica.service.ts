@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -53,8 +52,6 @@ export interface AlteracaoDaClinica {
   feriados?: unknown;
   /** Parcial: so as chaves que mudam. */
   recursos?: unknown;
-  metaPhoneNumberId?: string | null;
-  metaWabaId?: string | null;
 }
 
 /**
@@ -68,9 +65,10 @@ export interface AlteracaoDaClinica {
  * Feriados (Lote 1) entram junto com o horario: tambem sao expediente.
  *
  * Divisao de permissao: **horario e fuso sao operacao** (ADMIN ou SUPERVISOR),
- * **os ids da Meta sao integracao** (so ADMIN). Trocar o `phone_number_id` e o
- * que decide de qual clinica o webhook acha que a mensagem e — nao e o tipo de
- * campo que se mexe para ajustar o expediente.
+ * **recursos sao da conta** (so ADMIN). Os ids da Meta aparecem aqui so para
+ * leitura: desde o Lote 8 quem liga o WhatsApp e o operador da plataforma,
+ * porque o `phone_number_id` decide de qual empresa o webhook acha que a
+ * mensagem e.
  */
 @Injectable()
 export class ClinicaService {
@@ -115,17 +113,12 @@ export class ClinicaService {
     autor: UsuarioAutenticado,
     dados: AlteracaoDaClinica,
   ): Promise<ConfiguracaoDaClinica> {
-    const mexeNaMeta =
-      dados.metaPhoneNumberId !== undefined || dados.metaWabaId !== undefined;
-
-    if (mexeNaMeta && autor.papel !== PapelUsuario.ADMIN) {
-      throw new ForbiddenException(
-        'Somente o administrador altera os dados da integracao com a Meta',
-      );
-    }
+    // Os ids da Meta nao mudam aqui desde o Lote 8: quem liga o WhatsApp e o
+    // operador da plataforma. Com o admin editando, uma empresa podia ligar o
+    // numero de outra e passar a receber as mensagens dela.
 
     // Ligar uma peca muda o que a clinica paga e o que o paciente recebe: e
-    // decisao de quem responde pela conta, como os ids da Meta.
+    // decisao de quem responde pela conta.
     if (dados.recursos !== undefined && autor.papel !== PapelUsuario.ADMIN) {
       throw new ForbiddenException(
         'Somente o administrador liga ou desliga recursos da empresa',
@@ -175,58 +168,37 @@ export class ClinicaService {
       }
     }
 
-    try {
-      const clinica = await this.prisma.clinica.update({
-        where: { id: autor.clinicaId },
-        data: {
-          ...(dados.nome !== undefined ? { nome: dados.nome.trim() } : {}),
-          ...(dados.fusoHorario !== undefined
-            ? { fusoHorario: dados.fusoHorario }
-            : {}),
-          ...(dados.horarioAtendimento !== undefined
-            ? {
-                horarioAtendimento:
-                  dados.horarioAtendimento as Prisma.InputJsonValue,
-              }
-            : {}),
-          ...(dados.feriados !== undefined
-            ? {
-                // Normalizado: so os campos conhecidos vao para o banco.
-                feriados: feriadosDaClinica(
-                  dados.feriados,
-                ) as unknown as Prisma.InputJsonValue,
-              }
-            : {}),
-          ...(recursos !== undefined
-            ? { recursos: recursos as unknown as Prisma.InputJsonValue }
-            : {}),
-          ...(dados.metaPhoneNumberId !== undefined
-            ? { metaPhoneNumberId: dados.metaPhoneNumberId?.trim() || null }
-            : {}),
-          ...(dados.metaWabaId !== undefined
-            ? { metaWabaId: dados.metaWabaId?.trim() || null }
-            : {}),
-        },
-      });
+    const clinica = await this.prisma.clinica.update({
+      where: { id: autor.clinicaId },
+      data: {
+        ...(dados.nome !== undefined ? { nome: dados.nome.trim() } : {}),
+        ...(dados.fusoHorario !== undefined
+          ? { fusoHorario: dados.fusoHorario }
+          : {}),
+        ...(dados.horarioAtendimento !== undefined
+          ? {
+              horarioAtendimento:
+                dados.horarioAtendimento as Prisma.InputJsonValue,
+            }
+          : {}),
+        ...(dados.feriados !== undefined
+          ? {
+              // Normalizado: so os campos conhecidos vao para o banco.
+              feriados: feriadosDaClinica(
+                dados.feriados,
+              ) as unknown as Prisma.InputJsonValue,
+            }
+          : {}),
+        ...(recursos !== undefined
+          ? { recursos: recursos as unknown as Prisma.InputJsonValue }
+          : {}),
+      },
+    });
 
-      this.logger.log(
-        `Configuracao da clinica ${clinica.nome} alterada por ${autor.email}`,
-      );
+    this.logger.log(
+      `Configuracao da clinica ${clinica.nome} alterada por ${autor.email}`,
+    );
 
-      return this.configuracao(clinica.id);
-    } catch (erro) {
-      if (
-        erro instanceof Prisma.PrismaClientKnownRequestError &&
-        erro.code === 'P2002'
-      ) {
-        // `meta_phone_number_id` e unico global: dois tenants nunca dividem o
-        // mesmo numero, senao o webhook nao saberia de quem e a mensagem.
-        throw new ConflictException(
-          'Esse numero da Meta ja esta vinculado a outra empresa',
-        );
-      }
-
-      throw erro;
-    }
+    return this.configuracao(clinica.id);
   }
 }

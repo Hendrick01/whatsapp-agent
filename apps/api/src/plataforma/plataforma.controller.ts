@@ -1,14 +1,26 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import { Auditar } from '../auditoria/auditoria.decorators';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { UsuarioAtual } from '../auth/decorators';
+import { ItemDaConferencia } from '../whatsapp/conferencia-meta';
 import { OperadorGuard } from './operador.guard';
-import { NovaEmpresaDto } from './plataforma.dto';
+import { NovaEmpresaDto, WhatsappDaEmpresaDto } from './plataforma.dto';
 import {
   EmpresaCriada,
   EmpresaDaPlataforma,
   PlataformaService,
 } from './plataforma.service';
+import { WhatsappDaEmpresaService } from './whatsapp-da-empresa.service';
 
 /**
  * Area Plataforma (Lote 8). Sem `@Roles`: o papel e de dentro da empresa, e
@@ -19,7 +31,10 @@ import {
 @UseGuards(OperadorGuard)
 @Auditar({ incluirLeitura: true, recurso: 'plataforma' })
 export class PlataformaController {
-  constructor(private readonly plataforma: PlataformaService) {}
+  constructor(
+    private readonly plataforma: PlataformaService,
+    private readonly whatsapp: WhatsappDaEmpresaService,
+  ) {}
 
   @Get('empresas')
   listar(): Promise<EmpresaDaPlataforma[]> {
@@ -32,5 +47,22 @@ export class PlataformaController {
     @Body() dto: NovaEmpresaDto,
   ): Promise<EmpresaCriada> {
     return this.plataforma.criar(autor, dto);
+  }
+
+  @Put('empresas/:id/whatsapp')
+  ligarWhatsapp(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: WhatsappDaEmpresaDto,
+  ): Promise<EmpresaDaPlataforma> {
+    return this.whatsapp.ligar(autor, id, dto);
+  }
+
+  @Post('empresas/:id/whatsapp/conferir')
+  @HttpCode(200)
+  conferirWhatsapp(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ItemDaConferencia[]> {
+    return this.whatsapp.conferir(id);
   }
 }

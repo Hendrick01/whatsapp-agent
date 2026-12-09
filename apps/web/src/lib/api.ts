@@ -25,6 +25,8 @@ import type {
   ConcessaoDeManutencao,
   EmpresaCriada,
   EmpresaDaPlataforma,
+  ItemDaConferencia,
+  LigacaoDoWhatsapp,
   NovaEmpresa,
   DesafioDeSegundoFator,
   LogDeAuditoria,
@@ -331,6 +333,22 @@ export const criarEmpresa = (dados: NovaEmpresa): Promise<EmpresaCriada> =>
     body: JSON.stringify(dados),
   });
 
+export const ligarWhatsappDaEmpresa = (
+  id: string,
+  dados: LigacaoDoWhatsapp,
+): Promise<EmpresaDaPlataforma> =>
+  apiFetch(`/api/plataforma/empresas/${id}/whatsapp`, {
+    method: 'PUT',
+    body: JSON.stringify(dados),
+  });
+
+export const conferirWhatsappDaEmpresa = (
+  id: string,
+): Promise<ItemDaConferencia[]> =>
+  apiFetch(`/api/plataforma/empresas/${id}/whatsapp/conferir`, {
+    method: 'POST',
+  });
+
 // ---------------------------------------------------------------------------
 // Painel de conversas (ETP6) e fila (ETP8/ETP9)
 // ---------------------------------------------------------------------------
@@ -439,8 +457,6 @@ export const salvarConfiguracaoDaClinica = (dados: {
   horarioAtendimento?: HorarioAtendimento;
   feriados?: FeriadosDaClinica;
   recursos?: Partial<RecursosDaClinica>;
-  metaPhoneNumberId?: string;
-  metaWabaId?: string;
 }): Promise<ConfiguracaoDaClinica> =>
   apiFetch('/api/clinica', { method: 'PATCH', body: JSON.stringify(dados) });
 

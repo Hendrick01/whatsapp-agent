@@ -107,7 +107,23 @@ describe('ConfiguracaoDaClinica (Fase 14.5)', () => {
     render(<ConfiguracaoDaClinica ehAdmin={false} />);
 
     await screen.findByLabelText('Segunda');
-    expect(screen.queryByLabelText('Phone number ID')).not.toBeInTheDocument();
+    expect(screen.queryByText('WhatsApp da empresa')).not.toBeInTheDocument();
+  });
+
+  it('admin só vê os ids da Meta: quem liga é o operador (Lote 8)', async () => {
+    render(<ConfiguracaoDaClinica ehAdmin />);
+
+    expect(await screen.findByText('WhatsApp da empresa')).toBeInTheDocument();
+    expect(screen.getByText('000000000000000')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Phone number/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      const enviado = vi.mocked(api.salvarConfiguracaoDaClinica).mock.calls[0][0];
+      expect(enviado).not.toHaveProperty('metaPhoneNumberId');
+      expect(enviado).not.toHaveProperty('metaWabaId');
+    });
   });
 
   it('supervisor salva só horário e fuso', async () => {
@@ -119,7 +135,7 @@ describe('ConfiguracaoDaClinica (Fase 14.5)', () => {
 
     await waitFor(() => {
       const enviado = vi.mocked(api.salvarConfiguracaoDaClinica).mock.calls[0][0];
-      expect(enviado.metaPhoneNumberId).toBeUndefined();
+      expect(enviado.recursos).toBeUndefined();
       expect(enviado.fusoHorario).toBe('America/Sao_Paulo');
     });
   });

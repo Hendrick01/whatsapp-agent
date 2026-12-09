@@ -64,6 +64,20 @@ export interface NovaEmpresa {
   adminEmail: string;
 }
 
+/** O que muda no WhatsApp da empresa. Ausente nao mexe; `null` desliga. */
+export interface LigacaoDoWhatsapp {
+  phoneNumberId?: string | null;
+  wabaId?: string | null;
+  accessToken?: string;
+  removerToken?: boolean;
+}
+
+/** Uma linha da conferencia com a Meta (Lote 1, por empresa no Lote 8). */
+export interface ItemDaConferencia {
+  nivel: 'ok' | 'info' | 'aviso' | 'erro';
+  texto: string;
+}
+
 export interface EmpresaCriada {
   empresa: EmpresaDaPlataforma;
   admin: { nome: string; email: string; senhaProvisoria: string };

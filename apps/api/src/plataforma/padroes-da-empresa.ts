@@ -9,7 +9,7 @@ import { CanalCampanha, CategoriaTemplate, Prisma } from '@prisma/client';
 export function slugificar(valor: string): string {
   return valor
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');

@@ -37,6 +37,7 @@ export const CAMPOS_NUNCA_REGISTRADOS = [
   'procedimento',
   'busca',
   'metaAccessToken',
+  'accessToken',
 ] as const;
 
 /**

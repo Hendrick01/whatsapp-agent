@@ -45,9 +45,9 @@ const JANELA_PADRAO: JanelaAtendimento = { inicio: '08:00', fim: '18:00' };
  *
  * Feriados (Lote 1) ficam junto do horário: também são expediente.
  *
- * Os ids da Meta só aparecem para ADMIN: trocar o `phone_number_id` decide de
- * qual clínica o webhook acha que a mensagem é, e não é campo para mexer junto
- * com o expediente.
+ * Os ids da Meta aparecem para ADMIN só para leitura: desde o Lote 8 quem liga
+ * o WhatsApp é o operador da plataforma, porque o `phone_number_id` decide de
+ * qual empresa o webhook acha que a mensagem é.
  */
 export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
   const [configuracao, setConfiguracao] = useState<Configuracao | null>(null);
@@ -57,8 +57,6 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
   const [abre, setAbre] = useState('');
   const [fuso, setFuso] = useState('');
   const [recursos, setRecursos] = useState<Record<string, boolean>>({});
-  const [phoneNumberId, setPhoneNumberId] = useState('');
-  const [wabaId, setWabaId] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [salvo, setSalvo] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -74,8 +72,6 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
       setAbre(datasParaTela(atual.feriados.abre));
       setFuso(atual.fusoHorario);
       setRecursos(atual.recursos);
-      setPhoneNumberId(atual.metaPhoneNumberId ?? '');
-      setWabaId(atual.metaWabaId ?? '');
     } catch (causa) {
       setErro(causa instanceof ApiError ? causa.message : 'Falha ao carregar');
     }
@@ -152,9 +148,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
               },
             }
           : {}),
-        ...(ehAdmin
-          ? { metaPhoneNumberId: phoneNumberId, metaWabaId: wabaId, recursos }
-          : {}),
+        ...(ehAdmin ? { recursos } : {}),
       });
 
       setConfiguracao(atualizada);
@@ -383,33 +377,19 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
         </>
       )}
 
-      {ehAdmin && (
+      {ehAdmin && configuracao && (
         <>
-          <h3>Integração com a Meta</h3>
+          <h3>WhatsApp da empresa</h3>
           <p className="subtitle">
-            É por estes ids que o webhook descobre de quem é a mensagem. Mexa
-            apenas ao trocar o número da empresa.
+            Quem liga ou troca o número é o operador da plataforma. Para mudar,
+            fale com ele.
           </p>
-
-          <label htmlFor="phone-number-id">Phone number ID</label>
-          <input
-            id="phone-number-id"
-            value={phoneNumberId}
-            onChange={(evento) => {
-              setPhoneNumberId(evento.target.value);
-              setSalvo(false);
-            }}
-          />
-
-          <label htmlFor="waba-id">WABA ID</label>
-          <input
-            id="waba-id"
-            value={wabaId}
-            onChange={(evento) => {
-              setWabaId(evento.target.value);
-              setSalvo(false);
-            }}
-          />
+          <p>
+            Phone number ID:{' '}
+            <code>{configuracao.metaPhoneNumberId ?? 'não ligado'}</code>
+            <br />
+            WABA ID: <code>{configuracao.metaWabaId ?? 'não ligado'}</code>
+          </p>
         </>
       )}
 
