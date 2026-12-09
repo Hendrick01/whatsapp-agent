@@ -83,6 +83,18 @@ export interface TranscricaoConfig {
   tempoLimiteMs: number;
 }
 
+/**
+ * Quem responde pelas paginas publicas de privacidade e de exclusao de dados
+ * (Lote 4), que a Meta exige para publicar o app. Vazio deixa a pagina no ar
+ * com o aviso de configuracao incompleta.
+ */
+export interface PrivacidadeConfig {
+  operador: string;
+  documento: string;
+  contato: string;
+  encarregado: string;
+}
+
 export interface AppConfig {
   env: string;
   port: number;
@@ -97,6 +109,7 @@ export interface AppConfig {
   midia: MidiaConfig;
   ia: IaConfig;
   transcricao: TranscricaoConfig;
+  privacidade: PrivacidadeConfig;
   custoMeta: CustoMetaConfig;
   trustProxy: string;
 }
@@ -167,6 +180,12 @@ export const configuration = (): AppConfig => {
       modelo: env.TRANSCRICAO_MODELO,
       chave: env.TRANSCRICAO_CHAVE,
       tempoLimiteMs: env.TRANSCRICAO_TEMPO_LIMITE_MS,
+    },
+    privacidade: {
+      operador: env.OPERADOR_NOME,
+      documento: env.OPERADOR_DOCUMENTO,
+      contato: env.PRIVACIDADE_CONTATO,
+      encarregado: env.ENCARREGADO_NOME,
     },
     custoMeta: {
       // Chaves iguais as categorias que a Meta manda em `pricing.category`.

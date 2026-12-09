@@ -81,6 +81,15 @@ fora do servidor.
 Por fim, aponte o webhook da Meta para `https://<seu-dominio>/api/webhooks/whatsapp`
 usando o mesmo `META_VERIFY_TOKEN` do `.env.production`.
 
+Nas configuracoes basicas do app na Meta, preencha **Privacy Policy URL** com
+`https://<seu-dominio>/privacidade` e **User data deletion** (instrucoes) com
+`https://<seu-dominio>/exclusao-de-dados`: sem as duas o app nao vai para o
+modo Live (Lote 4). As paginas sao montadas pela API com `OPERADOR_NOME`,
+`OPERADOR_DOCUMENTO`, `PRIVACIDADE_CONTATO`, `ENCARREGADO_NOME` e os prazos
+`RETENCAO_*`; enquanto faltar algum dos quatro, elas mostram o aviso de
+configuracao incompleta. O texto e um modelo: passe pela revisao juridica antes
+de mandar os enderecos.
+
 ## 4. Atualizar
 
 ```bash
