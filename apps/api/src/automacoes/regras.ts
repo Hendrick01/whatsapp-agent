@@ -11,6 +11,7 @@
 
 export type NomeDaRegra =
   | 'AVISO_SEM_RESPOSTA'
+  | 'AVISO_SUPERVISAO'
   | 'LEMBRETE_DE_CONSULTA'
   | 'FOLLOWUP_DE_FALTA'
   | 'PESQUISA_DE_SATISFACAO';
@@ -34,6 +35,13 @@ export interface Regra {
 export const MINUTOS_SEM_RESPOSTA = 10;
 
 /**
+ * Segundo degrau (Lote 2): se nem o aviso a equipe resolveu, a supervisao fica
+ * sabendo. Os dois prazos contam minutos de expediente, desde o inicio da
+ * espera atual.
+ */
+export const MINUTOS_ATE_SUPERVISAO = 30;
+
+/**
  * O lembrete sai quando a consulta entra nas proximas 24h. Mais cedo o paciente
  * esquece de novo; mais tarde nao sobra tempo de remarcar.
  */
@@ -51,9 +59,15 @@ export const HORAS_ATE_PESQUISA = 24;
 export const REGRAS: Regra[] = [
   {
     nome: 'AVISO_SEM_RESPOSTA',
-    descricao: `Conversa esperando ha mais de ${MINUTOS_SEM_RESPOSTA} minutos na fila avisa a equipe`,
+    descricao: `Paciente esperando resposta ha ${MINUTOS_SEM_RESPOSTA} minutos de expediente avisa a equipe`,
     template: null,
     minutos: MINUTOS_SEM_RESPOSTA,
+  },
+  {
+    nome: 'AVISO_SUPERVISAO',
+    descricao: `Se a espera chega a ${MINUTOS_ATE_SUPERVISAO} minutos de expediente, avisa a supervisao`,
+    template: null,
+    minutos: MINUTOS_ATE_SUPERVISAO,
   },
   {
     nome: 'LEMBRETE_DE_CONSULTA',

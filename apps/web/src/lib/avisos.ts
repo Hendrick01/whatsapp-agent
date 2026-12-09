@@ -58,6 +58,8 @@ export function decidirAviso(
   evento: string,
   payload: unknown,
   usuarioId: string,
+  /** Papel de quem esta logado: o segundo degrau do alerta e so da supervisao. */
+  papel?: string,
 ): Aviso | null {
   if (!payload || typeof payload !== 'object') return null;
 
@@ -69,7 +71,7 @@ export function decidirAviso(
     case 'fila:conversa-transferida':
       return daTransferencia(payload as PayloadFila, usuarioId);
     case 'automacao:alerta':
-      return doAlerta(payload as PayloadAlerta);
+      return doAlerta(payload as PayloadAlerta, papel);
     default:
       return null;
   }
@@ -139,15 +141,25 @@ function daTransferencia(
   };
 }
 
-function doAlerta(payload: PayloadAlerta): Aviso | null {
-  if (payload.regra !== 'AVISO_SEM_RESPOSTA') return null;
+/**
+ * Aviso de espera em dois degraus (Lote 2): o primeiro e de toda a equipe; o
+ * segundo, quando nem isso resolveu, so de quem supervisiona — avisar todo
+ * mundo de novo seria repetir o alarme que ja foi ignorado.
+ */
+function doAlerta(payload: PayloadAlerta, papel?: string): Aviso | null {
+  const supervisao = payload.regra === 'AVISO_SUPERVISAO';
+
+  if (payload.regra !== 'AVISO_SEM_RESPOSTA' && !supervisao) return null;
+  if (supervisao && papel !== 'ADMIN' && papel !== 'SUPERVISOR') return null;
 
   const quem = payload.paciente?.trim() || 'Um paciente';
 
   return {
     tipo: 'ALERTA',
-    titulo: 'Paciente esperando sem resposta',
-    corpo: `${quem} está esperando há ${payload.esperaMin ?? 0} minutos`,
+    titulo: supervisao
+      ? 'Supervisão: paciente ainda sem resposta'
+      : 'Paciente esperando sem resposta',
+    corpo: `${quem} está esperando há ${payload.esperaMin ?? 0} minutos de expediente`,
     tag: `alerta:${payload.conversaId ?? quem}`,
     conversaId: payload.conversaId,
   };

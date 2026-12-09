@@ -26,7 +26,9 @@ function conversaParada(parcial: Record<string, unknown> = {}) {
   return {
     id: 'conversa-1',
     clinicaId: CLINICA,
-    ultimaMensagemClienteEm: new Date('2026-08-18T14:45:00.000Z'),
+    // Terca 11:45 em Sao Paulo; AGORA e 12:00.
+    esperaDesde: new Date('2026-08-18T14:45:00.000Z'),
+    alertaSemRespostaEm: null,
     cliente: { nome: cliente.nome, telefone: cliente.telefone },
     ...parcial,
   };
@@ -61,7 +63,11 @@ function consulta(parcial: Record<string, unknown> = {}) {
 }
 
 describe('AutomacoesService', () => {
-  const conversaEscopada = { update: jest.fn(), findFirst: jest.fn() };
+  const conversaEscopada = {
+    update: jest.fn(),
+    updateMany: jest.fn(),
+    findFirst: jest.fn(),
+  };
   const agendamentoEscopado = { update: jest.fn() };
   const templateMensagem = { findUnique: jest.fn() };
   const mensagem = { create: jest.fn() };
@@ -85,6 +91,7 @@ describe('AutomacoesService', () => {
     paraManutencao: jest.fn(() => manutencao),
     conversa: { findMany: jest.fn(async () => [cifrada(conversaParada())]) },
     agendamento: { findMany: jest.fn(async () => [cifrada(consulta())]) },
+    clinica: { findUnique: jest.fn() },
   };
   const envio = { enviarTemplate: jest.fn() };
   const realtime = { broadcastParaClinica: jest.fn() };
@@ -100,6 +107,13 @@ describe('AutomacoesService', () => {
     manutencao.conversa.findMany.mockResolvedValue([]);
     manutencao.agendamento.findMany.mockResolvedValue([]);
     conversaEscopada.update.mockResolvedValue({});
+    conversaEscopada.updateMany.mockResolvedValue({ count: 1 });
+    // Horario padrao (seg-sex 08-18, sab 08-12), Sao Paulo.
+    prisma.clinica.findUnique.mockResolvedValue({
+      horarioAtendimento: null,
+      fusoHorario: 'America/Sao_Paulo',
+      feriados: null,
+    });
     conversaEscopada.findFirst.mockResolvedValue({ id: 'conversa-1' });
     agendamentoEscopado.update.mockResolvedValue({});
     mensagem.create.mockResolvedValue({ id: 'nota-1' });
@@ -143,10 +157,81 @@ describe('AutomacoesService', () => {
           esperaMin: 15,
         }),
       );
-      expect(conversaEscopada.update).toHaveBeenCalledWith({
-        where: { id: 'conversa-1' },
+      // Confere que a espera e a mesma e marca no mesmo comando.
+      expect(conversaEscopada.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'conversa-1',
+          status: {
+            in: [StatusConversa.AGUARDANDO, StatusConversa.EM_ATENDIMENTO],
+          },
+          esperaDesde: parada.esperaDesde,
+          alertaSemRespostaEm: null,
+        },
         data: { alertaSemRespostaEm: AGORA },
       });
+    });
+
+    it('segundo degrau: com a equipe ja avisada, aos 30 min avisa a supervisao (Lote 2)', async () => {
+      manutencao.conversa.findMany.mockResolvedValue([
+        conversaParada({
+          esperaDesde: new Date('2026-08-18T14:25:00.000Z'), // 11:25
+          alertaSemRespostaEm: new Date('2026-08-18T14:35:00.000Z'),
+        }),
+      ]);
+
+      const resultado = await service.executar(AGORA);
+
+      expect(resultado.AVISO_SUPERVISAO).toBe(1);
+      expect(resultado.AVISO_SEM_RESPOSTA).toBe(0);
+      expect(conversaEscopada.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ alertaSupervisaoEm: null }),
+          data: { alertaSupervisaoEm: AGORA },
+        }),
+      );
+      expect(realtime.broadcastParaClinica).toHaveBeenCalledWith(
+        CLINICA,
+        'automacao:alerta',
+        expect.objectContaining({ regra: 'AVISO_SUPERVISAO', esperaMin: 35 }),
+      );
+      expect(mensagem.create.mock.calls[0][0].data.texto).toContain(
+        'Supervisao avisada',
+      );
+    });
+
+    it('equipe ja avisada e menos de 30 min: espera em silencio', async () => {
+      manutencao.conversa.findMany.mockResolvedValue([
+        conversaParada({ alertaSemRespostaEm: new Date('2026-08-18T14:55:00.000Z') }),
+      ]);
+
+      const resultado = await service.executar(AGORA);
+
+      expect(resultado.AVISO_SUPERVISAO).toBe(0);
+      expect(conversaEscopada.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('a noite nao conta: escreveu as 20h, as 08:05 sao 5 min de espera', async () => {
+      manutencao.conversa.findMany.mockResolvedValue([
+        conversaParada({ esperaDesde: new Date('2026-08-17T23:00:00.000Z') }),
+      ]);
+
+      const resultado = await service.executar(
+        new Date('2026-08-18T11:05:00.000Z'),
+      );
+
+      expect(resultado.AVISO_SEM_RESPOSTA).toBe(0);
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+    });
+
+    it('respondida entre a leitura e o aviso: ninguem e avisado', async () => {
+      manutencao.conversa.findMany.mockResolvedValue([parada]);
+      conversaEscopada.updateMany.mockResolvedValue({ count: 0 });
+
+      const resultado = await service.executar(AGORA);
+
+      expect(resultado.AVISO_SEM_RESPOSTA).toBe(0);
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+      expect(mensagem.create).not.toHaveBeenCalled();
     });
 
     it('e alerta interno: nao gasta template nem fala com o paciente', async () => {
@@ -165,12 +250,15 @@ describe('AutomacoesService', () => {
       );
     });
 
-    it('so olha conversa na fila e ainda sem alerta', async () => {
+    it('so olha quem esta esperando e ainda nao chegou a supervisao', async () => {
       await service.executar(AGORA);
 
       expect(manutencao.conversa.findMany.mock.calls[0][0].where).toMatchObject({
-        status: StatusConversa.AGUARDANDO,
-        alertaSemRespostaEm: null,
+        status: {
+          in: [StatusConversa.AGUARDANDO, StatusConversa.EM_ATENDIMENTO],
+        },
+        esperaDesde: { not: null },
+        alertaSupervisaoEm: null,
       });
     });
   });
@@ -434,7 +522,8 @@ describe('AutomacoesService', () => {
       {
         id: 'conversa-1',
         clinicaId: CLINICA,
-        ultimaMensagemClienteEm: new Date('2026-08-18T14:00:00.000Z'),
+        esperaDesde: new Date('2026-08-18T14:00:00.000Z'),
+        alertaSemRespostaEm: null,
         cliente: { nome: 'Marina', telefone: '5511970000101' },
       },
     ]);
@@ -446,20 +535,22 @@ describe('AutomacoesService', () => {
 });
 
 describe('regras', () => {
-  it('descreve as quatro regras da ETP14', () => {
+  it('descreve as regras da ETP14, com o aviso em dois degraus (Lote 2)', () => {
     expect(REGRAS.map((regra) => regra.nome)).toEqual([
       'AVISO_SEM_RESPOSTA',
+      'AVISO_SUPERVISAO',
       'LEMBRETE_DE_CONSULTA',
       'FOLLOWUP_DE_FALTA',
       'PESQUISA_DE_SATISFACAO',
     ]);
   });
 
-  it('so o aviso interno dispensa template aprovado', () => {
+  it('so os avisos internos dispensam template aprovado', () => {
     const semTemplate = REGRAS.filter((regra) => regra.template === null);
 
     expect(semTemplate.map((regra) => regra.nome)).toEqual([
       'AVISO_SEM_RESPOSTA',
+      'AVISO_SUPERVISAO',
     ]);
   });
 });

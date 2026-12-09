@@ -527,9 +527,16 @@ model Conversa {
   ultimaMensagemClienteEm DateTime? @map("ultima_mensagem_cliente_em")
   /// Contador de nao lidas para o badge da ETP13.
   naoLidas   Int       @default(0) @map("nao_lidas")
-  /// Quando o aviso de "esperando ha muito tempo" foi disparado (ETP14). Evita
-  /// repetir o alerta a cada varredura enquanto ninguem assume.
+  /// Inicio da espera atual (Lote 2): primeira mensagem do paciente que ainda
+  /// nao teve resposta de atendente. Nulo quando ninguem esta esperando. A
+  /// resposta do atendente zera; o paciente que escreve de novo depois disso
+  /// abre outro ciclo. Mensagens seguidas ("alo?") nao reiniciam o relogio.
+  esperaDesde DateTime? @map("espera_desde")
+  /// Primeiro degrau do aviso de espera: a equipe (ETP14, Lote 2). Evita
+  /// repetir o alerta a cada varredura; volta a nulo a cada ciclo.
   alertaSemRespostaEm DateTime? @map("alerta_sem_resposta_em")
+  /// Segundo degrau: a supervisao, quando a equipe nao respondeu (Lote 2).
+  alertaSupervisaoEm DateTime? @map("alerta_supervisao_em")
   encerradaEm DateTime? @map("encerrada_em")
 
   criadoEm     DateTime @default(now()) @map("criado_em")
@@ -553,6 +560,8 @@ model Conversa {
   // A varredura de auto-liberacao roda para todas as clinicas de uma vez, entao
   // o indice nao comeca por `clinica_id`.
   @@index([status, assumidaEm])
+  // Varredura dos avisos de espera, para todas as clinicas (Lote 2).
+  @@index([status, esperaDesde])
   @@map("conversas")
 }
 

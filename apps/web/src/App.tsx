@@ -75,6 +75,7 @@ export function App() {
           WhatsApp, entao contador e som nao teriam o que dizer a ele (ETP13). */}
       <NotificacoesProvider
         usuarioId={usuario.id}
+        papel={usuario.papel}
         ativo={usuario.papel !== 'DENTISTA'}
       >
         <Painel />

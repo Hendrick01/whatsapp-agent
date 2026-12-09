@@ -62,10 +62,13 @@ const NotificacoesContext = createContext<NotificacoesValor | null>(null);
  */
 export function NotificacoesProvider({
   usuarioId,
+  papel,
   ativo,
   children,
 }: {
   usuarioId: string;
+  /** Decide quem recebe o segundo degrau do alerta de espera (Lote 2). */
+  papel?: string;
   /** Dentista fica de fora: nao entra na fila nem responde no WhatsApp. */
   ativo: boolean;
   children: ReactNode;
@@ -147,11 +150,11 @@ export function NotificacoesProvider({
     (evento: string, payload: unknown) => {
       if (!ativo) return;
 
-      const aviso = decidirAviso(evento, payload, usuarioId);
+      const aviso = decidirAviso(evento, payload, usuarioId, papel);
 
       if (aviso) anunciar(aviso);
     },
-    [ativo, usuarioId, anunciar],
+    [ativo, usuarioId, papel, anunciar],
   );
 
   // Cada evento entra com o proprio nome para a decisao saber de onde veio.

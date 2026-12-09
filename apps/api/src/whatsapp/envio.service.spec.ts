@@ -106,6 +106,38 @@ describe('EnvioService', () => {
     expect(data.ultimaMensagemClienteEm).toBeUndefined();
   });
 
+  it('resposta do atendente encerra a espera e zera os avisos (Lote 2)', async () => {
+    await service.enviarTexto(CLINICA, CONVERSA, 'Ola', {
+      remetente: RemetenteMensagem.ATENDENTE,
+      usuarioId: 'usuario-7',
+    });
+
+    expect(conversa.update.mock.calls[0][0].data).toMatchObject({
+      esperaDesde: null,
+      alertaSemRespostaEm: null,
+      alertaSupervisaoEm: null,
+    });
+  });
+
+  it('mensagem do bot nao conta como resposta: a espera continua', async () => {
+    await service.enviarTexto(CLINICA, CONVERSA, 'Ja te transfiro');
+
+    expect(conversa.update.mock.calls[0][0].data).not.toHaveProperty(
+      'esperaDesde',
+    );
+  });
+
+  it('envio que falha nao encerra a espera', async () => {
+    meta.enviarTexto.mockRejectedValue(new Error('131047 fora da janela'));
+
+    await expect(
+      service.enviarTexto(CLINICA, CONVERSA, 'Ola', {
+        remetente: RemetenteMensagem.ATENDENTE,
+      }),
+    ).rejects.toThrow();
+    expect(conversa.update).not.toHaveBeenCalled();
+  });
+
   it('marca a mensagem como FALHOU quando a Meta recusa, e propaga', async () => {
     meta.enviarTexto.mockRejectedValue(new Error('131047 fora da janela'));
 

@@ -8,6 +8,8 @@ import {
   StatusEntrega,
   TipoMensagem,
 } from '@prisma/client';
+import { feriadosDaClinica } from '../atendimento/feriados';
+import { horarioDaClinica, minutosUteisEntre } from '../atendimento/horario';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -17,6 +19,7 @@ import {
   HORAS_APOS_FALTA,
   HORAS_ANTES_DO_LEMBRETE,
   HORAS_ATE_PESQUISA,
+  MINUTOS_ATE_SUPERVISAO,
   MINUTOS_SEM_RESPOSTA,
   NomeDaRegra,
   parametros,
@@ -29,8 +32,15 @@ export type ResultadoDaVarredura = Record<NomeDaRegra, number> & {
   ignorados: number;
 };
 
+/** Quem pode estar devendo resposta ao paciente: na fila ou com alguem. */
+const ESPERANDO_GENTE: StatusConversa[] = [
+  StatusConversa.AGUARDANDO,
+  StatusConversa.EM_ATENDIMENTO,
+];
+
 const ZERADO = (): ResultadoDaVarredura => ({
   AVISO_SEM_RESPOSTA: 0,
+  AVISO_SUPERVISAO: 0,
   LEMBRETE_DE_CONSULTA: 0,
   FOLLOWUP_DE_FALTA: 0,
   PESQUISA_DE_SATISFACAO: 0,
@@ -116,65 +126,136 @@ export class AutomacoesService {
   }
 
   /**
-   * "Paciente ficou 10 minutos sem resposta -> avisar supervisor" (ETP14).
+   * "Paciente ficou 10 minutos sem resposta -> avisar supervisor" (ETP14), em
+   * dois degraus desde o Lote 2 (item 9 do comparativo com o guia):
    *
-   * Este e o unico aviso que nao vai para o paciente: e um alerta interno, e por
-   * isso nao gasta template nem depende da janela de 24h.
+   * 1. `MINUTOS_SEM_RESPOSTA` de expediente: avisa a equipe, que pode agir;
+   * 2. `MINUTOS_ATE_SUPERVISAO`: se ainda ninguem respondeu, a supervisao.
+   *
+   * O relogio parte de `esperaDesde`, o inicio da espera atual, e nao da
+   * ultima mensagem do paciente: quem manda "alo?" a cada minuto nao empurra o
+   * aviso para frente. Resposta de atendente encerra o ciclo e zera os
+   * degraus; o paciente que volta a escrever abre outro, e e avisado de novo.
+   * Conta so minutos de expediente: noite e feriado nao viram alarme.
+   *
+   * Sao avisos internos: nao gastam template nem dependem da janela de 24h.
    */
   private async avisarConversasSemResposta(
     agora: Date,
     resultado: ResultadoDaVarredura,
   ): Promise<void> {
+    // Minuto de expediente nunca e mais curto que o de relogio: o filtro pelo
+    // relogio so tira do caminho quem com certeza ainda nao venceu.
     const limite = new Date(agora.getTime() - minutosEmMs(MINUTOS_SEM_RESPOSTA));
 
-    const paradas = await this.prisma.paraManutencao().conversa.findMany({
+    const esperando = await this.prisma.paraManutencao().conversa.findMany({
       where: {
         ...this.semAsDesligadas(),
-        status: StatusConversa.AGUARDANDO,
-        alertaSemRespostaEm: null,
-        ultimaMensagemClienteEm: { not: null, lt: limite },
+        status: { in: ESPERANDO_GENTE },
+        esperaDesde: { not: null, lt: limite },
+        alertaSupervisaoEm: null,
       },
       select: {
         id: true,
         clinicaId: true,
-        ultimaMensagemClienteEm: true,
+        esperaDesde: true,
+        alertaSemRespostaEm: true,
         cliente: { select: { nome: true, telefone: true } },
       },
+      orderBy: { esperaDesde: 'asc' },
       take: 200,
     });
 
-    for (const conversa of paradas) {
-      const prisma = this.prisma.paraClinica(conversa.clinicaId);
-      const esperaMin = Math.round(
-        (agora.getTime() - (conversa.ultimaMensagemClienteEm?.getTime() ?? 0)) /
-          60000,
-      );
+    const relogios = new Map<string, (desde: Date) => number>();
 
-      await prisma.conversa.update({
-        where: { id: conversa.id },
-        data: { alertaSemRespostaEm: agora },
+    for (const conversa of esperando) {
+      if (!conversa.esperaDesde) continue;
+
+      let relogio = relogios.get(conversa.clinicaId);
+
+      if (!relogio) {
+        relogio = await this.relogioDeExpediente(conversa.clinicaId, agora);
+        relogios.set(conversa.clinicaId, relogio);
+      }
+
+      const esperaMin = Math.round(relogio(conversa.esperaDesde));
+      const degrau =
+        conversa.alertaSemRespostaEm === null
+          ? esperaMin >= MINUTOS_SEM_RESPOSTA
+            ? 'AVISO_SEM_RESPOSTA'
+            : null
+          : esperaMin >= MINUTOS_ATE_SUPERVISAO
+            ? 'AVISO_SUPERVISAO'
+            : null;
+
+      if (!degrau) continue;
+
+      const prisma = this.prisma.paraClinica(conversa.clinicaId);
+      const primeiro = degrau === 'AVISO_SEM_RESPOSTA';
+
+      // Confere e marca de uma vez: se o atendente respondeu (ou o paciente
+      // abriu outro ciclo) entre a leitura e aqui, a conversa nao casa mais e
+      // ninguem e avisado a toa.
+      const marcadas = await prisma.conversa.updateMany({
+        where: {
+          id: conversa.id,
+          status: { in: ESPERANDO_GENTE },
+          esperaDesde: conversa.esperaDesde,
+          ...(primeiro
+            ? { alertaSemRespostaEm: null }
+            : { alertaSupervisaoEm: null }),
+        },
+        data: primeiro
+          ? { alertaSemRespostaEm: agora }
+          : { alertaSupervisaoEm: agora },
       });
+
+      if (marcadas.count === 0) continue;
 
       await this.registrarNota(
         prisma,
         conversa.clinicaId,
         conversa.id,
-        `Automacao: paciente esperando ha ${esperaMin} minutos sem resposta.`,
+        `Automacao: paciente esperando ha ${esperaMin} minutos de expediente sem resposta. ${
+          primeiro ? 'Equipe avisada.' : 'Supervisao avisada.'
+        }`,
       );
 
       this.realtime.broadcastParaClinica(
         conversa.clinicaId,
         'automacao:alerta',
         {
-          regra: 'AVISO_SEM_RESPOSTA',
+          regra: degrau,
           conversaId: conversa.id,
           paciente: conversa.cliente.nome ?? conversa.cliente.telefone,
           esperaMin,
         },
       );
 
-      resultado.AVISO_SEM_RESPOSTA += 1;
+      resultado[degrau] += 1;
     }
+  }
+
+  /** Minutos de expediente da clinica entre um instante e `agora`. */
+  private async relogioDeExpediente(
+    clinicaId: string,
+    agora: Date,
+  ): Promise<(desde: Date) => number> {
+    const clinica = await this.prisma.clinica.findUnique({
+      where: { id: clinicaId },
+      select: { horarioAtendimento: true, fusoHorario: true, feriados: true },
+    });
+    const horario = horarioDaClinica(clinica?.horarioAtendimento);
+    const feriados = feriadosDaClinica(clinica?.feriados);
+
+    return (desde) =>
+      minutosUteisEntre(
+        desde,
+        agora,
+        horario,
+        clinica?.fusoHorario ?? undefined,
+        feriados,
+      );
   }
 
   /** "Paciente agendou -> criar lembrete" (ETP14). */

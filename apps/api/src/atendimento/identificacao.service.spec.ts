@@ -362,6 +362,70 @@ describe('IdentificacaoService', () => {
       );
     });
 
+    it('paciente que escreve depois de respondido abre outra espera (Lote 2)', async () => {
+      conversa.findFirst.mockResolvedValue({
+        id: 'conversa-aberta',
+        status: StatusConversa.AGUARDANDO,
+        campanhaId: null,
+        referral: null,
+        naoLidas: 0,
+        ultimaMensagemEm: new Date('2026-08-17T11:00:00.000Z'),
+        esperaDesde: null,
+      });
+      conversa.update.mockResolvedValue({
+        id: 'conversa-aberta',
+        status: StatusConversa.AGUARDANDO,
+      });
+
+      await service.processarMensagem(CLINICA, evento());
+
+      expect(conversa.update.mock.calls[0][0].data).toMatchObject({
+        esperaDesde: new Date('2026-08-17T12:00:00.000Z'),
+        alertaSemRespostaEm: null,
+        alertaSupervisaoEm: null,
+      });
+    });
+
+    it('"alo?" de quem ja esperava nao reinicia o relogio', async () => {
+      conversa.findFirst.mockResolvedValue({
+        id: 'conversa-aberta',
+        status: StatusConversa.AGUARDANDO,
+        campanhaId: null,
+        referral: null,
+        naoLidas: 1,
+        ultimaMensagemEm: new Date('2026-08-17T11:50:00.000Z'),
+        esperaDesde: new Date('2026-08-17T11:50:00.000Z'),
+      });
+      conversa.update.mockResolvedValue({
+        id: 'conversa-aberta',
+        status: StatusConversa.AGUARDANDO,
+      });
+
+      await service.processarMensagem(CLINICA, evento());
+
+      expect(conversa.update.mock.calls[0][0].data).not.toHaveProperty(
+        'esperaDesde',
+      );
+    });
+
+    it('com o bot, a espera nao comeca: quem responde e a triagem', async () => {
+      conversa.findFirst.mockResolvedValue({
+        id: 'conversa-aberta',
+        status: StatusConversa.BOT,
+        campanhaId: null,
+        referral: null,
+        naoLidas: 0,
+        ultimaMensagemEm: null,
+        esperaDesde: null,
+      });
+
+      await service.processarMensagem(CLINICA, evento());
+
+      expect(conversa.update.mock.calls[0][0].data).not.toHaveProperty(
+        'esperaDesde',
+      );
+    });
+
     it('nao troca a atribuicao de campanha que a conversa ja tinha', async () => {
       conversa.findFirst.mockResolvedValue({
         id: 'conversa-aberta',

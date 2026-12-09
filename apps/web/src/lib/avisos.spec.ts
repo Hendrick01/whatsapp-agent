@@ -139,6 +139,29 @@ describe('decidirAviso (ETP13)', () => {
     expect(aviso?.corpo).toContain('12 minutos');
   });
 
+  it('segundo degrau do alerta so chega a supervisao (Lote 2)', () => {
+    const alerta = {
+      regra: 'AVISO_SUPERVISAO',
+      conversaId: 'c2',
+      paciente: 'Marina',
+      esperaMin: 31,
+    };
+
+    expect(
+      decidirAviso('automacao:alerta', alerta, EU, 'ATENDENTE'),
+    ).toBeNull();
+    expect(decidirAviso('automacao:alerta', alerta, EU)).toBeNull();
+    expect(
+      decidirAviso('automacao:alerta', alerta, EU, 'SUPERVISOR'),
+    ).toMatchObject({
+      tipo: 'ALERTA',
+      titulo: 'Supervisão: paciente ainda sem resposta',
+    });
+    expect(
+      decidirAviso('automacao:alerta', alerta, EU, 'ADMIN'),
+    ).not.toBeNull();
+  });
+
   it('ignora evento desconhecido e payload invalido', () => {
     expect(decidirAviso('kanban:cartao-movido', {}, EU)).toBeNull();
     expect(decidirAviso('atendimento:mensagem', null, EU)).toBeNull();

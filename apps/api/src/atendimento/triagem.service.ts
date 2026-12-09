@@ -500,6 +500,8 @@ export class TriagemService {
     nome: string | null,
     semTriagem: boolean,
   ): Promise<ResultadoTriagem> {
+    const agora = new Date();
+
     await this.envio.enviarTexto(
       clinicaId,
       conversaId,
@@ -512,8 +514,11 @@ export class TriagemService {
         status: StatusConversa.AGUARDANDO,
         etapaBot: EtapaBot.CONCLUIDA,
         tentativasBot: 0,
-        // Inicio do relogio da primeira resposta (Lote 2).
-        escaladaEm: new Date(),
+        // Inicio do relogio da primeira resposta e da espera (Lote 2).
+        escaladaEm: agora,
+        esperaDesde: agora,
+        alertaSemRespostaEm: null,
+        alertaSupervisaoEm: null,
       },
     });
 

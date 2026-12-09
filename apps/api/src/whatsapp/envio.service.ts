@@ -220,8 +220,15 @@ export class EnvioService {
           ultimaMensagemEm: agora,
           // Resposta do atendente reinicia o prazo de 15 min da ETP8. Mensagem do
           // bot nao conta: o bot nao esta "atendendo" ninguem.
+          // E tambem encerra a espera do paciente e os avisos dela (Lote 2):
+          // se ele escrever de novo, comeca outro ciclo.
           ...(remetente === RemetenteMensagem.ATENDENTE
-            ? { ultimaRespostaAtendenteEm: agora }
+            ? {
+                ultimaRespostaAtendenteEm: agora,
+                esperaDesde: null,
+                alertaSemRespostaEm: null,
+                alertaSupervisaoEm: null,
+              }
             : {}),
         },
       });
