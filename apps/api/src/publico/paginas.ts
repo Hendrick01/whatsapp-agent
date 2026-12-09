@@ -119,29 +119,29 @@ export function paginaDePrivacidade(dados: DadosDasPaginas): string {
   const automatizados: string[] = [];
   if (dados.assistente) {
     automatizados.push(
-      '<li>Quando a clínica liga o assistente automatizado, ele lê as últimas mensagens da conversa para sugerir respostas à equipe ou responder sozinho perguntas como endereço e horário. Nome e telefone não são enviados a ele, números e e-mails escritos na conversa são mascarados, e assuntos de saúde ficam sempre com a equipe.</li>',
+      '<li>Quando a empresa liga o assistente automatizado, ele lê as últimas mensagens da conversa para sugerir respostas à equipe ou responder sozinho perguntas como endereço e horário. Nome e telefone não são enviados a ele, números e e-mails escritos na conversa são mascarados, e assuntos de saúde ficam sempre com a equipe.</li>',
     );
   }
   if (dados.transcricao) {
     automatizados.push(
-      '<li>Quando a clínica liga a transcrição, os áudios que você manda são convertidos em texto para a equipe ler.</li>',
+      '<li>Quando a empresa liga a transcrição, os áudios que você manda são convertidos em texto para a equipe ler.</li>',
     );
   }
 
   const corpo = `
-<p>${operador} fornece o sistema de atendimento pelo WhatsApp usado por clínicas odontológicas. Cada clínica é a controladora dos dados dos seus pacientes; ${operador} trata esses dados em nome dela, como operador, nos termos da Lei Geral de Proteção de Dados (Lei 13.709/2018).</p>
+<p>${operador} fornece o sistema de atendimento pelo WhatsApp usado pela empresa com quem você conversa. Cada empresa é a controladora dos dados dos seus clientes; ${operador} trata esses dados em nome dela, como operador, nos termos da Lei Geral de Proteção de Dados (Lei 13.709/2018).</p>
 
 <h2>Que dados tratamos</h2>
 <ul>
 <li>O número do seu WhatsApp e o nome do seu perfil.</li>
-<li>As mensagens, fotos, áudios, vídeos e documentos que você troca com a clínica.</li>
-<li>O que você informa no atendimento: nome, idade, cidade e o tratamento que procura.</li>
-<li>As consultas marcadas e se elas aconteceram.</li>
+<li>As mensagens, fotos, áudios, vídeos e documentos que você troca com a empresa.</li>
+<li>O que você informa no atendimento: nome, cidade, o assunto da conversa e, quando a empresa pergunta, a idade.</li>
+<li>Os horários marcados e se eles aconteceram.</li>
 <li>Se você chegou por um anúncio ou link, a origem que o WhatsApp informa.</li>
 </ul>
 
 <h2>Para que usamos</h2>
-<p>Para a clínica responder você, marcar e lembrar consultas e acompanhar o próprio atendimento. Os dados não são vendidos nem usados para publicidade de terceiros. No começo da primeira conversa, pedimos o seu consentimento; sem ele, o atendimento por WhatsApp não continua.</p>
+<p>Para a empresa responder você, marcar e lembrar horários e acompanhar o próprio atendimento. Os dados não são vendidos nem usados para publicidade de terceiros. No começo da primeira conversa, pedimos o seu consentimento; sem ele, o atendimento por WhatsApp não continua.</p>
 
 <h2>Com quem compartilhamos</h2>
 <ul>
@@ -154,16 +154,16 @@ ${automatizados.join('\n')}
 <h2>Por quanto tempo guardamos</h2>
 <ul>
 <li>Quem nunca chegou a ser atendido: até ${leadMeses} meses depois do último contato.</li>
-<li>Quem já foi paciente: até ${pacienteMeses} meses depois do último contato, porque a clínica tem obrigação de guardar o histórico.</li>
+<li>Quem já foi atendido: até ${pacienteMeses} meses depois do último contato, porque a empresa pode ter obrigação de guardar o histórico.</li>
 <li>Quem não deu o consentimento: ${recusaDias} dias.</li>
 </ul>
 <p>Passado o prazo, os dados pessoais são anonimizados: nome, telefone, mensagens e arquivos são apagados, e fica só um registro sem identificação, usado em estatísticas.</p>
 
 <h2>Como protegemos</h2>
-<p>O nome, o tratamento, as observações e o texto das mensagens ficam cifrados no banco de dados. A equipe da clínica entra com senha individual e pode usar verificação em duas etapas, e os acessos ficam registrados.</p>
+<p>O nome, o assunto da conversa, as observações e o texto das mensagens ficam cifrados no banco de dados. A equipe da empresa entra com senha individual e pode usar verificação em duas etapas, e os acessos ficam registrados.</p>
 
 <h2>Seus direitos</h2>
-<p>Você pode confirmar se tratamos seus dados, ter acesso a eles, corrigi-los, pedir a anonimização ou a exclusão, saber com quem foram compartilhados e retirar o consentimento. Para isso, escreva na própria conversa do WhatsApp com a clínica ou para ${contato}. Veja também <a href="/exclusao-de-dados">como pedir a exclusão dos seus dados</a>.</p>
+<p>Você pode confirmar se tratamos seus dados, ter acesso a eles, corrigi-los, pedir a anonimização ou a exclusão, saber com quem foram compartilhados e retirar o consentimento. Para isso, escreva na própria conversa do WhatsApp com a empresa ou para ${contato}. Veja também <a href="/exclusao-de-dados">como pedir a exclusão dos seus dados</a>.</p>
 
 <h2>Encarregado de dados</h2>
 <p>${encarregado ? `${encarregado}, pelo e-mail ${contato}.` : `Pelo e-mail ${contato}.`}</p>
@@ -183,13 +183,13 @@ export function paginaDeExclusao(dados: DadosDasPaginas): string {
 
 <h2>Como pedir</h2>
 <ol>
-<li>Pelo WhatsApp: escreva na conversa com a clínica, por exemplo "quero apagar meus dados".</li>
+<li>Pelo WhatsApp: escreva na conversa com a empresa, por exemplo "quero apagar meus dados".</li>
 <li>Ou por e-mail, para ${contato}, informando o número de WhatsApp que você usou.</li>
 </ol>
 
 <h2>O que acontece depois</h2>
-<p>A equipe da clínica confirma que o pedido é seu e anonimiza o cadastro. São apagados o seu nome, o telefone, o texto das mensagens, as fotos, os áudios e os documentos, e o que foi anotado sobre o atendimento. Fica só um registro sem identificação, usado em estatísticas.</p>
-<p>Se você já foi atendido, a clínica pode ter a obrigação legal de guardar o prontuário; nesse caso, ela informa o que precisa manter e por quanto tempo.</p>
+<p>A equipe da empresa confirma que o pedido é seu e anonimiza o cadastro. São apagados o seu nome, o telefone, o texto das mensagens, as fotos, os áudios e os documentos, e o que foi anotado sobre o atendimento. Fica só um registro sem identificação, usado em estatísticas.</p>
+<p>Se você já foi atendido, a empresa pode ter a obrigação legal de guardar alguns registros do atendimento; nesse caso, ela informa o que precisa manter e por quanto tempo.</p>
 
 <h2>Se você não aceitou no começo</h2>
 <p>Quem responde "Não aceito" ao pedido de consentimento da primeira conversa tem o cadastro anonimizado automaticamente em ${dados.retencao.recusaDias} dias, sem precisar pedir.</p>

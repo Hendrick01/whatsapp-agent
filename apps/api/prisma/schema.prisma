@@ -471,6 +471,10 @@ model Cliente {
   /// Consentimento LGPD (ETP15), pedido pelo bot antes de coletar qualquer dado.
   /// A data fica registrada porque a LGPD exige provar quando o aceite ocorreu.
   consentimentoEm DateTime? @map("consentimento_em")
+  /// Versao do texto de consentimento aceito (Lote 7). Os textos de cada versao
+  /// ficam em CONSENTIMENTOS (triagem.mensagens.ts): com a data, prova o que
+  /// o cliente aceitou, e nao so quando.
+  consentimentoVersao Int? @map("consentimento_versao")
   /// Recusa explicita. Encerra a conversa e adianta a anonimizacao: sem aceite
   /// nao ha base legal para guardar o cadastro.
   consentimentoRecusadoEm DateTime? @map("consentimento_recusado_em")

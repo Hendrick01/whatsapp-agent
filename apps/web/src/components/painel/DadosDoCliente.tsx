@@ -20,7 +20,11 @@ function textoDoConsentimento(
   }
 
   if (cliente.consentimentoEm) {
-    return `aceito em ${new Date(cliente.consentimentoEm).toLocaleDateString('pt-BR')}`;
+    const data = new Date(cliente.consentimentoEm).toLocaleDateString('pt-BR');
+
+    return cliente.consentimentoVersao
+      ? `aceito em ${data} (texto versão ${cliente.consentimentoVersao})`
+      : `aceito em ${data}`;
   }
 
   if (cliente.consentimentoRecusadoEm) {

@@ -320,6 +320,8 @@ export interface DetalheDaConversa {
     criadoEm: string;
     /** Consentimento LGPD (ETP15), pedido pelo bot no inicio da triagem. */
     consentimentoEm: string | null;
+    /** Versao do texto de consentimento aceito (Lote 7). */
+    consentimentoVersao: number | null;
     consentimentoRecusadoEm: string | null;
     anonimizadoEm: string | null;
   };

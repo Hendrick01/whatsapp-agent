@@ -28,6 +28,7 @@ import {
   IDADE_MAXIMA,
   IDADE_MINIMA,
   Textos,
+  VERSAO_DO_CONSENTIMENTO,
 } from './triagem.mensagens';
 
 export type AcaoTriagem =
@@ -425,7 +426,11 @@ export class TriagemService {
     if (evento.respostaId === ID_CONSENTIMENTO_ACEITO) {
       await prisma.cliente.update({
         where: { id: conversa.cliente.id },
-        data: { consentimentoEm: new Date(), consentimentoRecusadoEm: null },
+        data: {
+          consentimentoEm: new Date(),
+          consentimentoVersao: VERSAO_DO_CONSENTIMENTO,
+          consentimentoRecusadoEm: null,
+        },
       });
 
       return this.perguntarProximo(
@@ -446,7 +451,11 @@ export class TriagemService {
 
       await prisma.cliente.update({
         where: { id: conversa.cliente.id },
-        data: { consentimentoRecusadoEm: new Date(), consentimentoEm: null },
+        data: {
+          consentimentoRecusadoEm: new Date(),
+          consentimentoEm: null,
+          consentimentoVersao: null,
+        },
       });
 
       await prisma.conversa.update({

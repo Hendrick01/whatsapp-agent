@@ -10,7 +10,7 @@ import { UnidadePublica, UnidadesService } from '../unidades/unidades.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { HORARIO_PADRAO } from './horario';
-import { Textos } from './triagem.mensagens';
+import { Textos, VERSAO_DO_CONSENTIMENTO } from './triagem.mensagens';
 import {
   interpretarIdade,
   MAX_TENTATIVAS,
@@ -643,6 +643,8 @@ ${Textos.consentimento('Clinica Modelo')}`,
         where: { id: CLIENTE },
         data: {
           consentimentoEm: expect.any(Date),
+          // Lote 7: prova qual texto foi aceito, e nao so quando.
+          consentimentoVersao: VERSAO_DO_CONSENTIMENTO,
           consentimentoRecusadoEm: null,
         },
       });
@@ -667,6 +669,7 @@ ${Textos.consentimento('Clinica Modelo')}`,
         data: {
           consentimentoRecusadoEm: expect.any(Date),
           consentimentoEm: null,
+          consentimentoVersao: null,
         },
       });
       expect(conversa.update).toHaveBeenCalledWith(

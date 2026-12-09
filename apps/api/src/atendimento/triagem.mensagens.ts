@@ -70,21 +70,41 @@ export const ID_CONSENTIMENTO_RECUSADO = 'lgpd_recusado';
 export const IDADE_MINIMA = 1;
 export const IDADE_MAXIMA = 120;
 
-export const Textos = {
-  /**
-   * Pedido de consentimento. Diz o que sera guardado, para que e por quanto
-   * tempo — sem isso o aceite nao e informado, e a LGPD trata consentimento
-   * generico como se nao existisse. Curto de proposito: e um WhatsApp, nao um
-   * termo de uso, e texto longo faz o paciente sair da conversa.
-   */
-  consentimento: (clinica: string): string =>
-    `Antes de continuar: para te atender, a ${clinica} vai guardar seu nome, telefone e o tratamento que você procura, ` +
+/**
+ * Cada texto de consentimento que o bot ja pediu, pela versao (Lote 7). O
+ * cliente guarda a versao que aceitou, e e por ela que se prova o que foi
+ * aceito: texto publicado nao muda nem sai daqui. Mudar o texto e criar uma
+ * versao nova e apontar VERSAO_DO_CONSENTIMENTO para ela.
+ *
+ * Cada texto diz o que sera guardado, para que e por quanto tempo — sem isso o
+ * aceite nao e informado, e a LGPD trata consentimento generico como se nao
+ * existisse. Curto de proposito: e um WhatsApp, nao um termo de uso, e texto
+ * longo faz o cliente sair da conversa.
+ */
+export const CONSENTIMENTOS: Readonly<Record<number, (empresa: string) => string>> = {
+  /** Fase 14 ate o Lote 6, quando o produto so atendia clinicas. */
+  1: (empresa) =>
+    `Antes de continuar: para te atender, a ${empresa} vai guardar seu nome, telefone e o tratamento que você procura, ` +
     'usados apenas no seu atendimento e nunca vendidos a terceiros. ' +
     'Você pode pedir a exclusão dos seus dados a qualquer momento por aqui mesmo. Você concorda?',
+  /** Lote 7: serve a qualquer ramo. */
+  2: (empresa) =>
+    `Antes de continuar: para te atender, a ${empresa} vai guardar seu nome, telefone e o assunto da conversa, ` +
+    'usados apenas no seu atendimento e nunca vendidos a terceiros. ' +
+    'Você pode pedir a exclusão dos seus dados a qualquer momento por aqui mesmo. Você concorda?',
+};
 
-  consentimentoRecusado: (clinica: string): string =>
+/** Versao do texto que o bot pede hoje; e a que fica gravada no aceite. */
+export const VERSAO_DO_CONSENTIMENTO = 2;
+
+export const Textos = {
+  /** Pedido de consentimento, na versao em uso (ver CONSENTIMENTOS). */
+  consentimento: (empresa: string): string =>
+    CONSENTIMENTOS[VERSAO_DO_CONSENTIMENTO](empresa),
+
+  consentimentoRecusado: (empresa: string): string =>
     'Tudo bem, sem problema. Sem esses dados não conseguimos seguir com o atendimento por aqui, ' +
-    `então vou encerrar esta conversa e apagar seu cadastro. Se mudar de ideia, é só chamar a ${clinica} de novo.`,
+    `então vou encerrar esta conversa e apagar seu cadastro. Se mudar de ideia, é só chamar a ${empresa} de novo.`,
 
   consentimentoInvalido: (): string =>
     'Toque em "Aceito" ou "Não aceito" para eu poder seguir.',

@@ -31,6 +31,7 @@ const detalhe: DetalheDaConversa = {
     observacoes: null,
     criadoEm: new Date().toISOString(),
     consentimentoEm: new Date().toISOString(),
+    consentimentoVersao: 2,
     consentimentoRecusadoEm: null,
     anonimizadoEm: null,
   },

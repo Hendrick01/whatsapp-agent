@@ -40,6 +40,7 @@ import {
   quantidadeDeParametros,
 } from '../templates/placeholders';
 import { TemplatesService } from '../templates/templates.service';
+import { VERSAO_DO_CONSENTIMENTO } from '../atendimento/triagem.mensagens';
 import {
   EnvioService,
   ForaDaJanelaDe24hError,
@@ -111,6 +112,8 @@ export interface DetalheDaConversa {
     criadoEm: Date;
     /** Consentimento LGPD (ETP15), pedido pelo bot no inicio da triagem. */
     consentimentoEm: Date | null;
+    /** Versao do texto aceito (Lote 7); ver CONSENTIMENTOS. */
+    consentimentoVersao: number | null;
     consentimentoRecusadoEm: Date | null;
     /** Cadastro ja anonimizado pela politica de retencao ou a pedido. */
     anonimizadoEm: Date | null;
@@ -258,6 +261,7 @@ export class ConversasService {
         observacoes: conversa.cliente.observacoes,
         criadoEm: conversa.cliente.criadoEm,
         consentimentoEm: conversa.cliente.consentimentoEm,
+        consentimentoVersao: conversa.cliente.consentimentoVersao,
         consentimentoRecusadoEm: conversa.cliente.consentimentoRecusadoEm,
         anonimizadoEm: conversa.cliente.anonimizadoEm,
       },
@@ -665,9 +669,14 @@ export class ConversasService {
           ? { observacoes: dados.observacoes.trim() || null }
           : {}),
         // Registro manual do consentimento (ETP15). Nunca desmarca: retirar
-        // consentimento e pedido de exclusao, e passa pelo modulo de LGPD.
+        // consentimento e pedido de exclusao, e passa pelo modulo de LGPD. O
+        // atendente explica os termos do texto em uso, entao grava a versao dele.
         ...(dados.consentimento === true
-          ? { consentimentoEm: new Date(), consentimentoRecusadoEm: null }
+          ? {
+              consentimentoEm: new Date(),
+              consentimentoVersao: VERSAO_DO_CONSENTIMENTO,
+              consentimentoRecusadoEm: null,
+            }
           : {}),
       },
     });

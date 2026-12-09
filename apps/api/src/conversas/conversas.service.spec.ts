@@ -29,6 +29,7 @@ import {
   ForaDaJanelaDe24hError,
 } from '../whatsapp/envio.service';
 import { ConversasService } from './conversas.service';
+import { VERSAO_DO_CONSENTIMENTO } from '../atendimento/triagem.mensagens';
 
 const CLINICA = 'clinica-1';
 const CONVERSA = 'conversa-1';
@@ -563,6 +564,19 @@ describe('ConversasService', () => {
       expect(cliente.update).toHaveBeenCalledWith({
         where: { id: 'cliente-1' },
         data: { nome: 'Maria Souza', observacoes: 'Prefere manha' },
+      });
+    });
+
+    it('registro manual do consentimento grava a versao do texto em uso (Lote 7)', async () => {
+      await service.atualizarCliente(ana, CONVERSA, { consentimento: true });
+
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: 'cliente-1' },
+        data: {
+          consentimentoEm: expect.any(Date),
+          consentimentoVersao: VERSAO_DO_CONSENTIMENTO,
+          consentimentoRecusadoEm: null,
+        },
       });
     });
 
