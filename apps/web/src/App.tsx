@@ -14,6 +14,7 @@ import { QueueCard } from './components/QueueCard';
 import { ConfiguracaoDaClinica } from './components/clinica/ConfiguracaoDaClinica';
 import { Seguranca } from './components/seguranca/Seguranca';
 import { TrocarSenha } from './components/seguranca/TrocarSenha';
+import { RespostasRapidasCard } from './components/respostas/RespostasRapidasCard';
 import { TemplatesCard } from './components/templates/TemplatesCard';
 import { UsuariosCard } from './components/UsuariosCard';
 import { useAuth } from './contexts/AuthContext';
@@ -238,6 +239,7 @@ function Diagnostico() {
           que o sistema envia em nome da clinica. Sem template aprovado, tres
           das quatro regras da ETP14 nao disparam. */}
       {podeVerEquipe && <TemplatesCard />}
+      {podeVerEquipe && <RespostasRapidasCard />}
       {podeVerEquipe && <UsuariosCard ehAdmin={usuario?.papel === 'ADMIN'} />}
       <QueueCard
         socketId={socketId}

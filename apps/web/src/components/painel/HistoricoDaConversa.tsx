@@ -3,8 +3,10 @@ import type {
   DetalheDaConversa,
   MensagemDoPainel,
   RemetenteMensagem,
+  RespostaRapida,
 } from '../../types';
 import { Anexo } from './Anexo';
+import { sugestoesDeAtalho } from './atalhos';
 import { EnviarTemplate } from './EnviarTemplate';
 
 /** Tipos que chegam como arquivo (Fase 15). Sticker entra: é imagem. */
@@ -23,6 +25,8 @@ interface Props {
   aoLiberar: () => void;
   /** Recarrega o histórico depois de um envio que não passou por `aoEnviar`. */
   aoEnviarTemplate: () => void;
+  /** Respostas prontas da clínica, chamadas com "/" no composer (Lote 2). */
+  respostasRapidas?: RespostaRapida[];
 }
 
 const ladoDe: Record<RemetenteMensagem, string> = {
@@ -63,8 +67,12 @@ export function HistoricoDaConversa({
   aoAssumir,
   aoLiberar,
   aoEnviarTemplate,
+  respostasRapidas = [],
 }: Props) {
   const [texto, setTexto] = useState('');
+  const [destaque, setDestaque] = useState(0);
+  /** Esc fecha a lista até o texto mudar. */
+  const [listaFechada, setListaFechada] = useState(false);
   const fim = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -81,6 +89,22 @@ export function HistoricoDaConversa({
 
   const minha = detalhe.atendenteId === usuarioId;
   const semDono = detalhe.atendenteId === null;
+
+  const podeEscrever = minha && detalhe.dentroDaJanela;
+  const sugestoes =
+    podeEscrever && !listaFechada
+      ? sugestoesDeAtalho(texto, respostasRapidas)
+      : [];
+
+  const mudarTexto = (novo: string) => {
+    setTexto(novo);
+    setDestaque(0);
+    setListaFechada(false);
+  };
+
+  // A resposta entra no composer, e nao sai direto: o atendente ainda pode
+  // ajustar o nome do paciente ou um horario antes de enviar.
+  const escolher = (resposta: RespostaRapida) => mudarTexto(resposta.texto);
 
   const enviar = () => {
     const conteudo = texto.trim();
@@ -158,18 +182,70 @@ export function HistoricoDaConversa({
         </div>
       )}
 
+      {sugestoes.length > 0 && (
+        <ul className="atalhos" role="listbox" aria-label="Respostas rápidas">
+          {sugestoes.map((resposta, indice) => (
+            <li
+              key={resposta.id}
+              role="option"
+              aria-selected={indice === destaque}
+              className={indice === destaque ? 'ativo' : undefined}
+              onMouseDown={(evento) => {
+                // mousedown, e nao click: o textarea nao perde o foco.
+                evento.preventDefault();
+                escolher(resposta);
+              }}
+            >
+              <strong>/{resposta.atalho}</strong>
+              <span>{resposta.texto}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
       <div className="composer">
         <textarea
           rows={2}
           placeholder={
             minha
-              ? 'Escreva sua resposta…'
+              ? 'Escreva sua resposta… (/ para respostas rápidas)'
               : 'Assuma a conversa para poder responder'
           }
           value={texto}
           disabled={!minha || !detalhe.dentroDaJanela}
-          onChange={(evento) => setTexto(evento.target.value)}
+          onChange={(evento) => mudarTexto(evento.target.value)}
           onKeyDown={(evento) => {
+            if (sugestoes.length > 0) {
+              const ultimo = sugestoes.length - 1;
+
+              if (evento.key === 'ArrowDown' || evento.key === 'ArrowUp') {
+                evento.preventDefault();
+                setDestaque((atual) =>
+                  evento.key === 'ArrowDown'
+                    ? Math.min(atual + 1, ultimo)
+                    : Math.max(atual - 1, 0),
+                );
+                return;
+              }
+
+              // Com a lista aberta, Enter escolhe em vez de mandar "/pi" ao
+              // paciente.
+              if (
+                (evento.key === 'Enter' && !evento.shiftKey) ||
+                evento.key === 'Tab'
+              ) {
+                evento.preventDefault();
+                escolher(sugestoes[Math.min(destaque, ultimo)]);
+                return;
+              }
+
+              if (evento.key === 'Escape') {
+                evento.preventDefault();
+                setListaFechada(true);
+                return;
+              }
+            }
+
             // Enter envia, Shift+Enter quebra linha — como no WhatsApp Web.
             if (evento.key === 'Enter' && !evento.shiftKey) {
               evento.preventDefault();

@@ -7,6 +7,7 @@ import {
   listarConversas,
   listarFila,
   listarMensagens,
+  listarRespostasRapidas,
   marcarConversaComoLida,
   responderConversa,
   salvarDadosDoCliente,
@@ -15,6 +16,7 @@ import type {
   DetalheDaConversa,
   ItemDaFila,
   MensagemDoPainel,
+  RespostaRapida,
   ResumoDeConversa,
 } from '../../types';
 import { DadosDoCliente } from './DadosDoCliente';
@@ -58,6 +60,9 @@ export function PainelConversas({
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [respostasRapidas, setRespostasRapidas] = useState<RespostaRapida[]>(
+    [],
+  );
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -95,6 +100,13 @@ export function PainelConversas({
     setCarregando(true);
     void carregarLista();
   }, [carregarLista]);
+
+  // Sem as respostas o composer continua funcionando; so nao sugere nada.
+  useEffect(() => {
+    void listarRespostasRapidas()
+      .then(setRespostasRapidas)
+      .catch(() => setRespostasRapidas([]));
+  }, []);
 
   useEffect(() => {
     if (!conversaInicial) return;
@@ -173,6 +185,7 @@ export function PainelConversas({
         enviando={enviando}
         erro={erro}
         aoEnviar={(texto) => void enviar(texto)}
+        respostasRapidas={respostasRapidas}
         aoEnviarTemplate={() => {
           // O componente de template já enviou; aqui só recarregamos para a
           // mensagem aparecer no histórico e na prévia da lista.

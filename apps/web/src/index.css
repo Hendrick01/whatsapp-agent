@@ -744,6 +744,39 @@ audio.anexo {
   font-size: 0.8rem;
 }
 
+/* Respostas rapidas (Lote 2): lista logo acima do composer. */
+.atalhos {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.atalhos li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.4rem 0.55rem;
+  border-radius: var(--raio-m);
+  cursor: pointer;
+}
+
+.atalhos li.ativo,
+.atalhos li:hover {
+  background: var(--bg);
+}
+
+.atalhos li span {
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .composer {
   display: flex;
   gap: 0.5rem;

@@ -1,7 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { DetalheDaConversa, MensagemDoPainel } from '../../types';
+import type {
+  DetalheDaConversa,
+  MensagemDoPainel,
+  RespostaRapida,
+} from '../../types';
 import { HistoricoDaConversa } from './HistoricoDaConversa';
 
 const detalhe: DetalheDaConversa = {
@@ -70,6 +74,21 @@ const mensagens: MensagemDoPainel[] = [
     erro: '131047 - fora da janela',
     usuarioId: 'usuario-1',
     enviadaEm: new Date().toISOString(),
+  },
+];
+
+const respostasRapidas: RespostaRapida[] = [
+  {
+    id: 'r1',
+    atalho: 'pix',
+    texto: 'Nossa chave pix é o CNPJ 12.345.678/0001-90.',
+    atualizadoEm: new Date().toISOString(),
+  },
+  {
+    id: 'r2',
+    atalho: 'preparo',
+    texto: 'Venha em jejum de 2 horas.',
+    atualizadoEm: new Date().toISOString(),
   },
 ];
 
@@ -171,6 +190,59 @@ describe('HistoricoDaConversa', () => {
 
     expect(screen.getByText(/Fora da janela de 24 h/)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Escreva sua resposta/)).toBeDisabled();
+  });
+
+  describe('respostas rápidas (Lote 2)', () => {
+    it('com "/" a lista abre; Enter põe o texto no campo sem enviar', async () => {
+      const { aoEnviar } = montar({ respostasRapidas });
+      const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+
+      await userEvent.type(campo, '/p');
+      expect(screen.getAllByRole('option')).toHaveLength(2);
+
+      await userEvent.keyboard('{Enter}');
+
+      expect(aoEnviar).not.toHaveBeenCalled();
+      expect(campo).toHaveValue('Nossa chave pix é o CNPJ 12.345.678/0001-90.');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+      await userEvent.keyboard('{Enter}');
+      expect(aoEnviar).toHaveBeenCalledWith(
+        'Nossa chave pix é o CNPJ 12.345.678/0001-90.',
+      );
+    });
+
+    it('setas escolhem outra opção', async () => {
+      montar({ respostasRapidas });
+      const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+
+      await userEvent.type(campo, '/{ArrowDown}{Tab}');
+
+      expect(campo).toHaveValue('Venha em jejum de 2 horas.');
+    });
+
+    it('Esc fecha a lista e o Enter volta a enviar', async () => {
+      const { aoEnviar } = montar({ respostasRapidas });
+
+      await userEvent.type(
+        screen.getByPlaceholderText(/Escreva sua resposta/),
+        '/pix{Escape}',
+      );
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+      await userEvent.keyboard('{Enter}');
+      expect(aoEnviar).toHaveBeenCalledWith('/pix');
+    });
+
+    it('clique na opção também escolhe', async () => {
+      montar({ respostasRapidas });
+      const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+
+      await userEvent.type(campo, '/');
+      await userEvent.click(screen.getByText('/preparo'));
+
+      expect(campo).toHaveValue('Venha em jejum de 2 horas.');
+    });
   });
 
   it('mostra o erro devolvido pelo servidor', () => {

@@ -6,6 +6,7 @@ import type {
   ConfiguracaoDaClinica,
   FeriadosDaClinica,
   RecursosDaClinica,
+  RespostaRapida,
   HorarioAtendimento,
   ConcessaoDeManutencao,
   DesafioDeSegundoFator,
@@ -440,6 +441,34 @@ export const atualizarTemplate = (
 
 export const removerTemplate = (id: string): Promise<void> =>
   apiFetch(`/api/templates/${id}`, { method: 'DELETE' });
+
+// ---------------------------------------------------------------------------
+// Respostas rápidas (Lote 2)
+// ---------------------------------------------------------------------------
+
+export const listarRespostasRapidas = (): Promise<RespostaRapida[]> =>
+  apiFetch<RespostaRapida[]>('/api/respostas-rapidas');
+
+export const criarRespostaRapida = (dados: {
+  atalho: string;
+  texto: string;
+}): Promise<RespostaRapida> =>
+  apiFetch('/api/respostas-rapidas', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const atualizarRespostaRapida = (
+  id: string,
+  dados: { atalho?: string; texto?: string },
+): Promise<RespostaRapida> =>
+  apiFetch(`/api/respostas-rapidas/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+export const removerRespostaRapida = (id: string): Promise<void> =>
+  apiFetch(`/api/respostas-rapidas/${id}`, { method: 'DELETE' });
 
 export const listarFila = (): Promise<ItemDaFila[]> =>
   apiFetch<ItemDaFila[]>('/api/fila');

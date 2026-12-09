@@ -84,6 +84,15 @@ export interface FeriadosDaClinica {
   abre: string[];
 }
 
+/** Resposta pronta chamada com /atalho no composer (Lote 2). */
+export interface RespostaRapida {
+  id: string;
+  /** Sem a barra, minúsculo e sem acento. */
+  atalho: string;
+  texto: string;
+  atualizadoEm: string;
+}
+
 /**
  * Chaves liga/desliga por clínica (Lote 2). As chaves vêm da API; a tela só
  * conhece os rótulos.

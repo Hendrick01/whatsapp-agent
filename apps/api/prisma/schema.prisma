@@ -216,6 +216,7 @@ model Clinica {
   webhookEventos WebhookEvento[]
   logsAuditoria      LogAuditoria[]
   acessosManutencao  AcessoManutencao[]
+  respostasRapidas   RespostaRapida[]
 
   @@map("clinicas")
 }
@@ -437,6 +438,24 @@ model Tag {
 
   @@unique([clinicaId, nome])
   @@map("tags")
+}
+
+/// Resposta pronta que o atendente chama com /atalho no painel (Lote 2):
+/// endereco, chave pix, preparo para extracao. Supervisao cadastra.
+model RespostaRapida {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  /// Sem a barra, minusculo e sem acento: "pix", "preparo-extracao".
+  atalho       String
+  texto        String
+  criadoEm     DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicaId, atalho])
+  @@map("respostas_rapidas")
 }
 
 /// Join explicito em vez de implicito para carregar `clinica_id` (a extension de
