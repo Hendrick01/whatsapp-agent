@@ -124,13 +124,72 @@ describe('WhatsappProcessor', () => {
   });
 
   it('ignora evento que ja foi gravado antes', async () => {
-    webhookEvento.findUnique.mockResolvedValue({ id: 'evento-antigo' });
+    webhookEvento.findUnique.mockResolvedValue({
+      id: 'evento-antigo',
+      processadoEm: new Date('2026-08-17T12:00:02.000Z'),
+    });
 
     const resultado = await processor.process(job(mensagemRecebida));
 
     expect(resultado).toEqual({ duplicado: true, eventoId: 'evento-antigo' });
     expect(webhookEvento.create).not.toHaveBeenCalled();
     expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+  });
+
+  describe('nova tentativa depois de falha (Lote 2)', () => {
+    it('mensagem gravada mas nao identificada: a tentativa seguinte retoma', async () => {
+      webhookEvento.findUnique.mockResolvedValue({
+        id: 'evento-pendente',
+        processadoEm: null,
+      });
+
+      const resultado = await processor.process(job(mensagemRecebida));
+
+      expect(resultado).toEqual({
+        duplicado: false,
+        eventoId: 'evento-pendente',
+        conversaId: 'conversa-1',
+        retomado: true,
+      });
+      expect(entrada.processarMensagem).toHaveBeenCalledWith(
+        CLINICA_ID,
+        expect.objectContaining({ waMessageId: 'wamid.ABC' }),
+        'evento-pendente',
+      );
+      // O evento ja existe: nada de gravar outro nem avisar de novo.
+      expect(webhookEvento.create).not.toHaveBeenCalled();
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+    });
+
+    it('se a retomada falha de novo, o job falha de novo (e o BullMQ tenta mais)', async () => {
+      webhookEvento.findUnique.mockResolvedValue({
+        id: 'evento-pendente',
+        processadoEm: null,
+      });
+      entrada.processarMensagem.mockRejectedValue(
+        new Error("Can't reach database server"),
+      );
+
+      await expect(processor.process(job(mensagemRecebida))).rejects.toThrow(
+        "Can't reach database server",
+      );
+      expect(webhookEvento.update).toHaveBeenCalledWith({
+        where: { id: 'evento-pendente' },
+        data: { erro: "Can't reach database server" },
+      });
+    });
+
+    it('status ja gravado continua sendo duplicata', async () => {
+      webhookEvento.findUnique.mockResolvedValue({
+        id: 'evento-status',
+        processadoEm: null,
+      });
+
+      const resultado = await processor.process(job(statusEntregue));
+
+      expect(resultado).toEqual({ duplicado: true, eventoId: 'evento-status' });
+      expect(mensagem.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   it('trata a unique violada como duplicata, nao como falha', async () => {

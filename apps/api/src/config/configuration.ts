@@ -19,6 +19,12 @@ export interface MetaConfig {
   accessToken: string;
   phoneNumberId: string;
   wabaId: string;
+  /**
+   * Quanto esperar a Graph antes de desistir (Lote 2). Upload e download de
+   * arquivo esperam quatro vezes isso. Sem teto, uma conexao pendurada segura
+   * um worker da fila para sempre.
+   */
+  tempoLimiteMs?: number;
 }
 
 /** Endurecimento da ETP15 (LGPD): retencao, 2FA e acesso de manutencao. */
@@ -98,6 +104,7 @@ export const configuration = (): AppConfig => {
       accessToken: env.META_ACCESS_TOKEN,
       phoneNumberId: env.META_PHONE_NUMBER_ID,
       wabaId: env.META_WABA_ID,
+      tempoLimiteMs: env.META_TEMPO_LIMITE_MS,
     },
     criptoChave: env.CRIPTO_CHAVE,
     lgpd: {

@@ -46,6 +46,8 @@ export const envSchema = z.object({
   META_ACCESS_TOKEN: z.string().default(''),
   META_PHONE_NUMBER_ID: z.string().default(''),
   META_WABA_ID: z.string().default(''),
+  // Teto de espera por resposta da Graph (Lote 2); arquivo espera 4x.
+  META_TEMPO_LIMITE_MS: z.coerce.number().int().positive().default(15000),
 
   // --- Custo da Meta (Lote 1) ---------------------------------------------
   // Preco por mensagem cobrada, em reais, por categoria. A Meta diz em cada

@@ -62,6 +62,9 @@ export class ErroDaMetaApi extends Error {
   }
 }
 
+/** Teto padrao de espera pela Graph, quando a configuracao nao diz outro. */
+export const TEMPO_LIMITE_PADRAO_MS = 15_000;
+
 /** Injetavel para trocar o `fetch` nos testes. */
 export const FETCH_META = Symbol('FETCH_META');
 
@@ -208,16 +211,16 @@ export class MetaApiClient {
     );
 
     // Sem Content-Type a mao: o fetch monta o multipart com a fronteira.
-    const resposta = await this.buscar(
+    const { resposta, conteudo: json } = await this.chamar(
       `https://graph.facebook.com/${VERSAO_GRAPH}/${phoneNumberId}/media`,
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}` },
         body: formulario,
       },
+      lerJson,
+      true,
     );
-
-    const json = await lerJson(resposta);
 
     if (!resposta.ok) {
       throw erroDaResposta(resposta, json);
@@ -284,22 +287,23 @@ export class MetaApiClient {
       };
     }
 
-    const metadados = await this.buscar(
+    const { resposta: metadados, conteudo: dados } = await this.chamar(
       `https://graph.facebook.com/${VERSAO_GRAPH}/${encodeURIComponent(mediaId)}`,
       { headers: { Authorization: `Bearer ${accessToken}` } },
+      lerJson,
     );
 
     if (!metadados.ok) {
       throw new ErroDaMetaApi(
         `Nao foi possivel consultar a midia ${mediaId}`,
         metadados.status,
+        erroDaResposta(metadados, dados).codigo,
       );
     }
 
-    const { url, mime_type: mime } = (await metadados.json()) as {
-      url?: string;
-      mime_type?: string;
-    };
+    const url = typeof dados.url === 'string' ? dados.url : undefined;
+    const mime =
+      typeof dados.mime_type === 'string' ? dados.mime_type : undefined;
 
     if (!url) {
       throw new ErroDaMetaApi(
@@ -308,11 +312,15 @@ export class MetaApiClient {
       );
     }
 
-    const arquivo = await this.buscar(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    const { resposta: arquivo, conteudo } = await this.chamar(
+      url,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+      async (resposta) =>
+        resposta.ok ? Buffer.from(await resposta.arrayBuffer()) : undefined,
+      true,
+    );
 
-    if (!arquivo.ok) {
+    if (!arquivo.ok || !conteudo) {
       throw new ErroDaMetaApi(
         `Falha ao baixar a midia ${mediaId}`,
         arquivo.status,
@@ -320,7 +328,7 @@ export class MetaApiClient {
     }
 
     return {
-      conteudo: Buffer.from(await arquivo.arrayBuffer()),
+      conteudo,
       mime: mime ?? arquivo.headers.get('content-type') ?? '',
       simulada: false,
     };
@@ -347,7 +355,7 @@ export class MetaApiClient {
       };
     }
 
-    const resposta = await this.buscar(
+    const { resposta, conteudo: json } = await this.chamar(
       `https://graph.facebook.com/${VERSAO_GRAPH}/${phoneNumberId}/messages`,
       {
         method: 'POST',
@@ -357,9 +365,8 @@ export class MetaApiClient {
         },
         body: JSON.stringify(payload),
       },
+      lerJson,
     );
-
-    const json = await lerJson(resposta);
 
     if (!resposta.ok) {
       throw erroDaResposta(resposta, json);
@@ -373,6 +380,47 @@ export class MetaApiClient {
     }
 
     return { waMessageId, simulado: false };
+  }
+
+  /**
+   * Toda chamada a Graph passa por aqui, com teto de espera (Lote 2, achado
+   * da bateria de falha): sem ele, uma conexao que a Meta deixa pendurada
+   * segura o worker da fila para sempre, e bastam alguns para a ingestao
+   * parar. O teto vale tambem para a leitura do corpo, que e onde um download
+   * lento fica.
+   */
+  private async chamar<T>(
+    url: string,
+    init: RequestInit,
+    ler: (resposta: Response) => Promise<T>,
+    arquivo = false,
+  ): Promise<{ resposta: Response; conteudo: T }> {
+    const base =
+      this.config.getOrThrow<MetaConfig>('meta').tempoLimiteMs ??
+      TEMPO_LIMITE_PADRAO_MS;
+    const limite = arquivo ? base * 4 : base;
+
+    try {
+      const resposta = await this.buscar(url, {
+        ...init,
+        signal: AbortSignal.timeout(limite),
+      });
+
+      return { resposta, conteudo: await ler(resposta) };
+    } catch (erro) {
+      // Por nome, e nao por `instanceof Error`: o DOMException do abort vem
+      // do realm do Node e nao passa no instanceof dentro de outro contexto.
+      const nome = (erro as { name?: unknown } | null)?.name;
+
+      if (nome === 'TimeoutError' || nome === 'AbortError') {
+        throw new ErroDaMetaApi(
+          `A Meta nao respondeu em ${Math.round(limite / 1000)} s`,
+          504,
+        );
+      }
+
+      throw erro;
+    }
   }
 }
 
