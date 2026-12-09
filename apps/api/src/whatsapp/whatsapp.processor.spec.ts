@@ -203,6 +203,36 @@ describe('WhatsappProcessor', () => {
     );
   });
 
+  describe('cobranca da Meta (Lote 1)', () => {
+    const cobrado: EventoWebhookSerializado = {
+      ...statusEntregue,
+      cobranca: { categoria: 'utility', cobrada: true },
+    };
+
+    it('grava categoria e cobranca so na primeira vez que chegam', async () => {
+      await processor.process(job(cobrado));
+
+      expect(mensagem.updateMany).toHaveBeenCalledWith({
+        where: { waMessageId: 'wamid.SAIU', cobrancaCategoria: null },
+        data: { cobrancaCategoria: 'utility', cobrada: true },
+      });
+    });
+
+    it('grava mesmo quando o status chegou fora de ordem e nao mudou nada', async () => {
+      mensagem.updateMany.mockResolvedValue({ count: 0 });
+
+      await processor.process(job(cobrado));
+
+      expect(mensagem.updateMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('status sem pricing nao toca a cobranca', async () => {
+      await processor.process(job(statusEntregue));
+
+      expect(mensagem.updateMany).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('aplica o efeito antes de gravar o evento, para o retry nao perder o status', async () => {
     const ordem: string[] = [];
     mensagem.updateMany.mockImplementation(async () => {

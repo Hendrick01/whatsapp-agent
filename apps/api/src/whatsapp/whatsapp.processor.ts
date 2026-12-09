@@ -11,6 +11,7 @@ import {
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { TemplatesService } from '../templates/templates.service';
 import {
+  CobrancaMeta,
   EventoMensagemRecebida,
   EventoWebhookSerializado,
   statusSubstituiveis,
@@ -213,7 +214,34 @@ export class WhatsappProcessor extends WorkerHost {
       );
     }
 
+    if (evento.cobranca) {
+      await this.aplicarCobranca(prisma, evento.waMessageId, evento.cobranca);
+    }
+
     return count;
+  }
+
+  /**
+   * Guarda se a Meta cobra a mensagem e em qual categoria (Lote 1), base do
+   * custo por clinica.
+   *
+   * Separado do status de proposito: o `pricing` vem em mais de um callback
+   * (enviada, entregue) e precisa ser gravado mesmo quando o status chega fora
+   * de ordem e nao muda nada. Grava so a primeira vez; os seguintes repetem a
+   * mesma informacao.
+   */
+  private async aplicarCobranca(
+    prisma: ReturnType<PrismaService['paraClinica']>,
+    waMessageId: string,
+    cobranca: CobrancaMeta,
+  ): Promise<void> {
+    await prisma.mensagem.updateMany({
+      where: { waMessageId, cobrancaCategoria: null },
+      data: {
+        cobrancaCategoria: cobranca.categoria,
+        cobrada: cobranca.cobrada,
+      },
+    });
   }
 
   private notificar(

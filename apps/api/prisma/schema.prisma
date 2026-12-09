@@ -549,6 +549,12 @@ model Mensagem {
   statusEntrega StatusEntrega @default(PENDENTE) @map("status_entrega")
   erro          String?
 
+  /// Cobranca informada pela Meta no callback de status (`pricing`), so para
+  /// o que sai daqui. A Meta diz a categoria e se cobra, nunca o valor: o
+  /// custo e categoria x preco configurado (Lote 1). Nulo = ainda nao veio.
+  cobrancaCategoria String?  @map("cobranca_categoria")
+  cobrada           Boolean?
+
   /// Horario informado pela Meta (ou o do envio, para o que sai daqui).
   enviadaEm DateTime @default(now()) @map("enviada_em")
   criadoEm  DateTime @default(now()) @map("criado_em")
@@ -558,6 +564,7 @@ model Mensagem {
   usuario  Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
 
   @@index([conversaId, enviadaEm])
+  // Serve tambem o custo da Meta por periodo (Lote 1).
   @@index([clinicaId, enviadaEm])
   @@map("mensagens")
 }

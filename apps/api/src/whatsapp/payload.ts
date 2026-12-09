@@ -93,6 +93,10 @@ interface StatusMeta {
   recipient_id?: string;
   errors?: ErroMeta[];
   conversation?: { id?: string; origin?: { type?: string } };
+  /**
+   * Cobranca da mensagem: `{ billable, pricing_model, category, type }`. Diz
+   * se a Meta vai cobrar e em qual categoria, mas nao o valor.
+   */
   pricing?: Record<string, unknown>;
 }
 
@@ -150,6 +154,14 @@ export interface EventoMensagemRecebida extends EventoBase {
   enviadaEm: Date;
 }
 
+/** O que a Meta disse sobre cobrar uma mensagem enviada (Lote 1). */
+export interface CobrancaMeta {
+  /** `pricing.category` em minusculas: marketing, utility, service... */
+  categoria: string;
+  /** `pricing.billable`: false para gratuita (janela de anuncio, cota gratis). */
+  cobrada: boolean;
+}
+
 export interface EventoStatusMensagem extends EventoBase {
   tipo: 'STATUS_MENSAGEM';
   waMessageId: string;
@@ -157,6 +169,7 @@ export interface EventoStatusMensagem extends EventoBase {
   status: StatusEntrega;
   ocorridoEm: Date;
   erro?: string;
+  cobranca?: CobrancaMeta;
 }
 
 export interface EventoOutro extends EventoBase {
@@ -295,6 +308,28 @@ function primeiroErro(erros: ErroMeta[] | undefined): string | undefined {
   return [erro.code, detalhe].filter(Boolean).join(' - ') || undefined;
 }
 
+/**
+ * Le o `pricing` do callback de status. Sem categoria ou sem `billable`
+ * booleano nao ha o que somar: melhor ficar de fora do custo do que entrar como
+ * cobrada (ou gratuita) por suposicao.
+ */
+function cobrancaDoStatus(
+  pricing: Record<string, unknown> | undefined,
+): CobrancaMeta | undefined {
+  const categoria = pricing?.category;
+  const cobrada = pricing?.billable;
+
+  if (typeof categoria !== 'string' || categoria.trim() === '') {
+    return undefined;
+  }
+
+  if (typeof cobrada !== 'boolean') {
+    return undefined;
+  }
+
+  return { categoria: categoria.trim().toLowerCase(), cobrada };
+}
+
 function extrairMidia(mensagem: MensagemMeta): MidiaMeta | undefined {
   return (
     mensagem.image ??
@@ -412,6 +447,8 @@ function converterStatus(
     };
   }
 
+  const cobranca = cobrancaDoStatus(status.pricing);
+
   return {
     tipo: 'STATUS_MENSAGEM',
     // Cada transicao de status acontece uma vez por mensagem, entao a chave nao
@@ -426,6 +463,7 @@ function converterStatus(
     status: mapeado,
     ocorridoEm: dataDeTimestamp(status.timestamp),
     erro: primeiroErro(status.errors),
+    ...(cobranca ? { cobranca } : {}),
   };
 }
 

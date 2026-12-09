@@ -3,6 +3,7 @@ import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
 import { CampanhaPublica, CampanhasService } from './campanhas.service';
+import { CustoMeta, CustoMetaService } from './custo-meta.service';
 import { InvestimentoDto, PainelDeMetricasDto } from './metricas.dto';
 import { Metricas, MetricasService } from './metricas.service';
 
@@ -29,6 +30,7 @@ export class MetricasController {
   constructor(
     private readonly metricas: MetricasService,
     private readonly campanhas: CampanhasService,
+    private readonly custo: CustoMetaService,
   ) {}
 
   @Get('metricas')
@@ -39,6 +41,23 @@ export class MetricasController {
     const padrao = periodoPadrao();
 
     return this.metricas.painel(autor, {
+      de: filtros.de ? new Date(filtros.de) : padrao.de,
+      ate: filtros.ate ? new Date(filtros.ate) : padrao.ate,
+    });
+  }
+
+  /**
+   * Custo estimado das mensagens na Meta no periodo, mais o total do mes para
+   * o aviso de teto (Lote 1). Mesma permissao do dashboard: e numero de gestao.
+   */
+  @Get('metricas/custo-meta')
+  custoMeta(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Query() filtros: PainelDeMetricasDto,
+  ): Promise<CustoMeta> {
+    const padrao = periodoPadrao();
+
+    return this.custo.resumo(autor, {
       de: filtros.de ? new Date(filtros.de) : padrao.de,
       ate: filtros.ate ? new Date(filtros.ate) : padrao.ate,
     });

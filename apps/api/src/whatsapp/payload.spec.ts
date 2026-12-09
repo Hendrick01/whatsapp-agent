@@ -429,6 +429,46 @@ describe('statusSubstituiveis', () => {
   });
 });
 
+describe('extrairEventos: cobranca no status (Lote 1)', () => {
+  const statusCom = (pricing: unknown) =>
+    extrairEventos(
+      corpo({
+        statuses: [
+          { id: 'wamid.C', status: 'sent', timestamp: TIMESTAMP, pricing },
+        ],
+      }),
+    )[0] as EventoStatusMensagem;
+
+  it('le categoria e billable do pricing', () => {
+    expect(
+      statusCom({
+        billable: true,
+        pricing_model: 'PMP',
+        type: 'regular',
+        category: 'Utility',
+      }).cobranca,
+    ).toEqual({ categoria: 'utility', cobrada: true });
+  });
+
+  it('guarda a mensagem gratuita como gratuita', () => {
+    expect(
+      statusCom({
+        billable: false,
+        pricing_model: 'PMP',
+        type: 'free_entry_point',
+        category: 'service',
+      }).cobranca,
+    ).toEqual({ categoria: 'service', cobrada: false });
+  });
+
+  it('sem pricing, ou com pricing incompleto, nao inventa cobranca', () => {
+    expect(statusCom(undefined).cobranca).toBeUndefined();
+    expect(statusCom({ category: 'marketing' }).cobranca).toBeUndefined();
+    expect(statusCom({ billable: 'true', category: 'x' }).cobranca).toBeUndefined();
+    expect(statusCom({ billable: true }).cobranca).toBeUndefined();
+  });
+});
+
 /** Notificacao de template como a Meta manda: so WABA, sem numero. */
 function notificacaoDeTemplate(
   field: string,

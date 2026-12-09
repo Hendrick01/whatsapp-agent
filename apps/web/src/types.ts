@@ -407,6 +407,33 @@ export interface LinhaDeCampanha {
   roi: number | null;
 }
 
+/** Custo das mensagens na Meta (Lote 1). */
+export interface LinhaDeCusto {
+  /** Categoria como a Meta manda: marketing, utility, service... */
+  categoria: string;
+  mensagens: number;
+  /** Reais por mensagem; null = categoria sem preço configurado. */
+  precoUnitario: number | null;
+  total: number | null;
+}
+
+export interface CustoMeta {
+  periodo: { de: string; ate: string };
+  cobradas: number;
+  gratuitas: number;
+  porCategoria: LinhaDeCusto[];
+  total: number;
+  /** Alguma categoria cobrada sem preço: o total está abaixo do real. */
+  incompleto: boolean;
+  mesAtual: {
+    de: string;
+    total: number;
+    limite: number | null;
+    acimaDoLimite: boolean;
+  };
+  precos: Record<string, number>;
+}
+
 export interface Metricas {
   periodo: { de: string; ate: string };
   leads: {
