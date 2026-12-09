@@ -163,6 +163,10 @@ export class ConversasService {
       include: {
         cliente: true,
         mensagens: {
+          // Nota da equipe nao e previa (Lote 4, armadilha 21 do guia): o
+          // "devolvida a fila" ou a nota do assistente tomaria o lugar da
+          // ultima fala do paciente, que e o que a recepcao precisa ver.
+          where: { statusEntrega: { not: StatusEntrega.INTERNA } },
           orderBy: { enviadaEm: 'desc' },
           take: 1,
           select: { texto: true, tipo: true },
