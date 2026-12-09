@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  definirUnidadesDoUsuario,
   liberarBloqueioDeUsuario,
   listarEquipe,
+  listarUnidades,
   resetarSenhaDeUsuario,
 } from '../lib/api';
-import type { UsuarioDaEquipe } from '../types';
+import type { Unidade, UsuarioDaEquipe } from '../types';
 
 /** Visivel para ADMIN e SUPERVISOR — a lista completa vira tela propria na Fase 7. */
 export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
@@ -14,6 +16,11 @@ export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
   const [resetado, setResetado] = useState<{
     email: string;
     senha: string;
+  } | null>(null);
+  const [unidades, setUnidades] = useState<Unidade[]>([]);
+  const [unidadesEmEdicao, setUnidadesEmEdicao] = useState<{
+    usuarioId: string;
+    marcadas: string[];
   } | null>(null);
 
   const carregar = useCallback(
@@ -61,9 +68,61 @@ export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
     }
   };
 
+  /**
+   * Unidades de quem atende (Lote 5). Nenhuma marcada = todas; com alguma, a
+   * pessoa vê só as conversas dessas unidades e as que ainda não têm unidade.
+   */
+  const salvarUnidades = async () => {
+    if (!unidadesEmEdicao) {
+      return;
+    }
+
+    setErro(null);
+
+    try {
+      await definirUnidadesDoUsuario(
+        unidadesEmEdicao.usuarioId,
+        unidadesEmEdicao.marcadas,
+      );
+      setUnidadesEmEdicao(null);
+      await carregar();
+    } catch (causa) {
+      traduzir(causa, 'Falha ao salvar as unidades');
+    }
+  };
+
+  const alternarUnidade = (unidadeId: string) =>
+    setUnidadesEmEdicao((atual) =>
+      atual
+        ? {
+            ...atual,
+            marcadas: atual.marcadas.includes(unidadeId)
+              ? atual.marcadas.filter((id) => id !== unidadeId)
+              : [...atual.marcadas, unidadeId],
+          }
+        : atual,
+    );
+
   useEffect(() => {
     void carregar();
+    // Sem unidades (ou sem permissão para lê-las) o card fica como antes.
+    listarUnidades()
+      .then(setUnidades)
+      .catch(() => setUnidades([]));
   }, [carregar]);
+
+  const comUnidades = unidades.length >= 2;
+  const nomesDasUnidades = (usuario: UsuarioDaEquipe): string => {
+    if (usuario.papel === 'ADMIN') {
+      return 'todas (administração)';
+    }
+
+    const nomes = unidades
+      .filter((unidade) => usuario.unidadeIds.includes(unidade.id))
+      .map((unidade) => unidade.nome);
+
+    return nomes.length > 0 ? nomes.join(', ') : 'todas';
+  };
 
   return (
     <section className="card">
@@ -88,40 +147,96 @@ export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
       )}
 
       {usuarios?.map((usuario) => (
-        <div className="check" key={usuario.id}>
-          <span>
-            {usuario.nome} <span className="muted">· {usuario.email}</span>
-          </span>
-          <span className="badge">
-            <span className={`dot ${usuario.ativo ? 'up' : 'down'}`} />
-            {usuario.papel}
-            {usuario.deveTrocarSenha && (
-              <span className="etiqueta">senha temporária</span>
-            )}
+        <Fragment key={usuario.id}>
+          <div className="check">
+            <span>
+              {usuario.nome} <span className="muted">· {usuario.email}</span>
+              {comUnidades && (
+                <span className="muted">
+                  {' '}
+                  · Unidades: {nomesDasUnidades(usuario)}
+                </span>
+              )}
+            </span>
+            <span className="badge">
+              <span className={`dot ${usuario.ativo ? 'up' : 'down'}`} />
+              {usuario.papel}
+              {usuario.deveTrocarSenha && (
+                <span className="etiqueta">senha temporária</span>
+              )}
+              {usuario.bloqueadoPorSegundos > 0 && (
+                <span className="etiqueta">
+                  bloqueado por {minutos(usuario.bloqueadoPorSegundos)} min
+                </span>
+              )}
+            </span>
             {usuario.bloqueadoPorSegundos > 0 && (
-              <span className="etiqueta">
-                bloqueado por {minutos(usuario.bloqueadoPorSegundos)} min
-              </span>
+              <button
+                className="secundario"
+                onClick={() => void liberar(usuario)}
+              >
+                Liberar acesso
+              </button>
             )}
-          </span>
-          {usuario.bloqueadoPorSegundos > 0 && (
-            <button className="secundario" onClick={() => void liberar(usuario)}>
-              Liberar acesso
-            </button>
+            {ehAdmin && usuario.ativo && (
+              <button
+                className="secundario"
+                onClick={() => void resetar(usuario)}
+              >
+                Resetar senha
+              </button>
+            )}
+            {ehAdmin && comUnidades && usuario.papel !== 'ADMIN' && (
+              <button
+                className="secundario"
+                onClick={() =>
+                  setUnidadesEmEdicao({
+                    usuarioId: usuario.id,
+                    marcadas: usuario.unidadeIds,
+                  })
+                }
+              >
+                Unidades de {usuario.nome}
+              </button>
+            )}
+          </div>
+          {unidadesEmEdicao?.usuarioId === usuario.id && (
+            <fieldset className="template-edicao">
+              <legend>Unidades que {usuario.nome} atende</legend>
+              <p className="subtitle">
+                Nenhuma marcada = todas. Com alguma, vê só as conversas dessas
+                unidades e as que ainda não têm unidade.
+              </p>
+              {unidades.map((unidade) => (
+                <label className="checkbox" key={unidade.id}>
+                  <input
+                    type="checkbox"
+                    checked={unidadesEmEdicao.marcadas.includes(unidade.id)}
+                    onChange={() => alternarUnidade(unidade.id)}
+                  />
+                  {unidade.nome}
+                  {!unidade.ativa && ' (desativada)'}
+                </label>
+              ))}
+              <div className="template-acoes">
+                <button onClick={() => void salvarUnidades()}>
+                  Salvar unidades
+                </button>
+                <button
+                  className="secundario"
+                  onClick={() => setUnidadesEmEdicao(null)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </fieldset>
           )}
-          {ehAdmin && usuario.ativo && (
-            <button
-              className="secundario"
-              onClick={() => void resetar(usuario)}
-            >
-              Resetar senha
-            </button>
-          )}
-        </div>
+        </Fragment>
       ))}
     </section>
   );
 }
 
 /** Mesmo arredondamento da mensagem do servidor, para os dois nao brigarem. */
-const minutos = (segundos: number): number => Math.max(1, Math.ceil(segundos / 60));
+const minutos = (segundos: number): number =>
+  Math.max(1, Math.ceil(segundos / 60));

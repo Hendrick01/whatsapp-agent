@@ -13,6 +13,7 @@ import { DoisFatoresService } from '../auth/dois-fatores.service';
 import { gerarHashSenha } from '../auth/senha';
 import { TentativasDeLoginService } from '../auth/tentativas.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { UnidadesService } from '../unidades/unidades.service';
 import { AtualizarUsuarioDto, CriarUsuarioDto } from './usuarios.dto';
 
 /**
@@ -39,6 +40,7 @@ export class UsuariosService {
     private readonly prisma: PrismaService,
     private readonly doisFatores: DoisFatoresService,
     private readonly tentativas: TentativasDeLoginService,
+    private readonly unidades: UnidadesService,
   ) {}
 
   /** Atalho para nao repetir a flag de 2FA em cada mapeamento. */
@@ -69,6 +71,11 @@ export class UsuariosService {
     autor: UsuarioAutenticado,
     dto: CriarUsuarioDto,
   ): Promise<UsuarioPublico> {
+    const unidadeIds = await this.unidades.conferirIds(
+      autor.clinicaId,
+      dto.unidadeIds ?? [],
+    );
+
     try {
       const usuario = await this.prisma.usuario.create({
         data: {
@@ -77,6 +84,7 @@ export class UsuariosService {
           email: dto.email.toLowerCase().trim(),
           senhaHash: await gerarHashSenha(dto.senha),
           papel: dto.papel,
+          unidadeIds,
         },
       });
 
@@ -107,12 +115,18 @@ export class UsuariosService {
       );
     }
 
+    const unidadeIds =
+      dto.unidadeIds === undefined
+        ? undefined
+        : await this.unidades.conferirIds(autor.clinicaId, dto.unidadeIds);
+
     const usuario = await this.prisma.usuario.update({
       where: { id: alvo.id },
       data: {
         ...(dto.nome ? { nome: dto.nome.trim() } : {}),
         ...(dto.papel ? { papel: dto.papel } : {}),
         ...(dto.ativo === undefined ? {} : { ativo: dto.ativo }),
+        ...(unidadeIds === undefined ? {} : { unidadeIds }),
       },
     });
 

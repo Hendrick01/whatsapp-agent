@@ -5,6 +5,7 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { conferirSenha } from '../auth/senha';
 import { TentativasDeLoginService } from '../auth/tentativas.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { UnidadesService } from '../unidades/unidades.service';
 import { UsuariosService } from './usuarios.service';
 
 const CLINICA = 'clinica-1';
@@ -48,11 +49,16 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
     liberarConta: jest.fn().mockResolvedValue(undefined),
   };
 
+  const unidades = {
+    conferirIds: jest.fn(async (_clinica: string, ids: string[]) => ids),
+  };
+
   const criar = () =>
     new UsuariosService(
       prisma as unknown as PrismaService,
       doisFatores as unknown as DoisFatoresService,
       tentativas as unknown as TentativasDeLoginService,
+      unidades as unknown as UnidadesService,
     );
 
   beforeEach(() => {
@@ -144,6 +150,40 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
         NotFoundException,
       );
       expect(tentativas.liberarConta).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('unidades de quem atende (Lote 5)', () => {
+    it('grava as unidades conferidas na clinica de quem edita', async () => {
+      usuario.update.mockResolvedValue(usuarioFake({ unidadeIds: ['u-1'] }));
+
+      const editado = await criar().atualizar(admin, 'usuario-9', {
+        unidadeIds: ['u-1'],
+      });
+
+      expect(unidades.conferirIds).toHaveBeenCalledWith(CLINICA, ['u-1']);
+      expect(usuario.update.mock.calls[0][0].data).toEqual({
+        unidadeIds: ['u-1'],
+      });
+      expect(editado.unidadeIds).toEqual(['u-1']);
+    });
+
+    it('sem o campo, nao mexe nas unidades', async () => {
+      await criar().atualizar(admin, 'usuario-9', { nome: 'Ana Souza' });
+
+      expect(unidades.conferirIds).not.toHaveBeenCalled();
+      expect(usuario.update.mock.calls[0][0].data).toEqual({
+        nome: 'Ana Souza',
+      });
+    });
+
+    it('unidade de outra clinica barra a edicao', async () => {
+      unidades.conferirIds.mockRejectedValueOnce(new Error('Unidade não encontrada'));
+
+      await expect(
+        criar().atualizar(admin, 'usuario-9', { unidadeIds: ['de-outra'] }),
+      ).rejects.toThrow('Unidade não encontrada');
+      expect(usuario.update).not.toHaveBeenCalled();
     });
   });
 });

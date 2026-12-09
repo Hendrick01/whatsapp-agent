@@ -7,6 +7,7 @@ import type {
   FeriadosDaClinica,
   RecursosDaClinica,
   RespostaRapida,
+  Unidade,
   RoteiroDoBot,
   RoteiroPublico,
   PainelDoAssistente,
@@ -42,6 +43,7 @@ import type {
   StatusAgendamento,
   StatusFunil,
   UsuarioDaEquipe,
+  UsuarioPublico,
 } from '../types';
 
 /**
@@ -444,6 +446,16 @@ export const baixarArquivoDaMensagem = (mensagemId: string): Promise<Blob> =>
 export const listarEquipe = (): Promise<UsuarioDaEquipe[]> =>
   apiFetch<UsuarioDaEquipe[]>('/api/usuarios');
 
+/** Unidades que a pessoa atende (Lote 5); lista vazia = todas. */
+export const definirUnidadesDoUsuario = (
+  id: string,
+  unidadeIds: string[],
+): Promise<UsuarioPublico> =>
+  apiFetch(`/api/usuarios/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ unidadeIds }),
+  });
+
 /** Desfaz na hora o bloqueio por tentativas de login (Fase 14.5). */
 export const liberarBloqueioDeUsuario = (id: string): Promise<void> =>
   apiFetch(`/api/usuarios/${id}/bloqueio`, { method: 'DELETE' });
@@ -483,6 +495,30 @@ export const removerTemplate = (id: string): Promise<void> =>
 // ---------------------------------------------------------------------------
 // Respostas rápidas (Lote 2)
 // ---------------------------------------------------------------------------
+
+export const listarUnidades = (): Promise<Unidade[]> =>
+  apiFetch<Unidade[]>('/api/unidades');
+
+export interface DadosDaUnidade {
+  nome?: string;
+  codigo?: string;
+  endereco?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  ativa?: boolean;
+}
+
+export const criarUnidade = (dados: DadosDaUnidade): Promise<Unidade> =>
+  apiFetch('/api/unidades', { method: 'POST', body: JSON.stringify(dados) });
+
+export const atualizarUnidade = (
+  id: string,
+  dados: DadosDaUnidade,
+): Promise<Unidade> =>
+  apiFetch(`/api/unidades/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
 
 export const listarRespostasRapidas = (): Promise<RespostaRapida[]> =>
   apiFetch<RespostaRapida[]>('/api/respostas-rapidas');

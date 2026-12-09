@@ -30,6 +30,8 @@ export interface UsuarioPublico {
   precisa2fa: boolean;
   /** Está com senha temporária: precisa trocá-la antes de usar o painel. */
   deveTrocarSenha: boolean;
+  /** Unidades que a pessoa atende (Lote 5). Vazio = todas. */
+  unidadeIds: string[];
 }
 
 /**
@@ -82,6 +84,20 @@ export interface FeriadosDaClinica {
   fechada: string[];
   /** Feriados em que a clínica abre mesmo assim, no mesmo formato. */
   abre: string[];
+}
+
+/** Unidade de uma clínica com mais de um endereço (Lote 5). */
+export interface Unidade {
+  id: string;
+  /** Título na lista do WhatsApp: até 24 caracteres. */
+  nome: string;
+  /** Vai no texto do link da unidade; minúsculo, sem acento. */
+  codigo: string;
+  endereco: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  ativa: boolean;
+  ordem: number;
 }
 
 /** Resposta pronta chamada com /atalho no composer (Lote 2). */

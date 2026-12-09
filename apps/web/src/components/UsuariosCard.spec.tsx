@@ -12,6 +12,8 @@ vi.mock('../lib/api', async () => {
     listarEquipe: vi.fn(),
     resetarSenhaDeUsuario: vi.fn(),
     liberarBloqueioDeUsuario: vi.fn(),
+    listarUnidades: vi.fn(),
+    definirUnidadesDoUsuario: vi.fn(),
   };
 });
 
@@ -28,6 +30,7 @@ function usuario(parcial: Partial<UsuarioDaEquipe> = {}): UsuarioDaEquipe {
     doisFatoresAtivo: false,
     precisa2fa: false,
     deveTrocarSenha: false,
+    unidadeIds: [],
     bloqueadoPorSegundos: 0,
     ...parcial,
   };
@@ -37,6 +40,7 @@ describe('UsuariosCard — reset de senha e bloqueio (Fase 14.5)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.listarEquipe).mockResolvedValue([usuario()]);
+    vi.mocked(api.listarUnidades).mockResolvedValue([]);
     vi.mocked(api.resetarSenhaDeUsuario).mockResolvedValue({
       senhaTemporaria: 'senha-temp-1',
     });
@@ -162,5 +166,69 @@ describe('UsuariosCard — reset de senha e bloqueio (Fase 14.5)', () => {
         screen.queryByRole('button', { name: 'Liberar acesso' }),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('UsuariosCard — unidades de quem atende (Lote 5)', () => {
+  const unidade = (id: string, nome: string) => ({
+    id,
+    nome,
+    codigo: nome.toLowerCase(),
+    endereco: null,
+    latitude: null,
+    longitude: null,
+    ativa: true,
+    ordem: 0,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.listarEquipe).mockResolvedValue([
+      usuario({ unidadeIds: ['u2'] }),
+      usuario({ id: 'admin-1', nome: 'Bia Admin', papel: 'ADMIN' }),
+    ]);
+    vi.mocked(api.listarUnidades).mockResolvedValue([
+      unidade('u1', 'Centro'),
+      unidade('u2', 'Zona Sul'),
+    ]);
+    vi.mocked(api.definirUnidadesDoUsuario).mockResolvedValue(
+      usuario({ unidadeIds: ['u1', 'u2'] }),
+    );
+  });
+
+  it('mostra as unidades de cada pessoa; admin ve todas', async () => {
+    render(<UsuariosCard />);
+
+    expect(await screen.findByText(/Unidades: Zona Sul/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Unidades: todas \(administração\)/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Unidades de/)).not.toBeInTheDocument();
+  });
+
+  it('o admin marca as unidades de quem atende', async () => {
+    render(<UsuariosCard ehAdmin />);
+
+    await userEvent.click(await screen.findByText('Unidades de Ana Atendente'));
+    expect(screen.getByLabelText('Zona Sul')).toBeChecked();
+    await userEvent.click(screen.getByLabelText('Centro'));
+    await userEvent.click(screen.getByText('Salvar unidades'));
+
+    await waitFor(() =>
+      expect(api.definirUnidadesDoUsuario).toHaveBeenCalledWith('usuario-1', [
+        'u2',
+        'u1',
+      ]),
+    );
+    // Admin ve todas sempre: nao ha o que marcar para ele.
+    expect(screen.queryByText('Unidades de Bia Admin')).not.toBeInTheDocument();
+  });
+
+  it('com uma unidade so, o card fica como antes', async () => {
+    vi.mocked(api.listarUnidades).mockResolvedValue([unidade('u1', 'Centro')]);
+    render(<UsuariosCard ehAdmin />);
+
+    await screen.findByText(/Ana Atendente/);
+    expect(screen.queryByText(/Unidades:/)).not.toBeInTheDocument();
   });
 });

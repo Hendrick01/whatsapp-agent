@@ -28,6 +28,7 @@ import { DivulgacaoModule } from './divulgacao/divulgacao.module';
 import { PublicoModule } from './publico/publico.module';
 import { RedisModule } from './redis/redis.module';
 import { SystemModule } from './system/system.module';
+import { UnidadesModule } from './unidades/unidades.module';
 import { TemplatesModule } from './templates/templates.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
@@ -47,6 +48,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     RecursosModule,
     RedisModule,
     RespostasRapidasModule,
+    UnidadesModule,
     RoteiroModule,
     AssistenteModule,
     DivulgacaoModule,

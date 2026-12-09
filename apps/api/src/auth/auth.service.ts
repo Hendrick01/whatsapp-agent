@@ -402,5 +402,6 @@ export function paraUsuarioPublico(
     doisFatoresAtivo: usuario.totpAtivadoEm !== null,
     precisa2fa: precisaAtivarDoisFatores(usuario, exigir2faGestao),
     deveTrocarSenha: usuario.deveTrocarSenha,
+    unidadeIds: usuario.unidadeIds,
   };
 }

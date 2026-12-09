@@ -20,6 +20,7 @@ const sessao: Sessao = {
     doisFatoresAtivo: false,
     precisa2fa: false,
     deveTrocarSenha: false,
+    unidadeIds: [],
   },
 };
 
