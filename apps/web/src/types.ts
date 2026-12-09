@@ -475,8 +475,14 @@ export interface Metricas {
     conversasComHumano: number;
     conversasRespondidas: number;
     taxaDeResposta: number | null;
+    /** Em minutos de expediente, desde que a conversa pediu gente (Lote 2). */
     tempoMedioPrimeiraRespostaMin: number | null;
     conversasNaMedia: number;
+    prazoPrimeiraRespostaMin: number;
+    respondidasNoPrazo: number;
+    /** Inclui no denominador as que nunca foram respondidas (Lote 2). */
+    taxaNoPrazo: number | null;
+    aindaNoPrazo: number;
   };
   agenda: {
     agendamentos: number;

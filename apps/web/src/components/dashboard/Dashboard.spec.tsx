@@ -56,6 +56,10 @@ function metricas(parcial: Partial<Metricas> = {}): Metricas {
       taxaDeResposta: 0.85,
       tempoMedioPrimeiraRespostaMin: 7.4,
       conversasNaMedia: 34,
+      prazoPrimeiraRespostaMin: 10,
+      respondidasNoPrazo: 24,
+      taxaNoPrazo: 0.625,
+      aindaNoPrazo: 2,
     },
     agenda: {
       agendamentos: 20,
@@ -195,6 +199,19 @@ describe('Dashboard (ETP12)', () => {
     expect(screen.getByText('34 de 40 conversas')).toBeInTheDocument();
   });
 
+  it('respondidas no prazo mostram quem ficou sem resposta (Lote 2)', async () => {
+    render(<Dashboard />);
+
+    expect(
+      await screen.findByText('Respondidas em até 10 min'),
+    ).toBeInTheDocument();
+    // 24 de (34 respondidas + 4 vencidas sem resposta).
+    expect(screen.getByText('63%')).toBeInTheDocument();
+    expect(
+      screen.getByText('24 no prazo · 4 sem resposta · 2 ainda no prazo'),
+    ).toBeInTheDocument();
+  });
+
   it('mostra leads por campanha e por cidade nas barras', async () => {
     render(<Dashboard />);
 
@@ -277,6 +294,10 @@ describe('Dashboard (ETP12)', () => {
           taxaDeResposta: null,
           tempoMedioPrimeiraRespostaMin: null,
           conversasNaMedia: 0,
+          prazoPrimeiraRespostaMin: 10,
+          respondidasNoPrazo: 0,
+          taxaNoPrazo: null,
+          aindaNoPrazo: 0,
         },
         agenda: {
           agendamentos: 0,

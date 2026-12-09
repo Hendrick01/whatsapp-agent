@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import {
-  RemetenteMensagem,
-  StatusAgendamento,
-  StatusConversa,
-} from '@prisma/client';
+import { RemetenteMensagem, StatusAgendamento } from '@prisma/client';
+import { feriadosDaClinica } from '../atendimento/feriados';
+import { horarioDaClinica, minutosUteisEntre } from '../atendimento/horario';
 import { UsuarioAutenticado } from '../auth/auth.types';
+import { MINUTOS_SEM_RESPOSTA } from '../automacoes/regras';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import { cidadePeloTelefone } from './ddd';
@@ -62,8 +61,19 @@ export interface Metricas {
     conversasRespondidas: number;
     /** 0 a 1, ou null quando nenhuma conversa pediu humano no periodo. */
     taxaDeResposta: number | null;
+    /** Em minutos de expediente, desde que a conversa pediu gente (Lote 2). */
     tempoMedioPrimeiraRespostaMin: number | null;
     conversasNaMedia: number;
+    /** Prazo da primeira resposta, em minutos de expediente (Lote 2). */
+    prazoPrimeiraRespostaMin: number;
+    respondidasNoPrazo: number;
+    /**
+     * Respondidas no prazo sobre as que ja tem desfecho: respondidas, mais as
+     * sem resposta com o prazo vencido. Null sem nenhuma decidida.
+     */
+    taxaNoPrazo: number | null;
+    /** Sem resposta e ainda dentro do prazo: fora da conta ate decidir. */
+    aindaNoPrazo: number;
   };
   agenda: {
     agendamentos: number;
@@ -101,13 +111,14 @@ export class MetricasService {
   async painel(
     autor: UsuarioAutenticado,
     periodo: Periodo,
+    agora: Date = new Date(),
   ): Promise<Metricas> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
 
     const [leads, atendimento, agenda, conversoes, campanhas] =
       await Promise.all([
         this.leads(prisma, periodo),
-        this.atendimento(prisma, periodo),
+        this.atendimento(autor.clinicaId, prisma, periodo, agora),
         this.agenda(prisma, periodo),
         this.conversoes(prisma, periodo),
         this.campanhas(prisma),
@@ -190,26 +201,30 @@ export class MetricasService {
   }
 
   /**
-   * "Taxa de resposta" e "tempo medio de primeira resposta" (ETP12).
+   * "Taxa de resposta", "tempo medio de primeira resposta" (ETP12) e
+   * "respondidas no prazo" (Lote 2).
    *
-   * Ambas contam so a resposta do **atendente**: o bot responde em segundos e
-   * responde sempre, entao incluir a triagem transformaria as duas metricas em
+   * Todas contam so a resposta do **atendente**: o bot responde em segundos e
+   * responde sempre, entao incluir a triagem transformaria as metricas em
    * ruido que esconderia exatamente o problema que elas existem para mostrar.
    *
-   * O denominador sao as conversas que sairam do bot no periodo — as que ainda
-   * estao em triagem nunca pediram gente, e cobrar resposta delas seria injusto
-   * com a equipe.
+   * Desde o Lote 2 o relogio parte de `escaladaEm` (quando a conversa pediu
+   * gente) e conta so minutos de expediente: antes partia do nascimento da
+   * conversa, somando o tempo da triagem, e contava a noite inteira de quem
+   * escreveu as 17:55. O denominador sao as conversas que pediram gente no
+   * periodo; as que o bot encerrou sozinho (fora do horario, recusa) nunca
+   * pediram, e antes entravam como "sem resposta".
    */
   private async atendimento(
+    clinicaId: string,
     prisma: PrismaEscopado,
     periodo: Periodo,
+    agora: Date,
   ): Promise<Metricas['atendimento']> {
+    const prazo = MINUTOS_SEM_RESPOSTA;
     const conversas = await prisma.conversa.findMany({
-      where: {
-        criadoEm: { gte: periodo.de, lte: periodo.ate },
-        status: { not: StatusConversa.BOT },
-      },
-      select: { id: true, criadoEm: true },
+      where: { escaladaEm: { gte: periodo.de, lte: periodo.ate } },
+      select: { id: true, escaladaEm: true },
     });
 
     if (conversas.length === 0) {
@@ -219,8 +234,28 @@ export class MetricasService {
         taxaDeResposta: null,
         tempoMedioPrimeiraRespostaMin: null,
         conversasNaMedia: 0,
+        prazoPrimeiraRespostaMin: prazo,
+        respondidasNoPrazo: 0,
+        taxaNoPrazo: null,
+        aindaNoPrazo: 0,
       };
     }
+
+    const clinica = await this.prisma.clinica.findUnique({
+      where: { id: clinicaId },
+      select: { horarioAtendimento: true, fusoHorario: true, feriados: true },
+    });
+    const horario = horarioDaClinica(clinica?.horarioAtendimento);
+    const feriados = feriadosDaClinica(clinica?.feriados);
+    const uteis = (de: Date, ate: Date, teto?: number) =>
+      minutosUteisEntre(
+        de,
+        ate,
+        horario,
+        clinica?.fusoHorario ?? undefined,
+        feriados,
+        teto,
+      );
 
     const primeiras = await prisma.mensagem.groupBy({
       by: ['conversaId'],
@@ -231,26 +266,43 @@ export class MetricasService {
       _min: { enviadaEm: true },
     });
 
-    const nascimento = new Map(conversas.map((c) => [c.id, c.criadoEm]));
+    const primeiraDe = new Map(
+      primeiras.map((linha) => [linha.conversaId, linha._min.enviadaEm]),
+    );
     const esperas: number[] = [];
+    let respondidasNoPrazo = 0;
+    let vencidasSemResposta = 0;
+    let aindaNoPrazo = 0;
 
-    for (const linha of primeiras) {
-      const criadoEm = nascimento.get(linha.conversaId);
-      const primeira = linha._min.enviadaEm;
+    for (const conversa of conversas) {
+      if (!conversa.escaladaEm) continue;
 
-      if (!criadoEm || !primeira) continue;
+      const primeira = primeiraDe.get(conversa.id);
 
-      const minutos = (primeira.getTime() - criadoEm.getTime()) / 60000;
+      if (primeira) {
+        // Resposta anterior a escalada (atendente que assumiu ainda no bot)
+        // conta como zero: `minutosUteisEntre` ja devolve zero.
+        const minutos = uteis(conversa.escaladaEm, primeira);
 
-      // Mensagem anterior ao inicio da conversa so aparece com relogio fora de
-      // hora; entra como zero em vez de puxar a media para baixo.
-      esperas.push(Math.max(0, minutos));
+        esperas.push(minutos);
+        if (minutos <= prazo) respondidasNoPrazo += 1;
+        continue;
+      }
+
+      // Sem resposta: so entra na conta quando o prazo ja venceu. Antes disso
+      // ainda pode ser respondida a tempo, e conta-la como atraso seria injusto.
+      if (uteis(conversa.escaladaEm, agora, prazo + 1) > prazo) {
+        vencidasSemResposta += 1;
+      } else {
+        aindaNoPrazo += 1;
+      }
     }
 
     const media =
       esperas.length > 0
         ? esperas.reduce((soma, valor) => soma + valor, 0) / esperas.length
         : null;
+    const decididas = esperas.length + vencidasSemResposta;
 
     return {
       conversasComHumano: conversas.length,
@@ -259,6 +311,10 @@ export class MetricasService {
       tempoMedioPrimeiraRespostaMin:
         media === null ? null : Math.round(media * 10) / 10,
       conversasNaMedia: esperas.length,
+      prazoPrimeiraRespostaMin: prazo,
+      respondidasNoPrazo,
+      taxaNoPrazo: decididas > 0 ? respondidasNoPrazo / decididas : null,
+      aindaNoPrazo,
     };
   }
 

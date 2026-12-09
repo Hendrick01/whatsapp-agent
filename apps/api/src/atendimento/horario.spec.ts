@@ -1,12 +1,14 @@
 import { FERIADOS_PADRAO } from './feriados';
 import {
   estaEmHorarioDeAtendimento,
+  FUSO_PADRAO,
   fusoValido,
   HORARIO_PADRAO,
   horarioDaClinica,
   momentoLocal,
   problemaNoHorario,
   proximaAbertura,
+  minutosUteisEntre,
 } from './horario';
 
 const FUSO = 'America/Sao_Paulo';
@@ -282,5 +284,76 @@ describe('validacao estrita do horario (Fase 14.5)', () => {
     it('recusa fuso inventado', () => {
       expect(fusoValido('America/Nao_Existe')).toBe(false);
     });
+  });
+});
+
+describe('minutosUteisEntre (Lote 2)', () => {
+  // Horario padrao: seg-sex 08-18, sab 08-12, Sao Paulo (UTC-3).
+  const sp = (iso: string) => new Date(`${iso}-03:00`);
+
+  it('dentro do mesmo expediente conta o relogio', () => {
+    expect(minutosUteisEntre(sp('2026-12-08T10:00:00'), sp('2026-12-08T10:25:00'))).toBe(25);
+  });
+
+  it('pula a noite: 17:55 de terca ate 08:05 de quarta da 10 minutos', () => {
+    expect(minutosUteisEntre(sp('2026-12-08T17:55:00'), sp('2026-12-09T08:05:00'))).toBe(10);
+  });
+
+  it('pula o domingo e conta o sabado curto', () => {
+    // Sab 11:50 ate 12:00 (10) + seg 08:00 ate 08:20 (20).
+    expect(minutosUteisEntre(sp('2026-12-12T11:50:00'), sp('2026-12-14T08:20:00'))).toBe(30);
+  });
+
+  it('tudo fora do expediente da zero', () => {
+    expect(minutosUteisEntre(sp('2026-12-08T19:00:00'), sp('2026-12-08T23:00:00'))).toBe(0);
+    expect(minutosUteisEntre(sp('2026-12-08T11:00:00'), sp('2026-12-08T10:00:00'))).toBe(0);
+  });
+
+  it('feriado conta como fechado', () => {
+    // Quinta 24/12 17:50 ate segunda 28/12 08:10: Natal na sexta, sabado ate 12h.
+    expect(
+      minutosUteisEntre(
+        sp('2026-12-24T17:50:00'),
+        sp('2026-12-28T08:10:00'),
+        HORARIO_PADRAO,
+        FUSO_PADRAO,
+        FERIADOS_PADRAO,
+      ),
+    ).toBe(10 + 4 * 60 + 10);
+  });
+
+  it('respeita o intervalo de almoco', () => {
+    const comAlmoco = { '2': [{ inicio: '08:00', fim: '12:00' }, { inicio: '13:00', fim: '18:00' }] };
+
+    expect(
+      minutosUteisEntre(sp('2026-12-08T11:30:00'), sp('2026-12-08T13:30:00'), comAlmoco),
+    ).toBe(60);
+  });
+
+  it('para no teto sem percorrer meses', () => {
+    expect(
+      minutosUteisEntre(
+        sp('2025-01-06T08:00:00'),
+        sp('2026-12-08T10:00:00'),
+        HORARIO_PADRAO,
+        FUSO_PADRAO,
+        undefined,
+        10,
+      ),
+    ).toBe(10);
+  });
+
+  it('acerta fuso com horario de verao', () => {
+    // Nova York troca para o horario de verao em 08/03/2026, de madrugada.
+    const ny = { '1': [{ inicio: '09:00', fim: '17:00' }], '7': [{ inicio: '09:00', fim: '17:00' }] };
+
+    expect(
+      minutosUteisEntre(
+        new Date('2026-03-08T13:00:00Z'), // 09:00 EDT, domingo
+        new Date('2026-03-08T14:00:00Z'),
+        ny,
+        'America/New_York',
+      ),
+    ).toBe(60);
   });
 });

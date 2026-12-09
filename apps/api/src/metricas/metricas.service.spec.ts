@@ -2,7 +2,6 @@ import {
   PapelUsuario,
   RemetenteMensagem,
   StatusAgendamento,
-  StatusConversa,
 } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -39,7 +38,8 @@ describe('MetricasService (ETP12)', () => {
     usuario,
     dentista,
   };
-  const prisma = { paraClinica: jest.fn(() => escopado) };
+  const clinica = { findUnique: jest.fn() };
+  const prisma = { paraClinica: jest.fn(() => escopado), clinica };
 
   let service: MetricasService;
 
@@ -57,6 +57,12 @@ describe('MetricasService (ETP12)', () => {
     agendamento.findMany.mockResolvedValue([]);
     usuario.findMany.mockResolvedValue([]);
     dentista.findMany.mockResolvedValue([]);
+    // Sem configuracao: horario padrao (seg-sex 08-18, sab 08-12), Sao Paulo.
+    clinica.findUnique.mockResolvedValue({
+      horarioAtendimento: null,
+      fusoHorario: 'America/Sao_Paulo',
+      feriados: null,
+    });
 
     service = new MetricasService(prisma as unknown as PrismaService);
   });
@@ -127,11 +133,14 @@ describe('MetricasService (ETP12)', () => {
   });
 
   describe('atendimento (ETP12)', () => {
+    // Segunda, 10/08/2026, 09:00 em Sao Paulo.
+    const escalada = new Date('2026-08-10T12:00:00.000Z');
+
     beforeEach(() => {
       conversa.findMany.mockResolvedValue([
-        { id: 'c1', criadoEm: new Date('2026-08-10T12:00:00.000Z') },
-        { id: 'c2', criadoEm: new Date('2026-08-10T12:00:00.000Z') },
-        { id: 'c3', criadoEm: new Date('2026-08-10T12:00:00.000Z') },
+        { id: 'c1', escaladaEm: escalada },
+        { id: 'c2', escaladaEm: escalada },
+        { id: 'c3', escaladaEm: escalada },
       ]);
       mensagem.groupBy.mockResolvedValue([
         { conversaId: 'c1', _min: { enviadaEm: new Date('2026-08-10T12:05:00.000Z') } },
@@ -151,14 +160,13 @@ describe('MetricasService (ETP12)', () => {
       );
     });
 
-    it('deixa de fora a conversa que ainda esta com o bot', async () => {
+    it('conta so as conversas que pediram gente no periodo (Lote 2)', async () => {
       await service.painel(supervisora, periodo);
 
+      // Com o bot, ou encerrada por ele, a conversa nao tem escaladaEm.
       expect(conversa.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({
-            status: { not: StatusConversa.BOT },
-          }),
+          where: { escaladaEm: { gte: periodo.de, lte: periodo.ate } },
         }),
       );
     });
@@ -172,6 +180,49 @@ describe('MetricasService (ETP12)', () => {
       // (5 min + 15 min) / 2
       expect(metricas.atendimento.tempoMedioPrimeiraRespostaMin).toBe(10);
       expect(metricas.atendimento.conversasNaMedia).toBe(2);
+    });
+
+    it('mede em minutos de expediente: a noite nao conta (Lote 2)', async () => {
+      // Sexta 14/08 17:55 em SP; resposta segunda 17/08 08:05.
+      conversa.findMany.mockResolvedValue([
+        { id: 'c1', escaladaEm: new Date('2026-08-14T20:55:00.000Z') },
+      ]);
+      mensagem.groupBy.mockResolvedValue([
+        { conversaId: 'c1', _min: { enviadaEm: new Date('2026-08-17T11:05:00.000Z') } },
+      ]);
+
+      const metricas = await service.painel(supervisora, periodo);
+
+      // 5 min na sexta + sabado das 08 as 12 + 5 min na segunda.
+      expect(metricas.atendimento.tempoMedioPrimeiraRespostaMin).toBe(
+        5 + 4 * 60 + 5,
+      );
+    });
+
+    it('respondidas no prazo contam a que nunca foi respondida (Lote 2)', async () => {
+      // c1 em 5 min, c2 em 15 min, c3 sem resposta ha dias: 1 de 3 no prazo.
+      const metricas = await service.painel(
+        supervisora,
+        periodo,
+        new Date('2026-08-20T12:00:00.000Z'),
+      );
+
+      expect(metricas.atendimento.prazoPrimeiraRespostaMin).toBe(10);
+      expect(metricas.atendimento.respondidasNoPrazo).toBe(1);
+      expect(metricas.atendimento.taxaNoPrazo).toBeCloseTo(1 / 3);
+      expect(metricas.atendimento.aindaNoPrazo).toBe(0);
+    });
+
+    it('sem resposta mas dentro do prazo fica fora da conta', async () => {
+      // 09:04, quatro minutos depois da escalada.
+      const metricas = await service.painel(
+        supervisora,
+        periodo,
+        new Date('2026-08-10T12:04:00.000Z'),
+      );
+
+      expect(metricas.atendimento.aindaNoPrazo).toBe(1);
+      expect(metricas.atendimento.taxaNoPrazo).toBeCloseTo(1 / 2);
     });
 
     it('periodo sem conversa nao inventa taxa', async () => {

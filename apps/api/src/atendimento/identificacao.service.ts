@@ -205,6 +205,8 @@ export class IdentificacaoService {
             status: precisaTriagem
               ? StatusConversa.BOT
               : StatusConversa.AGUARDANDO,
+            // Quem dispensa triagem ja chega esperando gente (Lote 2).
+            escaladaEm: precisaTriagem ? null : evento.enviadaEm,
             campanhaId,
             referral: (evento.referral ?? undefined) as Prisma.InputJsonValue,
             naoLidas: 1,

@@ -509,6 +509,12 @@ model Conversa {
   atendenteSugeridoId String?   @map("atendente_sugerido_id") @db.Uuid
   sugeridoEm          DateTime? @map("sugerido_em")
 
+  /// Quando a conversa saiu do bot e passou a esperar gente (Lote 2): fim da
+  /// triagem, ou a chegada do paciente que dispensa triagem. E o inicio do
+  /// relogio da primeira resposta. Nulo enquanto esta com o bot, e tambem nas
+  /// que o bot encerrou sozinho (fora do horario, consentimento recusado).
+  escaladaEm DateTime? @map("escalada_em")
+
   /// Momento em que o atendente assumiu (ETP8).
   assumidaEm DateTime? @map("assumida_em")
   /// Ultima vez que o atendente respondeu. Junto com `assumida_em`, e o relogio
@@ -540,9 +546,10 @@ model Conversa {
   @@index([clinicaId, status, ultimaMensagemEm])
   @@index([clinicaId, atendenteId])
   @@index([clienteId])
-  // Taxa de resposta e tempo de primeira resposta do dashboard (ETP12) contam
-  // as conversas nascidas no periodo.
   @@index([clinicaId, criadoEm])
+  // Taxa de resposta e primeira resposta do dashboard contam as conversas que
+  // pediram gente no periodo (Lote 2).
+  @@index([clinicaId, escaladaEm])
   // A varredura de auto-liberacao roda para todas as clinicas de uma vez, entao
   // o indice nao comeca por `clinica_id`.
   @@index([status, assumidaEm])

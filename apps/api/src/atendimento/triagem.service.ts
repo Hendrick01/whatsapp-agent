@@ -512,6 +512,8 @@ export class TriagemService {
         status: StatusConversa.AGUARDANDO,
         etapaBot: EtapaBot.CONCLUIDA,
         tentativasBot: 0,
+        // Inicio do relogio da primeira resposta (Lote 2).
+        escaladaEm: new Date(),
       },
     });
 

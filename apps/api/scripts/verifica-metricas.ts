@@ -11,6 +11,7 @@
 import {
   CanalCampanha,
   PapelUsuario,
+  Prisma,
   PrismaClient,
   RemetenteMensagem,
   StatusAgendamento,
@@ -46,6 +47,8 @@ interface Metricas {
     conversasRespondidas: number;
     taxaDeResposta: number | null;
     tempoMedioPrimeiraRespostaMin: number | null;
+    respondidasNoPrazo: number;
+    taxaNoPrazo: number | null;
   };
   agenda: {
     agendamentos: number;
@@ -102,9 +105,43 @@ async function chamar<T>(
 
 const minutos = (quantidade: number): number => quantidade * 60000;
 
+/**
+ * Desde o Lote 2 a primeira resposta conta minutos de expediente. Com o
+ * horario real da clinica o resultado dependeria da hora em que o script roda;
+ * durante a verificacao a clinica atende o dia todo, sem feriado, e o original
+ * volta no fim.
+ */
+const ABERTA_O_DIA_TODO = Object.fromEntries(
+  ['1', '2', '3', '4', '5', '6', '7'].map((dia) => [
+    dia,
+    [{ inicio: '00:00', fim: '23:59' }],
+  ]),
+);
+const SEM_FERIADO = {
+  nacionais: false,
+  carnaval: false,
+  corpusChristi: false,
+  fechada: [],
+  abre: [],
+};
+let restaurarClinica: (() => Promise<unknown>) | undefined;
+
 async function main(): Promise<void> {
   const clinica = await prisma.clinica.findFirstOrThrow();
   const agora = new Date();
+
+  restaurarClinica = () =>
+    prisma.clinica.update({
+      where: { id: clinica.id },
+      data: {
+        horarioAtendimento: clinica.horarioAtendimento ?? Prisma.DbNull,
+        feriados: clinica.feriados ?? Prisma.DbNull,
+      },
+    });
+  await prisma.clinica.update({
+    where: { id: clinica.id },
+    data: { horarioAtendimento: ABERTA_O_DIA_TODO, feriados: SEM_FERIADO },
+  });
   // Janela estreita em torno de agora: o banco de desenvolvimento tem dados de
   // outras execucoes, e o teste precisa medir so o que ele mesmo criou.
   const de = new Date(agora.getTime() - minutos(30));
@@ -183,7 +220,10 @@ async function main(): Promise<void> {
       clienteId: marina.id,
       status: StatusConversa.EM_ATENDIMENTO,
       atendenteId: atendente.id,
-      criadoEm: new Date(agora.getTime() - minutos(20)),
+      criadoEm: new Date(agora.getTime() - minutos(25)),
+      // Relogio da primeira resposta (Lote 2): parte da escalada, nao do
+      // nascimento; os 5 minutos de triagem ficam de fora.
+      escaladaEm: new Date(agora.getTime() - minutos(20)),
       ultimaMensagemEm: agora,
     },
   });
@@ -193,6 +233,7 @@ async function main(): Promise<void> {
       clienteId: joao.id,
       status: StatusConversa.AGUARDANDO,
       criadoEm: new Date(agora.getTime() - minutos(15)),
+      escaladaEm: new Date(agora.getTime() - minutos(15)),
       ultimaMensagemEm: agora,
     },
   });
@@ -302,9 +343,15 @@ async function main(): Promise<void> {
     'taxa de resposta de 50% (uma respondida de duas)',
   );
   conferir(
+    // Folga de 1,5 min: perto da meia-noite o minuto 23:59-00:00 fica fora.
     metricas.atendimento.tempoMedioPrimeiraRespostaMin !== null &&
-      Math.abs(metricas.atendimento.tempoMedioPrimeiraRespostaMin - 10) < 0.5,
+      Math.abs(metricas.atendimento.tempoMedioPrimeiraRespostaMin - 10) < 1.5,
     `primeira resposta media de ~10 min (${metricas.atendimento.tempoMedioPrimeiraRespostaMin})`,
+  );
+  conferir(
+    metricas.atendimento.respondidasNoPrazo === 1 &&
+      metricas.atendimento.taxaNoPrazo === 0.5,
+    `no prazo de 10 min: 1 de 2, a sem resposta vencida entra na conta (${metricas.atendimento.taxaNoPrazo})`,
   );
 
   console.log('\nagenda e conversoes (ETP12):');
@@ -413,6 +460,10 @@ main()
     falhas += 1;
   })
   .finally(async () => {
+    await restaurarClinica?.().catch((erro) => {
+      console.error('Nao consegui restaurar o horario da clinica:', erro);
+      falhas += 1;
+    });
     await prisma.usuario
       .deleteMany({ where: { email: { contains: `-${EXECUCAO}@teste.local` } } })
       .catch(() => undefined);
