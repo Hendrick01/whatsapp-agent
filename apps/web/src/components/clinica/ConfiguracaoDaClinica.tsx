@@ -16,6 +16,8 @@ import { dataCompleta, datasDaTela, datasParaTela } from './datasDeFeriado';
 const RECURSOS: Record<string, string> = {
   automacoes:
     'Automações: lembrete de consulta, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
+  nomeDoAtendente:
+    'Nome do atendente no começo de cada mensagem, em negrito (*Ana:*)',
 };
 
 const DIAS: Array<{ chave: string; nome: string }> = [

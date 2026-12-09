@@ -15,6 +15,7 @@ import {
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RecursosService } from '../recursos/recursos.service';
 import { TemplatesService } from '../templates/templates.service';
 import {
   EnvioService,
@@ -79,11 +80,13 @@ describe('ConversasService', () => {
   const mensagem = { findMany: jest.fn(), findUnique: jest.fn() };
   const cliente = { update: jest.fn() };
   const agendamento = { findFirst: jest.fn() };
-  const escopado = { conversa, mensagem, cliente, agendamento };
+  const usuario = { findUnique: jest.fn() };
+  const escopado = { conversa, mensagem, cliente, agendamento, usuario };
   const prisma = { paraClinica: jest.fn(() => escopado) };
   const envio = { enviarTexto: jest.fn(), enviarTemplate: jest.fn() };
   const realtime = { broadcastParaClinica: jest.fn() };
   const templates = { buscar: jest.fn() };
+  const recursos = { ligado: jest.fn() };
 
   let service: ConversasService;
 
@@ -111,7 +114,10 @@ describe('ConversasService', () => {
       envio as unknown as EnvioService,
       realtime as unknown as RealtimeGateway,
       templates as unknown as TemplatesService,
+      recursos as unknown as RecursosService,
     );
+    recursos.ligado.mockResolvedValue(false);
+    usuario.findUnique.mockResolvedValue({ nome: 'Ana Paula Souza' });
   });
 
   describe('lista (coluna da esquerda)', () => {
@@ -286,6 +292,26 @@ describe('ConversasService', () => {
         { remetente: RemetenteMensagem.ATENDENTE, usuarioId: ana.id },
       );
       expect(resultado.waMessageId).toBe('wamid.SAIU');
+    });
+
+    it('com a chave ligada, assina com o primeiro nome do atendente (Lote 2)', async () => {
+      recursos.ligado.mockResolvedValue(true);
+
+      await service.responder(ana, CONVERSA, 'Bom dia!');
+
+      expect(recursos.ligado).toHaveBeenCalledWith(CLINICA, 'nomeDoAtendente');
+      expect(envio.enviarTexto).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        '*Ana:*\nBom dia!',
+        { remetente: RemetenteMensagem.ATENDENTE, usuarioId: ana.id },
+      );
+    });
+
+    it('com a chave desligada, nem procura o nome', async () => {
+      await service.responder(ana, CONVERSA, 'Bom dia!');
+
+      expect(usuario.findUnique).not.toHaveBeenCalled();
     });
 
     it('recusa quem nao assumiu a conversa (exclusividade da ETP8)', async () => {

@@ -23,6 +23,11 @@ export const RECURSOS = {
     descricao:
       'Automações: lembrete de consulta, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
   },
+  nomeDoAtendente: {
+    padrao: false,
+    descricao:
+      'Nome do atendente no começo de cada mensagem, em negrito (*Ana:*)',
+  },
 } as const satisfies Record<string, DefinicaoDeRecurso>;
 
 export type NomeDoRecurso = keyof typeof RECURSOS;

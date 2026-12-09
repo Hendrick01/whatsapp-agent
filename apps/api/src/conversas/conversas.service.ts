@@ -20,6 +20,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RecursosService } from '../recursos/recursos.service';
+import { assinar } from './assinatura';
 import {
   preencher,
   quantidadeDeParametros,
@@ -116,6 +118,7 @@ export class ConversasService {
     private readonly envio: EnvioService,
     private readonly realtime: RealtimeGateway,
     private readonly templates: TemplatesService,
+    private readonly recursos: RecursosService,
   ) {}
 
   /**
@@ -289,13 +292,16 @@ export class ConversasService {
       );
     }
 
+    // Gravado ja assinado: o painel mostra exatamente o que o paciente leu.
+    const enviado = await this.assinarSeLigado(prisma, autor, texto);
+
     let resultado;
 
     try {
       resultado = await this.envio.enviarTexto(
         autor.clinicaId,
         conversaId,
-        texto,
+        enviado,
         { remetente: RemetenteMensagem.ATENDENTE, usuarioId: autor.id },
       );
     } catch (erro) {
@@ -321,6 +327,24 @@ export class ConversasService {
       mensagemId: mensagem?.id ?? '',
       waMessageId: resultado.waMessageId,
     };
+  }
+
+  /** Nome do atendente no comeco da mensagem, se a clinica ligou (Lote 2). */
+  private async assinarSeLigado(
+    prisma: PrismaEscopado,
+    autor: UsuarioAutenticado,
+    texto: string,
+  ): Promise<string> {
+    if (!(await this.recursos.ligado(autor.clinicaId, 'nomeDoAtendente'))) {
+      return texto;
+    }
+
+    const usuario = await prisma.usuario.findUnique({
+      where: { id: autor.id },
+      select: { nome: true },
+    });
+
+    return assinar(texto, usuario?.nome);
   }
 
   /**

@@ -7,6 +7,7 @@ import { PapelUsuario, Prisma } from '@prisma/client';
 import { FERIADOS_PADRAO } from '../atendimento/feriados';
 import { HORARIO_PADRAO } from '../atendimento/horario';
 import { UsuarioAutenticado } from '../auth/auth.types';
+import { recursosPadrao } from '../recursos/recursos';
 import { PrismaService } from '../prisma/prisma.service';
 import { ClinicaService } from './clinica.service';
 
@@ -182,7 +183,7 @@ describe('ClinicaService (Fase 14.5)', () => {
     it('clinica que nunca configurou ve os padroes', async () => {
       const configuracao = await criar().configuracao(CLINICA);
 
-      expect(configuracao.recursos).toEqual({ automacoes: true });
+      expect(configuracao.recursos).toEqual(recursosPadrao());
     });
 
     it('admin desliga uma chave sem mexer nas outras', async () => {
@@ -194,7 +195,7 @@ describe('ClinicaService (Fase 14.5)', () => {
 
       expect(clinica.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: { recursos: { automacoes: false } },
+          data: { recursos: { ...recursosPadrao(), automacoes: false } },
         }),
       );
     });
