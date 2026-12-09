@@ -18,6 +18,7 @@ import type {
   Conhecimento,
   DadosDoConhecimento,
   Ensinamento,
+  RascunhoDeConhecimento,
   AssuntoDoAssistente,
   VersaoDoRoteiro,
   HorarioAtendimento,
@@ -617,6 +618,11 @@ export const atualizarConhecimento = (
     method: 'PATCH',
     body: JSON.stringify(dados),
   });
+
+export const rascunhoDeConhecimento = (
+  sugestaoId: string,
+): Promise<RascunhoDeConhecimento> =>
+  apiFetch(`/api/assistente/conhecimentos/rascunho/${sugestaoId}`);
 
 export const apagarConhecimento = (id: string): Promise<void> =>
   apiFetch(`/api/assistente/conhecimentos/${id}`, { method: 'DELETE' });

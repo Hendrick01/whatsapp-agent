@@ -1,9 +1,14 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { TipoDeConhecimento } from '@prisma/client';
+import {
+  OrigemDoConhecimento,
+  Prisma,
+  TipoDeConhecimento,
+} from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -13,6 +18,7 @@ import {
   limparPalavrasChave,
   problemaNoConhecimento,
 } from './conhecimento';
+import { rascunhoDaCorrecao, RascunhoDeConhecimento } from './correcao';
 
 export interface ConhecimentoPublico {
   id: string;
@@ -21,6 +27,7 @@ export interface ConhecimentoPublico {
   conteudo: string;
   palavrasChave: string[];
   ativo: boolean;
+  origem: OrigemDoConhecimento;
   atualizadoEm: Date;
 }
 
@@ -31,8 +38,11 @@ const CAMPOS = {
   conteudo: true,
   palavrasChave: true,
   ativo: true,
+  origem: true,
   atualizadoEm: true,
 } as const;
+
+const JA_ENSINADA = 'Essa correção já virou conhecimento';
 
 /**
  * Cadastro do que a secretária sabe (Lote 6). Administração e supervisão
@@ -79,19 +89,81 @@ export class ConhecimentosService {
       );
     }
 
-    return prisma.conhecimento.create({
-      data: {
-        clinicaId: autor.clinicaId,
-        tipo: dados.tipo as TipoDeConhecimento,
-        titulo: (dados.titulo as string).trim(),
-        conteudo: (dados.conteudo as string).trim(),
-        palavrasChave: limparPalavrasChave(
-          (dados.palavrasChave as string[] | undefined) ?? [],
-        ),
-        ativo: (dados.ativo as boolean | undefined) ?? true,
-      },
-      select: CAMPOS,
+    const sugestaoId = dados.sugestaoId as string | undefined;
+    if (sugestaoId !== undefined) {
+      await this.correcao(autor.clinicaId, sugestaoId);
+    }
+
+    try {
+      return await prisma.conhecimento.create({
+        data: {
+          clinicaId: autor.clinicaId,
+          tipo: dados.tipo as TipoDeConhecimento,
+          titulo: (dados.titulo as string).trim(),
+          conteudo: (dados.conteudo as string).trim(),
+          palavrasChave: limparPalavrasChave(
+            (dados.palavrasChave as string[] | undefined) ?? [],
+          ),
+          ativo: (dados.ativo as boolean | undefined) ?? true,
+          origem: sugestaoId
+            ? OrigemDoConhecimento.CORRECAO
+            : OrigemDoConhecimento.MANUAL,
+          sugestaoId: sugestaoId ?? null,
+        },
+        select: CAMPOS,
+      });
+    } catch (erro) {
+      // Duas pessoas ensinando a mesma correção ao mesmo tempo.
+      if (
+        erro instanceof Prisma.PrismaClientKnownRequestError &&
+        erro.code === 'P2002'
+      ) {
+        throw new ConflictException(JA_ENSINADA);
+      }
+      throw erro;
+    }
+  }
+
+  /**
+   * Rascunho do "Ensinar isso": a pergunta do cliente e a resposta da equipe,
+   * sem dado do cliente. Não grava nada.
+   */
+  async rascunho(
+    autor: UsuarioAutenticado,
+    sugestaoId: string,
+  ): Promise<RascunhoDeConhecimento> {
+    const sugestao = await this.correcao(autor.clinicaId, sugestaoId);
+
+    return rascunhoDaCorrecao({
+      pergunta: sugestao.mensagem.texto,
+      resposta: sugestao.respostaDoAtendente,
+      nomeDoCliente: sugestao.conversa.cliente.nome,
     });
+  }
+
+  /** A sugestão existe, a equipe já respondeu e ninguém ensinou ainda. */
+  private async correcao(clinicaId: string, sugestaoId: string) {
+    const sugestao = await this.prisma
+      .paraClinica(clinicaId)
+      .sugestaoDoAssistente.findFirst({
+        where: { id: sugestaoId },
+        select: {
+          respostaDoAtendente: true,
+          conhecimento: { select: { id: true } },
+          mensagem: { select: { texto: true } },
+          conversa: { select: { cliente: { select: { nome: true } } } },
+        },
+      });
+
+    if (!sugestao) throw new NotFoundException('Sugestão não encontrada');
+    if (!sugestao.respostaDoAtendente) {
+      throw new BadRequestException(
+        'A equipe ainda não respondeu essa mensagem',
+      );
+    }
+    if (sugestao.conhecimento) throw new ConflictException(JA_ENSINADA);
+
+    return { ...sugestao, respostaDoAtendente: sugestao.respostaDoAtendente };
   }
 
   async atualizar(

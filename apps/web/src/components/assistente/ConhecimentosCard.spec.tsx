@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../lib/api';
 import type { Conhecimento } from '../../types';
-import { ConhecimentosCard, lerPalavrasChave } from './ConhecimentosCard';
+import {
+  CONHECIMENTOS_ALTERADOS,
+  ConhecimentosCard,
+  lerPalavrasChave,
+} from './ConhecimentosCard';
 
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
@@ -21,6 +25,7 @@ function item(parcial: Partial<Conhecimento> = {}): Conhecimento {
     conteudo: 'Entregamos em até 2 dias úteis.',
     palavrasChave: ['frete', 'envio'],
     ativo: true,
+    origem: 'MANUAL',
     atualizadoEm: '2026-12-09T12:00:00.000Z',
     ...parcial,
   };
@@ -155,6 +160,21 @@ describe('ConhecimentosCard (Lote 6)', () => {
     expect(
       await screen.findByText('O título passou de 80 caracteres'),
     ).toBeInTheDocument();
+  });
+
+  it('mostra o que veio da correcao e recarrega quando algo e ensinado', async () => {
+    vi.mocked(api.listarConhecimentos).mockResolvedValue([
+      item({ origem: 'CORRECAO' }),
+    ]);
+    render(<ConhecimentosCard />);
+
+    expect(await screen.findByText('ensinado na correção')).toBeInTheDocument();
+    expect(api.listarConhecimentos).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event(CONHECIMENTOS_ALTERADOS));
+    await waitFor(() =>
+      expect(api.listarConhecimentos).toHaveBeenCalledTimes(2),
+    );
   });
 
   it('lerPalavrasChave separa por virgula e tira vazias', () => {

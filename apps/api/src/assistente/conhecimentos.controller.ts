@@ -14,6 +14,7 @@ import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
 import { ConhecimentoDto } from './conhecimentos.dto';
+import { RascunhoDeConhecimento } from './correcao';
 import {
   ConhecimentoPublico,
   ConhecimentosService,
@@ -33,6 +34,15 @@ export class ConhecimentosController {
     @UsuarioAtual() autor: UsuarioAutenticado,
   ): Promise<ConhecimentoPublico[]> {
     return this.conhecimentos.listar(autor);
+  }
+
+  /** "Ensinar isso": rascunho a partir da resposta da equipe; não grava. */
+  @Get('rascunho/:sugestaoId')
+  rascunho(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('sugestaoId', ParseUUIDPipe) sugestaoId: string,
+  ): Promise<RascunhoDeConhecimento> {
+    return this.conhecimentos.rascunho(autor, sugestaoId);
   }
 
   @Post()

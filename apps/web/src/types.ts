@@ -693,6 +693,7 @@ export interface Conhecimento {
   conteudo: string;
   palavrasChave: string[];
   ativo: boolean;
+  origem: 'MANUAL' | 'CORRECAO' | 'FATO_ANTIGO';
   atualizadoEm: string;
 }
 
@@ -702,6 +703,17 @@ export interface DadosDoConhecimento {
   conteudo?: string;
   palavrasChave?: string[];
   ativo?: boolean;
+  /** Só na criação, pelo "Ensinar isso". */
+  sugestaoId?: string;
+}
+
+/** "Ensinar isso": a resposta da equipe, sem dado do cliente, para revisar. */
+export interface RascunhoDeConhecimento {
+  tipo: TipoDeConhecimento;
+  titulo: string;
+  conteudo: string;
+  palavrasChave: string[];
+  avisos: string[];
 }
 
 /** Como a equipe quer que a secretária atenda (Lote 6). */
@@ -750,5 +762,7 @@ export interface ComparacaoDoAssistente {
     perguntaDoPaciente: string | null;
     respostaDoAtendente: string | null;
     duracaoMs: number;
+    /** Lote 6: a resposta da equipe já virou conhecimento. */
+    conhecimentoId: string | null;
   })[];
 }

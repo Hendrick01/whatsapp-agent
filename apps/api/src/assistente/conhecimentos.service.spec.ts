@@ -59,6 +59,8 @@ describe('ConhecimentosService (Lote 6)', () => {
           conteudo: 'Troca em até 30 dias.',
           palavrasChave: ['devolucao', 'trocar'],
           ativo: true,
+          origem: 'MANUAL',
+          sugestaoId: null,
         },
       }),
     );

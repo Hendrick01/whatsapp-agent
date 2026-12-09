@@ -45,7 +45,12 @@ export interface DadosDoConhecimento {
   conteudo?: unknown;
   palavrasChave?: unknown;
   ativo?: unknown;
+  /** Só na criação, pelo "Ensinar isso". */
+  sugestaoId?: unknown;
 }
+
+/** Marcas que o rascunho do "Ensinar isso" põe no lugar de dado do cliente. */
+export const MARCAS_DE_DADO = /\[(?:nome do cliente|número|e-mail)\]/;
 
 const ehTipo = (valor: unknown): valor is TipoDeConhecimento =>
   typeof valor === 'string' && (NOMES_DOS_TIPOS as string[]).includes(valor);
@@ -103,6 +108,17 @@ export function problemaNoConhecimento(
 
   if (dados.ativo !== undefined && typeof dados.ativo !== 'boolean') {
     return 'Informe "ativo" como verdadeiro ou falso';
+  }
+
+  if (dados.sugestaoId !== undefined && typeof dados.sugestaoId !== 'string') {
+    return 'Sugestão inválida';
+  }
+
+  const textos = [dados.titulo, dados.conteudo, dados.palavrasChave]
+    .flat()
+    .filter((texto): texto is string => typeof texto === 'string');
+  if (textos.some((texto) => MARCAS_DE_DADO.test(texto))) {
+    return 'Troque ou apague as marcas entre colchetes, como [nome do cliente]: o que fica aqui vale para todos os clientes';
   }
 
   return null;

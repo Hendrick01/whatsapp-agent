@@ -78,6 +78,8 @@ export interface Comparacao {
     perguntaDoPaciente: string | null;
     respostaDoAtendente: string | null;
     duracaoMs: number;
+    /** Lote 6: a resposta da equipe já virou conhecimento. */
+    conhecimentoId: string | null;
   })[];
 }
 
@@ -559,7 +561,10 @@ export class AssistenteService {
           where: noPeriodo,
           orderBy: { criadoEm: 'desc' },
           take: 30,
-          include: { mensagem: { select: { texto: true } } },
+          include: {
+            mensagem: { select: { texto: true } },
+            conhecimento: { select: { id: true } },
+          },
         }),
       ]);
 
@@ -571,6 +576,7 @@ export class AssistenteService {
         perguntaDoPaciente: item.mensagem.texto,
         respostaDoAtendente: item.respostaDoAtendente,
         duracaoMs: item.duracaoMs,
+        conhecimentoId: item.conhecimento?.id ?? null,
       })),
     };
   }

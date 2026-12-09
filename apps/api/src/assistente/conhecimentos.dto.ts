@@ -4,6 +4,7 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  IsUUID,
 } from 'class-validator';
 import { NOMES_DOS_TIPOS } from './conhecimento';
 
@@ -32,4 +33,9 @@ export class ConhecimentoDto {
   @IsOptional()
   @IsBoolean()
   ativo?: boolean;
+
+  /** Só na criação: a sugestão cuja resposta da equipe virou este item. */
+  @IsOptional()
+  @IsUUID()
+  sugestaoId?: string;
 }

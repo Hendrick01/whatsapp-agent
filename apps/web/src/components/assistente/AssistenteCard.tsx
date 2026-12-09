@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as api from '../../lib/api';
+import { EnsinarIsso } from './EnsinarIsso';
 import { ApiError } from '../../lib/api';
 import type {
   AssuntoDoAssistente,
@@ -338,6 +339,31 @@ export function AssistenteCard() {
                     ? 'respondido sozinho com o arquivo de fatos'
                     : (item.respostaDoAtendente ?? 'sem resposta ainda')}
                 </p>
+                {!item.enviadaSozinha &&
+                  item.respostaDoAtendente &&
+                  (item.conhecimentoId ? (
+                    <p className="muted">
+                      A resposta da equipe já virou conhecimento.
+                    </p>
+                  ) : (
+                    <EnsinarIsso
+                      sugestaoId={item.id}
+                      aoEnsinar={(conhecimentoId) =>
+                        setComparacao((atual) =>
+                          atual
+                            ? {
+                                ...atual,
+                                itens: atual.itens.map((outro) =>
+                                  outro.id === item.id
+                                    ? { ...outro, conhecimentoId }
+                                    : outro,
+                                ),
+                              }
+                            : atual,
+                        )
+                      }
+                    />
+                  ))}
                 <p className="muted">
                   {new Date(item.criadoEm).toLocaleString('pt-BR', {
                     dateStyle: 'short',

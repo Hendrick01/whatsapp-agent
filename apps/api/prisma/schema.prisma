@@ -586,6 +586,8 @@ model SugestaoDoAssistente {
   clinica  Clinica  @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
   conversa Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
   mensagem Mensagem @relation(fields: [mensagemId], references: [id], onDelete: Cascade)
+  /// Lote 6: a resposta da equipe a esta sugestao virou conhecimento.
+  conhecimento Conhecimento?
 
   @@index([conversaId, criadoEm])
   @@index([clinicaId, criadoEm])
@@ -973,6 +975,15 @@ enum TipoDeConhecimento {
   OUTRO
 }
 
+/// De onde veio um conhecimento (Lote 6).
+enum OrigemDoConhecimento {
+  MANUAL
+  /// "Ensinar isso": a resposta da equipe a uma sugestao da secretaria.
+  CORRECAO
+  /// Copiado dos quatro fatos fixos do Lote 3, na troca do modo sozinha.
+  FATO_ANTIGO
+}
+
 /// O que a secretaria de IA sabe da empresa (Lote 6). Nada aqui e dado de
 /// cliente: e o que a empresa conta sobre si. Para cada mensagem, so os itens
 /// que tem a ver com ela vao ao modelo (`src/assistente/conhecimento.ts`).
@@ -989,11 +1000,16 @@ model Conhecimento {
   /// "parcelar"). Minusculas e sem acento.
   palavrasChave String[] @default([]) @map("palavras_chave")
   ativo         Boolean  @default(true)
+  origem        OrigemDoConhecimento @default(MANUAL)
+  /// A sugestao corrigida, quando veio do "Ensinar isso". Unica: a mesma
+  /// correcao nao vira dois conhecimentos.
+  sugestaoId    String?  @unique @map("sugestao_id") @db.Uuid
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
-  clinica Clinica @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  clinica  Clinica               @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  sugestao SugestaoDoAssistente? @relation(fields: [sugestaoId], references: [id], onDelete: SetNull)
 
   @@index([clinicaId, ativo])
   @@map("conhecimentos")

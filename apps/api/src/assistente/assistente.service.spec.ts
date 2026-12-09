@@ -529,4 +529,37 @@ describe('AssistenteService (Lote 3)', () => {
     expect(painel.assuntos).toHaveLength(4);
     expect(painel.confirmacoes).toHaveLength(4);
   });
+
+  it('comparacao diz quais respostas da equipe ja viraram conhecimento (Lote 6)', async () => {
+    sugestaoDoAssistente.count.mockResolvedValue(2);
+    sugestaoDoAssistente.findMany.mockResolvedValue([
+      {
+        id: 'sugestao-1',
+        mensagemId: MENSAGEM,
+        modo: 'SOMBRA',
+        texto: 'Vou confirmar com a equipe.',
+        assunto: null,
+        enviadaSozinha: false,
+        motivo: null,
+        usada: false,
+        respondidaEm: new Date(),
+        respostaDoAtendente: 'Aceitamos Pix e cartão.',
+        duracaoMs: 900,
+        criadoEm: new Date(),
+        mensagem: { texto: 'Aceitam cartão?' },
+        conhecimento: { id: 'conhecimento-1' },
+      },
+    ]);
+
+    const { itens } = await service.comparacao(supervisor);
+
+    expect(sugestaoDoAssistente.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: expect.objectContaining({
+          conhecimento: { select: { id: true } },
+        }),
+      }),
+    );
+    expect(itens[0].conhecimentoId).toBe('conhecimento-1');
+  });
 });

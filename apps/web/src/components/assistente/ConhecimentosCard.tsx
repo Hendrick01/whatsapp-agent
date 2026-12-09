@@ -23,6 +23,18 @@ const ROTULO = Object.fromEntries(
   TIPOS.map((t) => [t.valor, t.rotulo]),
 ) as Record<TipoDeConhecimento, string>;
 
+/** Avisa o card que a base mudou fora dele (o "Ensinar isso"). */
+export const CONHECIMENTOS_ALTERADOS = 'secretaria:conhecimentos';
+
+/** Marcas que o rascunho do "Ensinar isso" põe no lugar de dado do cliente. */
+export const MARCAS_DE_DADO = /\[(?:nome do cliente|número|e-mail)\]/;
+
+const ORIGEM: Record<Conhecimento['origem'], string | null> = {
+  MANUAL: null,
+  CORRECAO: 'ensinado na correção',
+  FATO_ANTIGO: 'dos fatos antigos',
+};
+
 const TITULO_MAXIMO = 80;
 const CONTEUDO_MAXIMO = 1500;
 
@@ -63,6 +75,11 @@ export function ConhecimentosCard() {
 
   useEffect(() => {
     void carregar();
+
+    const recarregar = () => void carregar();
+    window.addEventListener(CONHECIMENTOS_ALTERADOS, recarregar);
+    return () =>
+      window.removeEventListener(CONHECIMENTOS_ALTERADOS, recarregar);
   }, [carregar]);
 
   const limpar = () => {
@@ -155,6 +172,9 @@ export function ConhecimentosCard() {
             <div className="template-topo">
               <strong>{item.titulo}</strong>
               <span className="etiqueta">{ROTULO[item.tipo]}</span>
+              {ORIGEM[item.origem] && (
+                <span className="etiqueta">{ORIGEM[item.origem]}</span>
+              )}
               {!item.ativo && <span className="etiqueta">desativado</span>}
             </div>
             <p className="template-texto">{item.conteudo}</p>
