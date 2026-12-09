@@ -33,6 +33,9 @@ export class KanbanController {
     @Param('clienteId', ParseUUIDPipe) clienteId: string,
     @Body() dto: MoverCartaoDto,
   ): Promise<CartaoDoFunil> {
-    return this.kanban.mover(autor, clienteId, dto.statusFunil);
+    return this.kanban.mover(autor, clienteId, dto.statusFunil, {
+      retomarEm: dto.retomarEm,
+      motivoPerda: dto.motivoPerda,
+    });
   }
 }

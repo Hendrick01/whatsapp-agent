@@ -20,6 +20,7 @@ import type {
   CartaoDoFunil,
   ColunaDoFunil,
   DetalheDaConversa,
+  DetalhesDaMudanca,
   ItemDaFila,
   MensagemDoPainel,
   ResumoDeConversa,
@@ -502,10 +503,11 @@ export const listarQuadro = (busca?: string): Promise<ColunaDoFunil[]> =>
 export const moverCartao = (
   clienteId: string,
   statusFunil: StatusFunil,
+  detalhes: DetalhesDaMudanca = {},
 ): Promise<CartaoDoFunil> =>
   apiFetch(`/api/kanban/${clienteId}`, {
     method: 'PATCH',
-    body: JSON.stringify({ statusFunil }),
+    body: JSON.stringify({ statusFunil, ...detalhes }),
   });
 
 // ---------------------------------------------------------------------------

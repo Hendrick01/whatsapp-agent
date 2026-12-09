@@ -69,11 +69,13 @@ describe('AutomacoesService', () => {
     findFirst: jest.fn(),
   };
   const agendamentoEscopado = { update: jest.fn() };
+  const clienteEscopado = { updateMany: jest.fn() };
   const templateMensagem = { findUnique: jest.fn() };
   const mensagem = { create: jest.fn() };
   const escopado = {
     conversa: conversaEscopada,
     agendamento: agendamentoEscopado,
+    cliente: clienteEscopado,
     templateMensagem,
     mensagem,
   };
@@ -85,6 +87,7 @@ describe('AutomacoesService', () => {
   const manutencao = {
     conversa: { findMany: jest.fn() },
     agendamento: { findMany: jest.fn() },
+    cliente: { findMany: jest.fn() },
   };
   const prisma = {
     paraClinica: jest.fn(() => escopado),
@@ -106,6 +109,8 @@ describe('AutomacoesService', () => {
     prisma.paraManutencao.mockReturnValue(manutencao);
     manutencao.conversa.findMany.mockResolvedValue([]);
     manutencao.agendamento.findMany.mockResolvedValue([]);
+    manutencao.cliente.findMany.mockResolvedValue([]);
+    clienteEscopado.updateMany.mockResolvedValue({ count: 1 });
     conversaEscopada.update.mockResolvedValue({});
     conversaEscopada.updateMany.mockResolvedValue({ count: 1 });
     // Horario padrao (seg-sex 08-18, sab 08-12), Sao Paulo.
@@ -259,6 +264,108 @@ describe('AutomacoesService', () => {
         },
         esperaDesde: { not: null },
         alertaSupervisaoEm: null,
+      });
+    });
+  });
+
+  describe('orcamento para retomar (Lote 2)', () => {
+    // AGORA e terca 12:00 em Sao Paulo, com a clinica aberta.
+    const emOrcamento = (parcial: Record<string, unknown> = {}) => ({
+      id: 'cliente-1',
+      clinicaId: CLINICA,
+      nome: 'Marina Alves',
+      telefone: '5511970000101',
+      retomarEm: new Date('2026-08-18T00:00:00.000Z'),
+      conversas: [{ id: 'conversa-1' }],
+      ...parcial,
+    });
+
+    it('no dia combinado, avisa a equipe e deixa nota na conversa', async () => {
+      manutencao.cliente.findMany.mockResolvedValue([emOrcamento()]);
+
+      const resultado = await service.executar(AGORA);
+
+      expect(resultado.RETOMAR_ORCAMENTO).toBe(1);
+      expect(clienteEscopado.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'cliente-1',
+          statusFunil: 'ORCAMENTO',
+          retomarEm: new Date('2026-08-18T00:00:00.000Z'),
+          retomarLembradoEm: null,
+        },
+        data: { retomarLembradoEm: AGORA },
+      });
+      expect(mensagem.create.mock.calls[0][0].data).toMatchObject({
+        conversaId: 'conversa-1',
+        statusEntrega: StatusEntrega.INTERNA,
+        texto:
+          'Automacao: dia de retomar o orcamento (combinado para 18/08/2026).',
+      });
+      expect(realtime.broadcastParaClinica).toHaveBeenCalledWith(
+        CLINICA,
+        'automacao:alerta',
+        expect.objectContaining({
+          regra: 'RETOMAR_ORCAMENTO',
+          conversaId: 'conversa-1',
+          paciente: 'Marina Alves',
+        }),
+      );
+      expect(envio.enviarTemplate).not.toHaveBeenCalled();
+    });
+
+    it('data que ja passou tambem lembra', async () => {
+      manutencao.cliente.findMany.mockResolvedValue([
+        emOrcamento({ retomarEm: new Date('2026-08-10T00:00:00.000Z') }),
+      ]);
+
+      expect((await service.executar(AGORA)).RETOMAR_ORCAMENTO).toBe(1);
+    });
+
+    it('amanha ainda nao e o dia, mesmo ja sendo amanha em UTC', async () => {
+      // 22:30 de terca em Sao Paulo = 01:30 de quarta em UTC.
+      const noite = new Date('2026-08-19T01:30:00.000Z');
+      manutencao.cliente.findMany.mockResolvedValue([
+        emOrcamento({ retomarEm: new Date('2026-08-19T00:00:00.000Z') }),
+      ]);
+
+      expect((await service.executar(noite)).RETOMAR_ORCAMENTO).toBe(0);
+      expect(clienteEscopado.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('com a clinica fechada, espera abrir', async () => {
+      const noite = new Date('2026-08-18T23:30:00.000Z');
+      manutencao.cliente.findMany.mockResolvedValue([emOrcamento()]);
+
+      expect((await service.executar(noite)).RETOMAR_ORCAMENTO).toBe(0);
+      expect(clienteEscopado.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('mudou de coluna ou de data no meio da varredura: nao lembra', async () => {
+      manutencao.cliente.findMany.mockResolvedValue([emOrcamento()]);
+      clienteEscopado.updateMany.mockResolvedValue({ count: 0 });
+
+      expect((await service.executar(AGORA)).RETOMAR_ORCAMENTO).toBe(0);
+      expect(mensagem.create).not.toHaveBeenCalled();
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+    });
+
+    it('sem conversa, so o aviso no painel', async () => {
+      manutencao.cliente.findMany.mockResolvedValue([
+        emOrcamento({ conversas: [] }),
+      ]);
+
+      expect((await service.executar(AGORA)).RETOMAR_ORCAMENTO).toBe(1);
+      expect(mensagem.create).not.toHaveBeenCalled();
+      expect(realtime.broadcastParaClinica).toHaveBeenCalled();
+    });
+
+    it('pede ao banco so quem esta em orcamento e ainda nao foi lembrado', async () => {
+      await service.executar(AGORA);
+
+      expect(manutencao.cliente.findMany.mock.calls[0][0].where).toMatchObject({
+        statusFunil: 'ORCAMENTO',
+        retomarEm: { not: null, lte: new Date('2026-08-19T00:00:00.000Z') },
+        retomarLembradoEm: null,
       });
     });
   });
@@ -539,6 +646,7 @@ describe('regras', () => {
     expect(REGRAS.map((regra) => regra.nome)).toEqual([
       'AVISO_SEM_RESPOSTA',
       'AVISO_SUPERVISAO',
+      'RETOMAR_ORCAMENTO',
       'LEMBRETE_DE_CONSULTA',
       'FOLLOWUP_DE_FALTA',
       'PESQUISA_DE_SATISFACAO',
@@ -551,6 +659,7 @@ describe('regras', () => {
     expect(semTemplate.map((regra) => regra.nome)).toEqual([
       'AVISO_SEM_RESPOSTA',
       'AVISO_SUPERVISAO',
+      'RETOMAR_ORCAMENTO',
     ]);
   });
 });

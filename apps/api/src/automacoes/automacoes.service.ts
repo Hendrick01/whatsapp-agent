@@ -6,10 +6,21 @@ import {
   StatusAprovacaoMeta,
   StatusConversa,
   StatusEntrega,
+  StatusFunil,
   TipoMensagem,
 } from '@prisma/client';
-import { feriadosDaClinica } from '../atendimento/feriados';
-import { horarioDaClinica, minutosUteisEntre } from '../atendimento/horario';
+import {
+  diaLocal,
+  FeriadosDaClinica,
+  feriadosDaClinica,
+} from '../atendimento/feriados';
+import {
+  estaEmHorarioDeAtendimento,
+  FUSO_PADRAO,
+  HorarioAtendimento,
+  horarioDaClinica,
+  minutosUteisEntre,
+} from '../atendimento/horario';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -25,6 +36,7 @@ import {
   parametros,
   primeiroNome,
   minutosEmMs,
+  REGRAS,
 } from './regras';
 
 export type ResultadoDaVarredura = Record<NomeDaRegra, number> & {
@@ -38,9 +50,17 @@ const ESPERANDO_GENTE: StatusConversa[] = [
   StatusConversa.EM_ATENDIMENTO,
 ];
 
+/** O que a varredura precisa saber do relogio de cada clinica. */
+interface CalendarioDaClinica {
+  horario: HorarioAtendimento;
+  fuso: string;
+  feriados: FeriadosDaClinica;
+}
+
 const ZERADO = (): ResultadoDaVarredura => ({
   AVISO_SEM_RESPOSTA: 0,
   AVISO_SUPERVISAO: 0,
+  RETOMAR_ORCAMENTO: 0,
   LEMBRETE_DE_CONSULTA: 0,
   FOLLOWUP_DE_FALTA: 0,
   PESQUISA_DE_SATISFACAO: 0,
@@ -50,7 +70,7 @@ const ZERADO = (): ResultadoDaVarredura => ({
 /**
  * Motor de automacoes (ETP14).
  *
- * Varre o que esta pendente e dispara as quatro regras do plano. Roda para todas
+ * Varre o que esta pendente e dispara as regras de `regras.ts`. Roda para todas
  * as clinicas, como a varredura da fila: e manutencao, nao requisicao de usuario.
  *
  * Duas travas valem para tudo aqui:
@@ -62,7 +82,8 @@ const ZERADO = (): ResultadoDaVarredura => ({
  *     paciente e cifrado (ETP15) e vai como parametro de template pago. Lido
  *     sem a extension, o paciente receberia `enc:v1:...` no lugar do nome.
  *   - **Cada disparo deixa marca no banco** (`lembrete_enviado_em`,
- *     `followup_falta_em`, `pesquisa_enviada_em`, `alerta_sem_resposta_em`). E o
+ *     `followup_falta_em`, `pesquisa_enviada_em`, `alerta_sem_resposta_em`,
+ *     `retomar_lembrado_em`). E o
  *     que impede a varredura seguinte de mandar a mesma mensagem de novo.
  */
 @Injectable()
@@ -106,15 +127,12 @@ export class AutomacoesService {
     this.foraDaVarredura = await this.recursos.clinicasSem('automacoes');
 
     await this.avisarConversasSemResposta(agora, resultado);
+    await this.lembrarOrcamentos(agora, resultado);
     await this.lembrarConsultas(agora, resultado);
     await this.chamarQuemFaltou(agora, resultado);
     await this.pedirAvaliacao(agora, resultado);
 
-    const total =
-      resultado.AVISO_SEM_RESPOSTA +
-      resultado.LEMBRETE_DE_CONSULTA +
-      resultado.FOLLOWUP_DE_FALTA +
-      resultado.PESQUISA_DE_SATISFACAO;
+    const total = REGRAS.reduce((soma, regra) => soma + resultado[regra.nome], 0);
 
     if (total > 0 || resultado.ignorados > 0) {
       this.logger.log(
@@ -241,21 +259,143 @@ export class AutomacoesService {
     clinicaId: string,
     agora: Date,
   ): Promise<(desde: Date) => number> {
+    const { horario, fuso, feriados } =
+      await this.calendarioDaClinica(clinicaId);
+
+    return (desde) => minutosUteisEntre(desde, agora, horario, fuso, feriados);
+  }
+
+  private async calendarioDaClinica(
+    clinicaId: string,
+  ): Promise<CalendarioDaClinica> {
     const clinica = await this.prisma.clinica.findUnique({
       where: { id: clinicaId },
       select: { horarioAtendimento: true, fusoHorario: true, feriados: true },
     });
-    const horario = horarioDaClinica(clinica?.horarioAtendimento);
-    const feriados = feriadosDaClinica(clinica?.feriados);
 
-    return (desde) =>
-      minutosUteisEntre(
-        desde,
-        agora,
-        horario,
-        clinica?.fusoHorario ?? undefined,
-        feriados,
+    return {
+      horario: horarioDaClinica(clinica?.horarioAtendimento),
+      fuso: clinica?.fusoHorario ?? FUSO_PADRAO,
+      feriados: feriadosDaClinica(clinica?.feriados),
+    };
+  }
+
+  /**
+   * Orcamento com dia para retomar (Lote 2, item 14 do comparativo com o
+   * guia): no dia combinado, com a clinica aberta, a equipe e avisada e a
+   * conversa ganha a nota. Interno como o aviso de fila: retomar orcamento e
+   * conversa de gente, e quem escolhe o que dizer (e, fora da janela de 24h,
+   * com qual template) e o atendente.
+   *
+   * Data que ja passou tambem lembra, na primeira varredura com a clinica
+   * aberta. Trocar a data no quadro zera a marca e arma o lembrete de novo.
+   */
+  private async lembrarOrcamentos(
+    agora: Date,
+    resultado: ResultadoDaVarredura,
+  ): Promise<void> {
+    // Nenhum fuso esta um dia inteiro a frente do UTC: o filtro largo so tira
+    // do caminho quem com certeza ainda nao venceu; o dia exato e conferido no
+    // calendario de cada clinica.
+    const amanha = new Date(
+      Date.UTC(
+        agora.getUTCFullYear(),
+        agora.getUTCMonth(),
+        agora.getUTCDate() + 1,
+      ),
+    );
+
+    const vencidos = await this.prisma.paraManutencao().cliente.findMany({
+      where: {
+        ...this.semAsDesligadas(),
+        statusFunil: StatusFunil.ORCAMENTO,
+        retomarEm: { not: null, lte: amanha },
+        retomarLembradoEm: null,
+      },
+      select: {
+        id: true,
+        clinicaId: true,
+        nome: true,
+        telefone: true,
+        retomarEm: true,
+        // A conversa mais recente, aberta ou nao: e onde o historico do
+        // orcamento esta.
+        conversas: {
+          orderBy: { ultimaMensagemEm: 'desc' },
+          take: 1,
+          select: { id: true },
+        },
+      },
+      orderBy: { retomarEm: 'asc' },
+      take: 200,
+    });
+
+    const hojeNaClinica = new Map<string, { hoje: string; aberta: boolean }>();
+
+    for (const cliente of vencidos) {
+      if (!cliente.retomarEm) continue;
+
+      let clinica = hojeNaClinica.get(cliente.clinicaId);
+
+      if (!clinica) {
+        const { horario, fuso, feriados } = await this.calendarioDaClinica(
+          cliente.clinicaId,
+        );
+
+        clinica = {
+          hoje: textoDoDia(diaLocal(agora, fuso)),
+          aberta: estaEmHorarioDeAtendimento(agora, horario, fuso, feriados),
+        };
+        hojeNaClinica.set(cliente.clinicaId, clinica);
+      }
+
+      const dia = cliente.retomarEm.toISOString().slice(0, 10);
+
+      // Lembrete com a clinica fechada cairia para ninguem ver: espera abrir.
+      if (!clinica.aberta || dia > clinica.hoje) continue;
+
+      const prisma = this.prisma.paraClinica(cliente.clinicaId);
+
+      // Confere e marca de uma vez: se alguem mudou a coluna ou a data entre a
+      // leitura e aqui, o lembrete antigo nao sai.
+      const marcados = await prisma.cliente.updateMany({
+        where: {
+          id: cliente.id,
+          statusFunil: StatusFunil.ORCAMENTO,
+          retomarEm: cliente.retomarEm,
+          retomarLembradoEm: null,
+        },
+        data: { retomarLembradoEm: agora },
+      });
+
+      if (marcados.count === 0) continue;
+
+      const conversaId = cliente.conversas[0]?.id;
+      const [ano, mes, diaDoMes] = dia.split('-');
+
+      if (conversaId) {
+        await this.registrarNota(
+          prisma,
+          cliente.clinicaId,
+          conversaId,
+          `Automacao: dia de retomar o orcamento (combinado para ${diaDoMes}/${mes}/${ano}).`,
+        );
+      }
+
+      this.realtime.broadcastParaClinica(
+        cliente.clinicaId,
+        'automacao:alerta',
+        {
+          regra: 'RETOMAR_ORCAMENTO',
+          conversaId,
+          clienteId: cliente.id,
+          paciente: cliente.nome ?? cliente.telefone,
+          retomarEm: dia,
+        },
       );
+
+      resultado.RETOMAR_ORCAMENTO += 1;
+    }
   }
 
   /** "Paciente agendou -> criar lembrete" (ETP14). */
@@ -478,6 +618,12 @@ export class AutomacoesService {
       },
     });
   }
+}
+
+function textoDoDia(dia: { ano: number; mes: number; dia: number }): string {
+  const dois = (numero: number): string => String(numero).padStart(2, '0');
+
+  return `${dia.ano}-${dois(dia.mes)}-${dois(dia.dia)}`;
 }
 
 function formatar(data: Date): string {

@@ -335,6 +335,33 @@ async function main(): Promise<void> {
     'mudanca de coluna fica registrada no historico da conversa',
   );
 
+  console.log('\norcamento e perda (Lote 2):');
+  const comData = await chamar<{ retomarEm: string | null }>(
+    ana,
+    'PATCH',
+    `/kanban/${cliente.id}`,
+    { statusFunil: 'ORCAMENTO', retomarEm: '2030-01-15' },
+  );
+  conferir(
+    comData.status === 200 && comData.corpo.retomarEm === '2030-01-15',
+    `orcamento guarda o dia de retomar (${comData.status})`,
+  );
+  const dataTorta = await chamar(ana, 'PATCH', `/kanban/${cliente.id}`, {
+    statusFunil: 'ORCAMENTO',
+    retomarEm: '15/01/2030',
+  });
+  conferir(
+    dataTorta.status === 400,
+    `dia fora do formato AAAA-MM-DD e recusado (${dataTorta.status})`,
+  );
+  const semMotivo = await chamar(ana, 'PATCH', `/kanban/${cliente.id}`, {
+    statusFunil: 'PERDIDO',
+  });
+  conferir(
+    semMotivo.status === 400,
+    `perda sem motivo e recusada (${semMotivo.status})`,
+  );
+
   const statusInvalido = await chamar(ana, 'PATCH', `/kanban/${cliente.id}`, {
     statusFunil: 'INVENTADO',
   });

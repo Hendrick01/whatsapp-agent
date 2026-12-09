@@ -57,6 +57,17 @@ enum StatusFunil {
   PERDIDO
 }
 
+/// Por que o lead foi perdido (Lote 2). Lista curta de proposito: e o que
+/// permite somar no resumo; o detalhe vai na nota do historico.
+enum MotivoPerda {
+  PRECO
+  PAGAMENTO
+  OUTRA_CLINICA
+  PAROU_DE_RESPONDER
+  DESISTIU
+  OUTRO
+}
+
 /// Estado da conversa na fila da ETP8.
 enum StatusConversa {
   /// Passou pela triagem do bot e espera alguem assumir.
@@ -376,6 +387,14 @@ model Cliente {
   /// Tratamento de interesse, preenchido pela triagem da ETP11.
   tratamento  String?
   statusFunil StatusFunil @default(NOVO_LEAD) @map("status_funil")
+  /// Orcamento (Lote 2): dia combinado para retomar o contato, no calendario
+  /// da clinica. So vale enquanto o cliente esta em ORCAMENTO.
+  retomarEm         DateTime?    @map("retomar_em") @db.Date
+  /// Quando o lembrete do dia saiu, para nao repetir.
+  retomarLembradoEm DateTime?    @map("retomar_lembrado_em")
+  /// Motivo e momento da perda (Lote 2). So valem em PERDIDO.
+  motivoPerda       MotivoPerda? @map("motivo_perda")
+  perdidoEm         DateTime?    @map("perdido_em")
 
   /// Cidade do paciente, para o "leads por cidade" da ETP12. Preenchida pelo
   /// atendente no painel; quando vazia, a metrica estima pelo DDD do telefone.
@@ -420,6 +439,9 @@ model Cliente {
   // cadastro na retencao (ETP15) — os dois filtram faixa de `criadoEm`.
   @@index([clinicaId, criadoEm])
   @@index([clinicaId, campanhaId])
+  // Lembrete do orcamento (Lote 2): a varredura procura, em todas as clinicas,
+  // quem esta em ORCAMENTO com data vencida.
+  @@index([statusFunil, retomarEm])
   @@map("clientes")
 }
 

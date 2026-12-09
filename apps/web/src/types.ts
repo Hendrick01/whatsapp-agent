@@ -319,6 +319,23 @@ export interface ItemDaFila {
 // Kanban do funil (ETP7)
 // ---------------------------------------------------------------------------
 
+/** Por que o lead foi perdido (Lote 2). */
+export type MotivoPerda =
+  | 'PRECO'
+  | 'PAGAMENTO'
+  | 'OUTRA_CLINICA'
+  | 'PAROU_DE_RESPONDER'
+  | 'DESISTIU'
+  | 'OUTRO';
+
+/** O que acompanha a mudança de coluna (Lote 2). */
+export interface DetalhesDaMudanca {
+  /** `AAAA-MM-DD`; `null` limpa. Só em Orçamento. */
+  retomarEm?: string | null;
+  /** Obrigatório indo para Perdido. */
+  motivoPerda?: MotivoPerda;
+}
+
 export interface CartaoDoFunil {
   clienteId: string;
   nome: string | null;
@@ -329,6 +346,10 @@ export interface CartaoDoFunil {
   conversaId: string | null;
   statusConversa: StatusConversa | null;
   atendenteId: string | null;
+  /** Orçamento: dia combinado para retomar o contato, `AAAA-MM-DD`. */
+  retomarEm: string | null;
+  /** Só em Perdido. */
+  motivoPerda: MotivoPerda | null;
 }
 
 export interface ColunaDoFunil {

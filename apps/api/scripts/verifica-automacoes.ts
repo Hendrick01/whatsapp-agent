@@ -14,6 +14,7 @@ import {
   StatusAgendamento,
   StatusAprovacaoMeta,
   StatusConversa,
+  StatusFunil,
 } from '@prisma/client';
 import { abrir } from './cripto';
 
@@ -34,6 +35,7 @@ const conferir = (condicao: boolean, mensagem: string): void =>
 interface Resultado {
   AVISO_SEM_RESPOSTA: number;
   AVISO_SUPERVISAO: number;
+  RETOMAR_ORCAMENTO: number;
   LEMBRETE_DE_CONSULTA: number;
   FOLLOWUP_DE_FALTA: number;
   PESQUISA_DE_SATISFACAO: number;
@@ -178,6 +180,18 @@ async function main(): Promise<void> {
     }),
   ]);
 
+  // 5) Orcamento combinado para hoje, no calendario da clinica (Lote 2).
+  const hoje = new Date().toLocaleDateString('en-CA', {
+    timeZone: clinica.fusoHorario ?? 'America/Sao_Paulo',
+  });
+  await prisma.cliente.update({
+    where: { id: paciente.id },
+    data: {
+      statusFunil: StatusFunil.ORCAMENTO,
+      retomarEm: new Date(`${hoje}T00:00:00.000Z`),
+    },
+  });
+
   console.log('primeira varredura:');
   const primeira = await executarVarredura(token);
 
@@ -196,6 +210,10 @@ async function main(): Promise<void> {
   conferir(
     primeira.PESQUISA_DE_SATISFACAO >= 1,
     `atendimento de ontem gerou pesquisa (${primeira.PESQUISA_DE_SATISFACAO})`,
+  );
+  conferir(
+    primeira.RETOMAR_ORCAMENTO >= 1,
+    `orcamento combinado para hoje avisou a equipe (${primeira.RETOMAR_ORCAMENTO})`,
   );
 
   console.log('\nmarcas no banco:');
@@ -244,6 +262,7 @@ async function main(): Promise<void> {
   conferir(
     segunda.AVISO_SEM_RESPOSTA === 0 &&
       segunda.AVISO_SUPERVISAO === 0 &&
+      segunda.RETOMAR_ORCAMENTO === 0 &&
       segunda.LEMBRETE_DE_CONSULTA === 0 &&
       segunda.FOLLOWUP_DE_FALTA === 0 &&
       segunda.PESQUISA_DE_SATISFACAO === 0,
@@ -327,8 +346,8 @@ async function main(): Promise<void> {
     regras: { nome: string; template: string | null }[];
   };
   conferir(
-    corpo.regras.length === 5 && corpo.ativas === true,
-    `a clinica consegue ver as cinco regras ativas (${corpo.regras.length})`,
+    corpo.regras.length === 6 && corpo.ativas === true,
+    `a clinica consegue ver as seis regras ativas (${corpo.regras.length})`,
   );
 
   console.log('\nlimpeza:');

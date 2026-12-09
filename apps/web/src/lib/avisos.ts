@@ -47,6 +47,7 @@ interface PayloadFila {
 
 interface PayloadAlerta {
   conversaId?: string;
+  clienteId?: string;
   regra?: string;
   paciente?: string;
   esperaMin?: number;
@@ -147,6 +148,8 @@ function daTransferencia(
  * mundo de novo seria repetir o alarme que ja foi ignorado.
  */
 function doAlerta(payload: PayloadAlerta, papel?: string): Aviso | null {
+  if (payload.regra === 'RETOMAR_ORCAMENTO') return doOrcamento(payload);
+
   const supervisao = payload.regra === 'AVISO_SUPERVISAO';
 
   if (payload.regra !== 'AVISO_SEM_RESPOSTA' && !supervisao) return null;
@@ -161,6 +164,19 @@ function doAlerta(payload: PayloadAlerta, papel?: string): Aviso | null {
       : 'Paciente esperando sem resposta',
     corpo: `${quem} está esperando há ${payload.esperaMin ?? 0} minutos de expediente`,
     tag: `alerta:${payload.conversaId ?? quem}`,
+    conversaId: payload.conversaId,
+  };
+}
+
+/** Dia combinado para retomar um orçamento (Lote 2): vale para toda a equipe. */
+function doOrcamento(payload: PayloadAlerta): Aviso {
+  const quem = payload.paciente?.trim() || 'Um paciente';
+
+  return {
+    tipo: 'ALERTA',
+    titulo: 'Orçamento para retomar hoje',
+    corpo: `${quem}: dia combinado para retomar o contato`,
+    tag: `orcamento:${payload.clienteId ?? quem}`,
     conversaId: payload.conversaId,
   };
 }

@@ -12,6 +12,7 @@
 export type NomeDaRegra =
   | 'AVISO_SEM_RESPOSTA'
   | 'AVISO_SUPERVISAO'
+  | 'RETOMAR_ORCAMENTO'
   | 'LEMBRETE_DE_CONSULTA'
   | 'FOLLOWUP_DE_FALTA'
   | 'PESQUISA_DE_SATISFACAO';
@@ -68,6 +69,13 @@ export const REGRAS: Regra[] = [
     descricao: `Se a espera chega a ${MINUTOS_ATE_SUPERVISAO} minutos de expediente, avisa a supervisao`,
     template: null,
     minutos: MINUTOS_ATE_SUPERVISAO,
+  },
+  {
+    nome: 'RETOMAR_ORCAMENTO',
+    descricao:
+      'No dia combinado para retomar um orcamento, avisa a equipe durante o expediente',
+    template: null,
+    minutos: 0,
   },
   {
     nome: 'LEMBRETE_DE_CONSULTA',

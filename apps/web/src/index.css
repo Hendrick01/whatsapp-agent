@@ -978,6 +978,59 @@ audio.anexo {
   margin: 0.2rem 0 0.45rem;
 }
 
+/* Lote 2: o detalhe que a mudanca para Orcamento ou Perdido pede. */
+.kanban-detalhe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--raio-m);
+  font-size: 0.85rem;
+}
+
+.kanban-detalhe label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+}
+
+.kanban-detalhe input,
+.kanban-detalhe select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--raio-s);
+  color: var(--text);
+  padding: 0.25rem 0.4rem;
+}
+
+.kanban-retomar {
+  display: block;
+  margin: 0 0 0.45rem;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.kanban-retomar.vencido {
+  color: var(--atencao);
+  font-weight: 600;
+}
+
+.kanban-motivo {
+  margin: 0 0 0.45rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 .kanban-cartao-acoes {
   display: flex;
   align-items: center;
