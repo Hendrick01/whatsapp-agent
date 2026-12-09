@@ -1,9 +1,10 @@
 import {
   ArgumentsHost,
   ForbiddenException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { PapelUsuario } from '@prisma/client';
+import { PapelUsuario, Prisma } from '@prisma/client';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { AuditoriaExceptionFilter } from './auditoria.filter';
 import { AuditoriaService } from './auditoria.service';
@@ -121,5 +122,58 @@ describe('AuditoriaExceptionFilter (ETP15)', () => {
     );
 
     expect(superCatch).toHaveBeenCalled();
+  });
+
+  describe('Postgres fora do ar (Lote 4)', () => {
+    const queda = () =>
+      new Prisma.PrismaClientKnownRequestError("Can't reach database server", {
+        code: 'P1001',
+        clientVersion: '6.19.3',
+      });
+
+    function hostComResposta() {
+      const resposta = { setHeader: jest.fn() };
+      const base = host({ usuario: ana, method: 'GET', path: '/api/conversas' });
+      return {
+        resposta,
+        host: {
+          ...base,
+          switchToHttp: () => ({
+            ...base.switchToHttp(),
+            getResponse: () => resposta,
+          }),
+        } as unknown as ArgumentsHost,
+      };
+    }
+
+    it('vira 503 com Retry-After, em vez de 500', () => {
+      const { resposta, host: h } = hostComResposta();
+
+      filtro.catch(queda(), h);
+
+      const [enviada] = superCatch.mock.calls[0] as [unknown];
+      expect(enviada).toBeInstanceOf(ServiceUnavailableException);
+      expect(resposta.setHeader).toHaveBeenCalledWith('Retry-After', '5');
+    });
+
+    it('nao tenta gravar na trilha, que mora no banco que caiu', () => {
+      filtro.catch(queda(), hostComResposta().host);
+
+      expect(auditoria.registrar).not.toHaveBeenCalled();
+    });
+
+    it('erro de pedido do Prisma continua indo para a trilha como 500', () => {
+      const duplicado = new Prisma.PrismaClientKnownRequestError('unique', {
+        code: 'P2002',
+        clientVersion: '6.19.3',
+      });
+
+      filtro.catch(duplicado, hostComResposta().host);
+
+      expect(superCatch.mock.calls[0][0]).toBe(duplicado);
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({ statusHttp: 500 }),
+      );
+    });
   });
 });
