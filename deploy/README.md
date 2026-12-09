@@ -430,6 +430,33 @@ envio ja era desde a Fase 6. Isso so muda quando o numero da ETP2 existir.
 **Envio de midia pelo atendente continua fora**: o atendente responde texto e
 template. Entra quando houver numero real para testar.
 
+## Conferir a configuracao na Meta (Lote 1)
+
+Antes de por uma clinica no ar, e sempre que uma mensagem "nao chegar":
+
+```bash
+docker compose exec api npm run meta:conferir -w @whatsapp-agent/api
+```
+
+So le (GET), nao muda nada na Meta nem no banco. Para cada clinica ativa com
+numero da Meta — e para os ids `META_*` do ambiente, se nenhuma clinica usar o
+mesmo numero — confere:
+
+- **token** (codigo 190 = vencido: gere um token permanente de System User);
+- **numero**: nome verificado, qualidade (fora de GREEN e aviso);
+- **WABA e moeda**: os precos `META_PRECO_*` do custo no dashboard sao em
+  reais; WABA cobrada em outra moeda gera aviso;
+- **numero dentro da WABA** e **app inscrito** no webhook da WABA;
+- **templates**: o que esta no painel e nao existe na Meta (erro se ja estiver
+  como aprovado) e status divergente.
+
+Os **campos assinados** do webhook ficam no app, fora do alcance do token da
+WABA: confira no painel do app que `messages`, `message_template_status_update`
+e `template_category_update` estao marcados. Sem o ultimo, a reclassificacao de
+categoria (que muda o preco do template) nao chega.
+
+O token nunca e impresso. Sai com codigo 1 se algum item der erro.
+
 ## Decisoes que este deploy assume
 
 - **Nada e publicado no host alem do Nginx.** Um Postgres exposto na internet e
