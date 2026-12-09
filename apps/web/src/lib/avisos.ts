@@ -155,7 +155,7 @@ function doAlerta(payload: PayloadAlerta, papel?: string): Aviso | null {
   if (payload.regra !== 'AVISO_SEM_RESPOSTA' && !supervisao) return null;
   if (supervisao && papel !== 'ADMIN' && papel !== 'SUPERVISOR') return null;
 
-  const quem = payload.paciente?.trim() || 'Um paciente';
+  const quem = payload.paciente?.trim() || 'Um cliente';
 
   return {
     tipo: 'ALERTA',
@@ -170,7 +170,7 @@ function doAlerta(payload: PayloadAlerta, papel?: string): Aviso | null {
 
 /** Dia combinado para retomar um orçamento (Lote 2): vale para toda a equipe. */
 function doOrcamento(payload: PayloadAlerta): Aviso {
-  const quem = payload.paciente?.trim() || 'Um paciente';
+  const quem = payload.paciente?.trim() || 'Um cliente';
 
   return {
     tipo: 'ALERTA',

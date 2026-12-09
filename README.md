@@ -35,15 +35,17 @@ Pré-requisitos: Docker + Docker Compose v2.
 ```bash
 cp .env.example .env      # já vem com defaults de desenvolvimento
 docker compose up --build
-docker compose exec api npm run seed -w @whatsapp-agent/api   # cria clínica + admin
+docker compose exec api npm run seed -w @whatsapp-agent/api   # cria empresa + admin
 ```
 
-O seed cria a clínica inicial, o usuário administrador
+O seed cria a empresa inicial ("Empresa Modelo", ou o nome de
+`SEED_CLINICA_NOME`), o usuário administrador
 (`admin@clinica.local` / `admin12345` por padrão — troque em `.env`) e os dados
-de base do domínio: a campanha "Orgânico" (default da ETP10), as seis tags da
+de base do domínio: a campanha "Orgânico" (default da ETP10), as cinco tags da
 ETP4 e os quatro templates que as automações da ETP14 precisam. É idempotente:
 rodar de novo não duplica nada, não sobrescreve senha e não desfaz ajustes
-feitos nos templates.
+feitos nos templates. Sem `SEED_CLINICA_NOME`, ele reaproveita a primeira
+empresa que já existir, em vez de criar outra.
 
 - Painel: <http://localhost:5173>
 - API: <http://localhost:3000/api>
@@ -96,7 +98,7 @@ npm run dev -w @whatsapp-agent/web
 ```
 apps/api                   backend NestJS
   prisma/schema.prisma     schema completo do domínio (ETP4)
-  prisma/seed.ts           clínica inicial, admin, campanha orgânica, tags e templates
+  prisma/seed.ts           empresa inicial, admin, campanha orgânica, tags e templates
   scripts/verifica-tenant.ts  prova o isolamento por clínica contra o Postgres
   scripts/simula-webhook.ts   simula o webhook da Meta (assinado) ponta a ponta
   scripts/reprocessa-pendentes.ts  retoma eventos cuja identificação falhou
