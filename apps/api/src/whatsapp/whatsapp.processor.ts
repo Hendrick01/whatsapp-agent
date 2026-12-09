@@ -16,6 +16,7 @@ import {
   EventoWebhookSerializado,
   statusSubstituiveis,
 } from './payload';
+import { mascararTelefone } from '../logs/mascarar';
 
 export interface ResultadoProcessamento {
   duplicado: boolean;
@@ -276,7 +277,9 @@ export class WhatsappProcessor extends WorkerHost {
   ): void {
     if (evento.tipo === 'MENSAGEM_RECEBIDA') {
       this.logger.log(
-        `Mensagem ${evento.tipoMensagem} de ${evento.telefone} registrada (evento ${eventoId})`,
+        `Mensagem ${evento.tipoMensagem} de ${mascararTelefone(
+          evento.telefone,
+        )} registrada (evento ${eventoId})`,
       );
 
       this.realtime.broadcastParaClinica(clinicaId, 'whatsapp:mensagem-recebida', {
