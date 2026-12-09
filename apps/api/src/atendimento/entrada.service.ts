@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { StatusConversa } from '@prisma/client';
+import { StatusConversa, TipoMensagem } from '@prisma/client';
+import { AssistenteFilaService } from '../assistente/assistente-fila.service';
 import { primeiroNomeDoAtendente } from '../conversas/assinatura';
 import { FilaService } from '../fila/fila.service';
 import { MidiaQueueService } from '../midia/midia-queue.service';
@@ -41,6 +42,7 @@ export class EntradaService {
     private readonly midia: MidiaQueueService,
     private readonly envio: EnvioService,
     private readonly roteiro: RoteiroService,
+    private readonly assistente: AssistenteFilaService,
   ) {}
 
   async processarMensagem(
@@ -93,6 +95,21 @@ export class EntradaService {
         identificacao.statusConversa === StatusConversa.AGUARDANDO
       ) {
         await this.avisarRetorno(clinicaId, identificacao);
+      }
+
+      // Assistente de IA (Lote 3): so texto, e so depois da triagem. Liga
+      // por clinica; desligado, nem enfileira.
+      if (
+        identificacao.mensagemId &&
+        evento.tipoMensagem === TipoMensagem.TEXTO &&
+        (identificacao.statusConversa === StatusConversa.AGUARDANDO ||
+          identificacao.statusConversa === StatusConversa.EM_ATENDIMENTO)
+      ) {
+        await this.assistente.enfileirarSeLigado({
+          clinicaId,
+          conversaId: identificacao.conversaId,
+          mensagemId: identificacao.mensagemId,
+        });
       }
 
       return { identificacao };

@@ -50,6 +50,11 @@ export class ResponderDto {
   @MinLength(1)
   @MaxLength(4096)
   texto!: string;
+
+  /** Sugestao do assistente que o atendente usou (Lote 3). */
+  @IsOptional()
+  @IsUUID()
+  sugestaoId?: string;
 }
 
 /** Campos de texto do upload de midia (Lote 2). O arquivo vem em `arquivo`. */

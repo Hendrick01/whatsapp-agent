@@ -1,0 +1,448 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  PapelUsuario,
+  Prisma,
+  RemetenteMensagem,
+  StatusConversa,
+  StatusEntrega,
+} from '@prisma/client';
+import { UsuarioAutenticado } from '../auth/auth.types';
+import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { ROTEIRO_PADRAO } from '../roteiro/roteiro';
+import { RoteiroService } from '../roteiro/roteiro.service';
+import { EnvioService } from '../whatsapp/envio.service';
+import { NOMES_DAS_CONFIRMACOES } from './assistente';
+import { AssistenteService } from './assistente.service';
+import { ModeloClient } from './modelo.client';
+
+const CLINICA = 'clinica-1';
+const CONVERSA = 'conversa-1';
+const MENSAGEM = 'mensagem-9';
+
+const admin: UsuarioAutenticado = {
+  id: 'admin-1',
+  clinicaId: CLINICA,
+  papel: PapelUsuario.ADMIN,
+  email: 'admin@clinica.local',
+};
+const supervisor: UsuarioAutenticado = {
+  ...admin,
+  id: 'sup-1',
+  papel: PapelUsuario.SUPERVISOR,
+};
+
+const CONFIRMADA = {
+  usuarioId: 'admin-1',
+  em: '2026-12-09T10:00:00.000Z',
+};
+
+const FATOS = {
+  endereco: 'Rua das Flores, 100.',
+  horario: '',
+  convenios: '',
+  pagamento: '',
+};
+
+const respostaDoModelo = (parcial: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    resposta: 'Ficamos na Rua das Flores, 100.',
+    assunto: 'endereco',
+    variosAssuntos: false,
+    saude: false,
+    ...parcial,
+  });
+
+describe('AssistenteService (Lote 3)', () => {
+  const conversa = { findUnique: jest.fn() };
+  const mensagem = {
+    findFirst: jest.fn(),
+    findMany: jest.fn(),
+    create: jest.fn(),
+  };
+  const sugestaoDoAssistente = {
+    findUnique: jest.fn(),
+    findFirst: jest.fn(),
+    findMany: jest.fn(),
+    count: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+  };
+  const usuario = { findUnique: jest.fn() };
+  const escopado = { conversa, mensagem, sugestaoDoAssistente, usuario };
+  const prisma = {
+    paraClinica: jest.fn(() => escopado),
+    clinica: {
+      findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      update: jest.fn(),
+    },
+  };
+  const modelo = {
+    configurado: true,
+    descricao: 'qwen',
+    conversar: jest.fn(),
+  };
+  const roteiro = { doBot: jest.fn() };
+  const envio = { enviarTexto: jest.fn() };
+  const realtime = { broadcastParaClinica: jest.fn() };
+
+  let service: AssistenteService;
+
+  const comModo = (modo: string, fatos = FATOS) =>
+    prisma.clinica.findUnique.mockResolvedValue({
+      assistente: { modo, fatos, confirmacao: CONFIRMADA },
+    });
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    modelo.configurado = true;
+    prisma.paraClinica.mockReturnValue(escopado);
+    prisma.clinica.findUniqueOrThrow.mockResolvedValue({
+      nome: 'Clínica Sorriso',
+    });
+    comModo('SOMBRA');
+    roteiro.doBot.mockResolvedValue(ROTEIRO_PADRAO);
+    conversa.findUnique.mockResolvedValue({
+      status: StatusConversa.AGUARDANDO,
+      atendenteId: null,
+    });
+    mensagem.findFirst.mockResolvedValue({
+      id: MENSAGEM,
+      texto: 'Qual o endereço de vocês?',
+    });
+    mensagem.findMany.mockResolvedValue([
+      {
+        remetente: RemetenteMensagem.CLIENTE,
+        tipo: 'TEXTO',
+        texto: 'Qual o endereço de vocês? Meu cel 11987654321',
+        statusEntrega: StatusEntrega.ENTREGUE,
+      },
+      {
+        remetente: RemetenteMensagem.SISTEMA,
+        tipo: 'TEXTO',
+        texto: 'Paciente prefere manhã (nota interna)',
+        statusEntrega: StatusEntrega.INTERNA,
+      },
+    ]);
+    sugestaoDoAssistente.findUnique.mockResolvedValue(null);
+    sugestaoDoAssistente.count.mockResolvedValue(0);
+    sugestaoDoAssistente.create.mockResolvedValue({ id: 'sugestao-1' });
+    modelo.conversar.mockResolvedValue(respostaDoModelo());
+    envio.enviarTexto.mockResolvedValue({ waMessageId: 'wamid.X' });
+
+    service = new AssistenteService(
+      prisma as unknown as PrismaService,
+      modelo as unknown as ModeloClient,
+      roteiro as unknown as RoteiroService,
+      envio as unknown as EnvioService,
+      realtime as unknown as RealtimeGateway,
+    );
+  });
+
+  describe('sugerir', () => {
+    it('sombra: guarda a sugestao e nao envia nada ao paciente', async () => {
+      await expect(
+        service.sugerir(CLINICA, CONVERSA, MENSAGEM),
+      ).resolves.toEqual({
+        feita: true,
+        sugestaoId: 'sugestao-1',
+        enviadaSozinha: false,
+      });
+
+      expect(sugestaoDoAssistente.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          clinicaId: CLINICA,
+          conversaId: CONVERSA,
+          mensagemId: MENSAGEM,
+          modo: 'SOMBRA',
+          texto: 'Ficamos na Rua das Flores, 100.',
+          assunto: 'endereco',
+          motivo: null,
+        }),
+      });
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(realtime.broadcastParaClinica).toHaveBeenCalledWith(
+        CLINICA,
+        'assistente:sugestao',
+        expect.objectContaining({ conversaId: CONVERSA }),
+      );
+    });
+
+    it('o modelo nao ve nota interna, nome nem telefone do paciente', async () => {
+      await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      const enviado = JSON.stringify(modelo.conversar.mock.calls[0][0]);
+      expect(enviado).not.toMatch(/nota interna|11987654321/);
+      expect(enviado).toContain('Meu cel [número]');
+      expect(enviado).toContain('Clínica Sorriso');
+    });
+
+    it('sozinha: fato fixo sai do arquivo de fatos, com nota para a equipe', async () => {
+      comModo('SOZINHA');
+
+      await expect(
+        service.sugerir(CLINICA, CONVERSA, MENSAGEM),
+      ).resolves.toEqual({
+        feita: true,
+        sugestaoId: 'sugestao-1',
+        enviadaSozinha: true,
+      });
+
+      expect(envio.enviarTexto).toHaveBeenCalledWith(
+        CLINICA,
+        CONVERSA,
+        'Rua das Flores, 100.',
+        { remetente: RemetenteMensagem.BOT },
+      );
+      expect(sugestaoDoAssistente.update).toHaveBeenCalledWith({
+        where: { id: 'sugestao-1' },
+        data: { enviadaSozinha: true },
+      });
+      expect(mensagem.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          remetente: RemetenteMensagem.SISTEMA,
+          statusEntrega: StatusEntrega.INTERNA,
+          texto: expect.stringContaining('Endereço e como chegar'),
+        }),
+      });
+    });
+
+    it('sozinha: alguem assumiu enquanto o modelo pensava, entao nao envia', async () => {
+      comModo('SOZINHA');
+      conversa.findUnique
+        .mockResolvedValueOnce({
+          status: StatusConversa.AGUARDANDO,
+          atendenteId: null,
+        })
+        .mockResolvedValueOnce({
+          status: StatusConversa.EM_ATENDIMENTO,
+          atendenteId: 'ana',
+        });
+
+      const resultado = await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      expect(resultado).toEqual(
+        expect.objectContaining({ enviadaSozinha: false }),
+      );
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(sugestaoDoAssistente.update).toHaveBeenCalledWith({
+        where: { id: 'sugestao-1' },
+        data: { motivo: 'Conversa com atendente' },
+      });
+    });
+
+    it('sozinha: assunto de saude fica como sugestao, com o motivo', async () => {
+      comModo('SOZINHA');
+      mensagem.findFirst.mockResolvedValue({
+        id: MENSAGEM,
+        texto: 'Qual o endereço? Estou com dor',
+      });
+
+      await service.sugerir(CLINICA, CONVERSA, MENSAGEM);
+
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(sugestaoDoAssistente.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ motivo: 'Assunto de saúde' }),
+      });
+    });
+
+    it('sozinha: falha no envio fica registrada e a sugestao continua', async () => {
+      comModo('SOZINHA');
+      envio.enviarTexto.mockRejectedValue(new Error('Meta fora do ar'));
+
+      await expect(
+        service.sugerir(CLINICA, CONVERSA, MENSAGEM),
+      ).resolves.toEqual(expect.objectContaining({ enviadaSozinha: false }));
+      expect(sugestaoDoAssistente.update).toHaveBeenCalledWith({
+        where: { id: 'sugestao-1' },
+        data: { motivo: 'Falha no envio: Meta fora do ar' },
+      });
+    });
+
+    it.each<[string, () => void, string]>([
+      ['desligado', () => comModo('DESLIGADO'), 'Assistente desligado'],
+      [
+        'sem modelo no servidor',
+        () => {
+          modelo.configurado = false;
+        },
+        'Assistente desligado',
+      ],
+      [
+        'conversa voltou ao bot ou encerrou',
+        () =>
+          conversa.findUnique.mockResolvedValue({
+            status: StatusConversa.ENCERRADA,
+            atendenteId: null,
+          }),
+        'Conversa fora do atendimento',
+      ],
+      [
+        'paciente mandou outra mensagem depois',
+        () =>
+          mensagem.findFirst.mockResolvedValue({
+            id: 'mais-nova',
+            texto: 'oi',
+          }),
+        'Chegou mensagem mais nova',
+      ],
+      [
+        'reprocessamento',
+        () => sugestaoDoAssistente.findUnique.mockResolvedValue({ id: 's' }),
+        'Sugestão já feita',
+      ],
+    ])('%s: nao chama o modelo', async (_, preparar, motivo) => {
+      preparar();
+
+      await expect(
+        service.sugerir(CLINICA, CONVERSA, MENSAGEM),
+      ).resolves.toEqual({ feita: false, motivo });
+      expect(modelo.conversar).not.toHaveBeenCalled();
+    });
+
+    it('dois jobs da mesma mensagem: a unique decide', async () => {
+      sugestaoDoAssistente.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('unique', {
+          code: 'P2002',
+          clientVersion: '6',
+        }),
+      );
+
+      await expect(
+        service.sugerir(CLINICA, CONVERSA, MENSAGEM),
+      ).resolves.toEqual({ feita: false, motivo: 'Sugestão já feita' });
+      expect(realtime.broadcastParaClinica).not.toHaveBeenCalled();
+    });
+
+    it('erro do modelo sobe, para a fila tentar de novo', async () => {
+      modelo.conversar.mockRejectedValue(new Error('O modelo respondeu 503'));
+
+      await expect(
+        service.sugerir(CLINICA, CONVERSA, MENSAGEM),
+      ).rejects.toThrow('503');
+      expect(sugestaoDoAssistente.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('registrarResposta', () => {
+    it('com "Usar esta resposta", marca a sugestao usada', async () => {
+      sugestaoDoAssistente.findFirst.mockResolvedValueOnce({
+        id: 'sugestao-1',
+      });
+
+      await service.registrarResposta(
+        CLINICA,
+        CONVERSA,
+        'Rua A, 100',
+        'sugestao-1',
+      );
+
+      expect(sugestaoDoAssistente.update).toHaveBeenCalledWith({
+        where: { id: 'sugestao-1' },
+        data: {
+          respostaDoAtendente: 'Rua A, 100',
+          respondidaEm: expect.any(Date),
+          usada: true,
+        },
+      });
+    });
+
+    it('sem tocar no botao, liga a resposta a ultima sugestao pendente', async () => {
+      sugestaoDoAssistente.findFirst.mockResolvedValueOnce({
+        id: 'sugestao-2',
+      });
+
+      await service.registrarResposta(CLINICA, CONVERSA, 'Olá!');
+
+      expect(sugestaoDoAssistente.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            conversaId: CONVERSA,
+            respondidaEm: null,
+            enviadaSozinha: false,
+          },
+        }),
+      );
+      expect(sugestaoDoAssistente.update).toHaveBeenCalledWith({
+        where: { id: 'sugestao-2' },
+        data: expect.objectContaining({ usada: false }),
+      });
+    });
+
+    it('falha aqui nao derruba o envio do atendente', async () => {
+      sugestaoDoAssistente.findFirst.mockRejectedValue(new Error('banco'));
+
+      await expect(
+        service.registrarResposta(CLINICA, CONVERSA, 'Olá!'),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('alterar', () => {
+    beforeEach(() => {
+      prisma.clinica.findUnique.mockResolvedValue({ assistente: null });
+    });
+
+    it('administrador liga confirmando os quatro itens, e fica registrado quem', async () => {
+      await service.alterar(admin, {
+        modo: 'SOMBRA',
+        confirmacoes: NOMES_DAS_CONFIRMACOES,
+        fatos: { endereco: '  Rua A  ' },
+      });
+
+      expect(prisma.clinica.update).toHaveBeenCalledWith({
+        where: { id: CLINICA },
+        data: {
+          assistente: {
+            modo: 'SOMBRA',
+            fatos: {
+              endereco: 'Rua A',
+              horario: '',
+              convenios: '',
+              pagamento: '',
+            },
+            confirmacao: { usuarioId: 'admin-1', em: expect.any(String) },
+          },
+        },
+      });
+    });
+
+    it('sem as confirmacoes, recusa', async () => {
+      await expect(
+        service.alterar(admin, { modo: 'SOMBRA' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.clinica.update).not.toHaveBeenCalled();
+    });
+
+    it('supervisao edita fatos, mas nao muda o modo', async () => {
+      await expect(
+        service.alterar(supervisor, {
+          modo: 'SOZINHA',
+          confirmacoes: NOMES_DAS_CONFIRMACOES,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      await service.alterar(supervisor, { fatos: { pagamento: 'Pix' } });
+      expect(prisma.clinica.update).toHaveBeenCalled();
+    });
+  });
+
+  it('painel mostra quem confirmou e se o servidor tem modelo', async () => {
+    comModo('COPILOTO');
+    usuario.findUnique.mockResolvedValue({ nome: 'Dra. Ana' });
+
+    const painel = await service.painel(supervisor);
+
+    expect(painel).toEqual(
+      expect.objectContaining({
+        modo: 'COPILOTO',
+        confirmacao: { por: 'Dra. Ana', em: CONFIRMADA.em },
+        servidor: { configurado: true, modelo: 'qwen' },
+        podeMudarModo: false,
+      }),
+    );
+    expect(painel.assuntos).toHaveLength(4);
+    expect(painel.confirmacoes).toHaveLength(4);
+  });
+});

@@ -1,3 +1,4 @@
+import { AssistenteFilaService } from '../assistente/assistente-fila.service';
 import { EtapaBot, StatusConversa, TipoMensagem } from '@prisma/client';
 import { EventoMensagemRecebida } from '../whatsapp/payload';
 import { FilaService } from '../fila/fila.service';
@@ -26,6 +27,7 @@ function identificacaoCom(
   parcial: Partial<{
     duplicada: boolean;
     statusConversa: StatusConversa;
+    novaConversa: boolean;
   }> = {},
 ) {
   return {
@@ -49,6 +51,7 @@ describe('EntradaService', () => {
   const midia = { enfileirar: jest.fn() };
   const envio = { enviarTexto: jest.fn() };
   const roteiro = { doBot: jest.fn() };
+  const assistente = { enfileirarSeLigado: jest.fn() };
 
   const service = new EntradaService(
     identificacao as unknown as IdentificacaoService,
@@ -57,6 +60,7 @@ describe('EntradaService', () => {
     midia as unknown as MidiaQueueService,
     envio as unknown as EnvioService,
     roteiro as unknown as RoteiroService,
+    assistente as unknown as AssistenteFilaService,
   );
 
   beforeEach(() => {
@@ -233,6 +237,47 @@ describe('EntradaService', () => {
     await service.processarMensagem(CLINICA, evento);
 
     expect(triagem.processar).not.toHaveBeenCalled();
+  });
+
+  describe('assistente de IA (Lote 3)', () => {
+    it.each([StatusConversa.AGUARDANDO, StatusConversa.EM_ATENDIMENTO])(
+      'texto do paciente em conversa %s vai para o assistente',
+      async (statusConversa) => {
+        identificacao.processarMensagem.mockResolvedValue(
+          identificacaoCom({ statusConversa, novaConversa: false }),
+        );
+
+        await service.processarMensagem(CLINICA, evento);
+
+        expect(assistente.enfileirarSeLigado).toHaveBeenCalledWith({
+          clinicaId: CLINICA,
+          conversaId: 'conversa-1',
+          mensagemId: 'mensagem-1',
+        });
+      },
+    );
+
+    it('nem durante a triagem, nem em reentrega, nem com midia', async () => {
+      await service.processarMensagem(CLINICA, evento);
+
+      identificacao.processarMensagem.mockResolvedValue(
+        identificacaoCom({
+          statusConversa: StatusConversa.AGUARDANDO,
+          duplicada: true,
+        }),
+      );
+      await service.processarMensagem(CLINICA, evento);
+
+      identificacao.processarMensagem.mockResolvedValue(
+        identificacaoCom({ statusConversa: StatusConversa.AGUARDANDO }),
+      );
+      await service.processarMensagem(CLINICA, {
+        ...evento,
+        tipoMensagem: TipoMensagem.AUDIO,
+      });
+
+      expect(assistente.enfileirarSeLigado).not.toHaveBeenCalled();
+    });
   });
 
   describe('midia (Fase 15)', () => {

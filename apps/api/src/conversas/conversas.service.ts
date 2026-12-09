@@ -30,6 +30,7 @@ import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { combinaComBusca, JANELA_DE_BUSCA } from '../cripto/busca';
 import { PrismaEscopado } from '../prisma/tenant';
+import { AssistenteService } from '../assistente/assistente.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { RecursosService } from '../recursos/recursos.service';
 import { assinar } from './assinatura';
@@ -131,6 +132,7 @@ export class ConversasService {
     private readonly templates: TemplatesService,
     private readonly recursos: RecursosService,
     private readonly midia: MidiaService,
+    private readonly assistente: AssistenteService,
   ) {}
 
   /**
@@ -294,6 +296,7 @@ export class ConversasService {
     autor: UsuarioAutenticado,
     conversaId: string,
     texto: string,
+    sugestaoId?: string,
   ): Promise<{ mensagemId: string; waMessageId: string }> {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
     const conversa = await this.buscar(prisma, conversaId);
@@ -334,6 +337,15 @@ export class ConversasService {
       where: { waMessageId: resultado.waMessageId },
       select: { id: true },
     });
+
+    // Sem a assinatura: a comparacao e entre o que o assistente e a pessoa
+    // escreveram (Lote 3).
+    await this.assistente.registrarResposta(
+      autor.clinicaId,
+      conversaId,
+      texto,
+      sugestaoId,
+    );
 
     return {
       mensagemId: mensagem?.id ?? '',

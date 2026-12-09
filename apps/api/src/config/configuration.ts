@@ -59,6 +59,18 @@ export interface MidiaConfig {
   tamanhoMaximoBytes: number;
 }
 
+/**
+ * Modelo de IA do assistente (Lote 3). Contrato de chat do OpenAI; a URL e o
+ * endereco completo do POST (`.../v1/chat/completions`). Vazia = assistente
+ * parado em todas as clinicas, qualquer que seja o modo escolhido.
+ */
+export interface IaConfig {
+  url: string;
+  modelo: string;
+  chave: string;
+  tempoLimiteMs: number;
+}
+
 export interface AppConfig {
   env: string;
   port: number;
@@ -71,6 +83,7 @@ export interface AppConfig {
   lgpd: LgpdConfig;
   login: LoginConfig;
   midia: MidiaConfig;
+  ia: IaConfig;
   custoMeta: CustoMetaConfig;
   trustProxy: string;
 }
@@ -129,6 +142,12 @@ export const configuration = (): AppConfig => {
     midia: {
       pasta: env.MIDIA_DIR,
       tamanhoMaximoBytes: env.MIDIA_TAMANHO_MAXIMO_MB * 1024 * 1024,
+    },
+    ia: {
+      url: env.IA_URL,
+      modelo: env.IA_MODELO,
+      chave: env.IA_CHAVE,
+      tempoLimiteMs: env.IA_TEMPO_LIMITE_MS,
     },
     custoMeta: {
       // Chaves iguais as categorias que a Meta manda em `pricing.category`.

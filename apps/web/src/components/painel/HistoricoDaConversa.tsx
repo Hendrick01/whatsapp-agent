@@ -4,6 +4,7 @@ import type {
   MensagemDoPainel,
   RemetenteMensagem,
   RespostaRapida,
+  SugestaoDoAssistente,
 } from '../../types';
 import { Anexo } from './Anexo';
 import { sugestoesDeAtalho } from './atalhos';
@@ -45,15 +46,54 @@ interface Props {
   usuarioId: string;
   enviando: boolean;
   erro: string | null;
-  /** Com arquivo, o texto é a legenda dele (Lote 2). */
-  aoEnviar: (texto: string, arquivo?: File) => void;
+  /**
+   * Com arquivo, o texto é a legenda dele (Lote 2). `sugestaoId`: o texto
+   * veio de "Usar esta resposta" do assistente (Lote 3).
+   */
+  aoEnviar: (texto: string, arquivo?: File, sugestaoId?: string) => void;
   aoAssumir: () => void;
   aoLiberar: () => void;
   /** Recarrega o histórico depois de um envio que não passou por `aoEnviar`. */
   aoEnviarTemplate: () => void;
   /** Respostas prontas da clínica, chamadas com "/" no composer (Lote 2). */
   respostasRapidas?: RespostaRapida[];
+  /** O que o assistente de IA responderia (Lote 3), como nota da equipe. */
+  sugestoesDoAssistente?: SugestaoDoAssistente[];
 }
+
+type ItemDaLinha =
+  | { tipo: 'mensagem'; em: string; mensagem: MensagemDoPainel }
+  | { tipo: 'sugestao'; em: string; sugestao: SugestaoDoAssistente };
+
+/**
+ * Mensagens e sugestões numa linha só, pela hora. A que saiu sozinha fica de
+ * fora: o paciente já recebeu, e a nota de sistema conta que foi o assistente.
+ */
+function linhaDoTempo(
+  mensagens: MensagemDoPainel[],
+  sugestoes: SugestaoDoAssistente[],
+): ItemDaLinha[] {
+  return [
+    ...mensagens.map((mensagem): ItemDaLinha => ({
+      tipo: 'mensagem',
+      em: mensagem.enviadaEm,
+      mensagem,
+    })),
+    ...sugestoes
+      .filter((sugestao) => !sugestao.enviadaSozinha)
+      .map((sugestao): ItemDaLinha => ({
+        tipo: 'sugestao',
+        em: sugestao.criadoEm,
+        sugestao,
+      })),
+  ].sort((a, b) => Date.parse(a.em) - Date.parse(b.em));
+}
+
+const ROTULO_DO_MODO: Record<SugestaoDoAssistente['modo'], string> = {
+  SOMBRA: 'só para a equipe',
+  COPILOTO: 'sugestão',
+  SOZINHA: 'sugestão',
+};
 
 const ladoDe: Record<RemetenteMensagem, string> = {
   CLIENTE: 'recebida',
@@ -94,6 +134,7 @@ export function HistoricoDaConversa({
   aoLiberar,
   aoEnviarTemplate,
   respostasRapidas = [],
+  sugestoesDoAssistente = [],
 }: Props) {
   const [texto, setTexto] = useState('');
   const [destaque, setDestaque] = useState(0);
@@ -101,12 +142,18 @@ export function HistoricoDaConversa({
   const [listaFechada, setListaFechada] = useState(false);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [erroDoArquivo, setErroDoArquivo] = useState<string | null>(null);
+  /** Sugestão do assistente que está no composer (Lote 3). */
+  const [sugestaoEmUso, setSugestaoEmUso] = useState<string | null>(null);
   const fim = useRef<HTMLDivElement>(null);
   const seletorDeArquivo = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fim.current?.scrollIntoView({ block: 'end' });
-  }, [mensagens.length, detalhe?.conversaId]);
+  }, [mensagens.length, sugestoesDoAssistente.length, detalhe?.conversaId]);
+
+  useEffect(() => {
+    setSugestaoEmUso(null);
+  }, [detalhe?.conversaId]);
 
   if (!detalhe) {
     return (
@@ -127,6 +174,7 @@ export function HistoricoDaConversa({
 
   const mudarTexto = (novo: string) => {
     setTexto(novo);
+    if (!novo.trim()) setSugestaoEmUso(null);
     setDestaque(0);
     setListaFechada(false);
   };
@@ -161,10 +209,13 @@ export function HistoricoDaConversa({
     if (arquivo) {
       aoEnviar(conteudo, arquivo);
       tirarArquivo();
+    } else if (sugestaoEmUso) {
+      aoEnviar(conteudo, undefined, sugestaoEmUso);
     } else {
       aoEnviar(conteudo);
     }
     setTexto('');
+    setSugestaoEmUso(null);
   };
 
   return (
@@ -191,27 +242,70 @@ export function HistoricoDaConversa({
       </header>
 
       <div className="mensagens">
-        {mensagens.map((mensagem) => (
-          <div
-            key={mensagem.id}
-            className={`mensagem ${ladoDe[mensagem.remetente]}`}
-          >
-            {ehAnexo(mensagem.tipo) && <Anexo mensagem={mensagem} />}
-            {mensagem.texto ?? null}
-            <span className="meta">
-              {hora(mensagem.enviadaEm)}
-              {mensagem.remetente !== 'CLIENTE' && (
-                <>
-                  {' '}
-                  {marcaDeEntrega[mensagem.statusEntrega] ?? ''}
-                  {mensagem.statusEntrega === 'FALHOU' && mensagem.erro && (
-                    <span className="falha"> {mensagem.erro}</span>
-                  )}
-                </>
-              )}
-            </span>
-          </div>
-        ))}
+        {linhaDoTempo(mensagens, sugestoesDoAssistente).map((item) => {
+          if (item.tipo === 'sugestao') {
+            const { sugestao } = item;
+            const podeUsar =
+              podeEscrever &&
+              sugestao.modo !== 'SOMBRA' &&
+              !sugestao.respondida;
+
+            return (
+              <div
+                key={`sugestao-${sugestao.id}`}
+                className="mensagem sistema sugestao-ia"
+                aria-label="Sugestão do assistente"
+              >
+                <span className="sugestao-rotulo">
+                  Assistente · {ROTULO_DO_MODO[sugestao.modo]}
+                </span>
+                {sugestao.texto}
+                {sugestao.motivo && (
+                  <span className="meta">
+                    Não saiu sozinha: {sugestao.motivo}
+                  </span>
+                )}
+                {podeUsar && (
+                  <button
+                    type="button"
+                    className="secundario pequeno"
+                    onClick={() => {
+                      setTexto(sugestao.texto);
+                      setSugestaoEmUso(sugestao.id);
+                    }}
+                  >
+                    Usar esta resposta
+                  </button>
+                )}
+                <span className="meta">{hora(sugestao.criadoEm)}</span>
+              </div>
+            );
+          }
+
+          const { mensagem } = item;
+
+          return (
+            <div
+              key={mensagem.id}
+              className={`mensagem ${ladoDe[mensagem.remetente]}`}
+            >
+              {ehAnexo(mensagem.tipo) && <Anexo mensagem={mensagem} />}
+              {mensagem.texto ?? null}
+              <span className="meta">
+                {hora(mensagem.enviadaEm)}
+                {mensagem.remetente !== 'CLIENTE' && (
+                  <>
+                    {' '}
+                    {marcaDeEntrega[mensagem.statusEntrega] ?? ''}
+                    {mensagem.statusEntrega === 'FALHOU' && mensagem.erro && (
+                      <span className="falha"> {mensagem.erro}</span>
+                    )}
+                  </>
+                )}
+              </span>
+            </div>
+          );
+        })}
         <div ref={fim} />
       </div>
 

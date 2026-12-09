@@ -5,6 +5,7 @@ import type {
   DetalheDaConversa,
   MensagemDoPainel,
   RespostaRapida,
+  SugestaoDoAssistente,
 } from '../../types';
 import { HistoricoDaConversa } from './HistoricoDaConversa';
 
@@ -314,5 +315,98 @@ describe('HistoricoDaConversa', () => {
     expect(
       screen.getByText('Assuma a conversa antes de responder o paciente'),
     ).toBeInTheDocument();
+  });
+
+  describe('assistente de IA (Lote 3)', () => {
+    const sugestao = (
+      parcial: Partial<SugestaoDoAssistente> = {},
+    ): SugestaoDoAssistente => ({
+      id: 's1',
+      mensagemId: 'm1',
+      modo: 'COPILOTO',
+      texto: 'Claro! Qual dia fica melhor para você?',
+      assunto: null,
+      enviadaSozinha: false,
+      motivo: null,
+      usada: false,
+      respondida: false,
+      criadoEm: new Date().toISOString(),
+      ...parcial,
+    });
+
+    it('copiloto: "Usar esta resposta" leva o texto ao campo e o envio diz qual sugestao foi', async () => {
+      const { aoEnviar } = montar({ sugestoesDoAssistente: [sugestao()] });
+
+      expect(screen.getByLabelText('Sugestão do assistente')).toHaveTextContent(
+        'Qual dia fica melhor',
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Usar esta resposta' }),
+      );
+
+      const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+      expect(campo).toHaveValue('Claro! Qual dia fica melhor para você?');
+
+      await userEvent.type(campo, ' Temos sábado.{Enter}');
+
+      expect(aoEnviar).toHaveBeenCalledWith(
+        'Claro! Qual dia fica melhor para você? Temos sábado.',
+        undefined,
+        's1',
+      );
+    });
+
+    it('apagar o texto desfaz a ligacao com a sugestao', async () => {
+      const { aoEnviar } = montar({ sugestoesDoAssistente: [sugestao()] });
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Usar esta resposta' }),
+      );
+      const campo = screen.getByPlaceholderText(/Escreva sua resposta/);
+      await userEvent.clear(campo);
+      await userEvent.type(campo, 'Outra coisa{Enter}');
+
+      expect(aoEnviar).toHaveBeenCalledWith('Outra coisa');
+    });
+
+    it('sombra mostra a nota sem o botao; respondida tambem nao tem botao', () => {
+      montar({
+        sugestoesDoAssistente: [
+          sugestao({ id: 'a', modo: 'SOMBRA', texto: 'Sugestão sombra' }),
+          sugestao({ id: 'b', respondida: true, texto: 'Já respondida' }),
+        ],
+      });
+
+      expect(screen.getByText(/só para a equipe/)).toBeInTheDocument();
+      expect(screen.getByText('Já respondida', { exact: false })).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Usar esta resposta' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('sem a conversa assumida, nao oferece usar', () => {
+      montar({
+        usuarioId: 'outro',
+        sugestoesDoAssistente: [sugestao()],
+      });
+
+      expect(
+        screen.queryByRole('button', { name: 'Usar esta resposta' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('mostra por que nao saiu sozinha, e esconde a que saiu', () => {
+      montar({
+        sugestoesDoAssistente: [
+          sugestao({ id: 'a', modo: 'SOZINHA', motivo: 'Assunto de saúde' }),
+          sugestao({ id: 'b', enviadaSozinha: true, texto: 'Texto que saiu' }),
+        ],
+      });
+
+      expect(
+        screen.getByText('Não saiu sozinha: Assunto de saúde'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Texto que saiu')).not.toBeInTheDocument();
+    });
   });
 });

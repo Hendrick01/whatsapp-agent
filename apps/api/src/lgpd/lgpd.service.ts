@@ -35,6 +35,8 @@ const LOTE = 200;
  *   - **mensagens**: o texto e os metadados de midia sao apagados. E o conteudo
  *     mais sensivel do sistema, e nenhuma metrica depende dele — as da ETP12
  *     usam remetente e horario, que ficam.
+ *   - **sugestoes do assistente** (Lote 3): apagadas. Repetem o assunto do
+ *     paciente e a resposta da equipe, e so servem para comparar.
  *   - **agendamentos**: procedimento e observacao sao apagados; data, status e
  *     valor ficam, porque sao o que sustenta comparecimento e receita.
  *
@@ -248,6 +250,11 @@ export class LgpdService {
     );
 
     await prisma.$transaction([
+      // Sugestao do assistente (Lote 3) repete o assunto do paciente e a
+      // resposta da equipe: sai inteira, junto com o texto das mensagens.
+      prisma.sugestaoDoAssistente.deleteMany({
+        where: { conversa: { clienteId } },
+      }),
       prisma.mensagem.updateMany({
         where: { conversa: { clienteId } },
         data: {

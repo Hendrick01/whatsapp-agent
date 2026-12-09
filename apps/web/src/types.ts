@@ -628,3 +628,52 @@ export interface ProblemaDoRoteiro {
   campo: string;
   mensagem: string;
 }
+
+// Assistente de IA (Lote 3)
+
+export type ModoDoAssistente = 'DESLIGADO' | 'SOMBRA' | 'COPILOTO' | 'SOZINHA';
+
+export type AssuntoDoAssistente =
+  | 'endereco'
+  | 'horario'
+  | 'convenios'
+  | 'pagamento';
+
+export interface PainelDoAssistente {
+  modo: ModoDoAssistente;
+  fatos: Record<AssuntoDoAssistente, string>;
+  confirmacao: { por: string | null; em: string } | null;
+  servidor: { configurado: boolean; modelo: string | null };
+  podeMudarModo: boolean;
+  assuntos: { chave: AssuntoDoAssistente; rotulo: string }[];
+  confirmacoes: { chave: string; texto: string }[];
+}
+
+export interface SugestaoDoAssistente {
+  id: string;
+  mensagemId: string;
+  modo: Exclude<ModoDoAssistente, 'DESLIGADO'>;
+  texto: string;
+  assunto: AssuntoDoAssistente | null;
+  enviadaSozinha: boolean;
+  /** Por que não saiu sozinha (só no modo SOZINHA). */
+  motivo: string | null;
+  usada: boolean;
+  respondida: boolean;
+  criadoEm: string;
+}
+
+export interface ComparacaoDoAssistente {
+  dias: number;
+  resumo: {
+    sugestoes: number;
+    enviadasSozinha: number;
+    respondidas: number;
+    usadas: number;
+  };
+  itens: (SugestaoDoAssistente & {
+    perguntaDoPaciente: string | null;
+    respostaDoAtendente: string | null;
+    duracaoMs: number;
+  })[];
+}

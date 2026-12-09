@@ -119,6 +119,16 @@ export const envSchema = z.object({
   // 25 MB cobre foto, audio e a maioria dos exames em PDF.
   MIDIA_TAMANHO_MAXIMO_MB: z.coerce.number().int().positive().default(25),
 
+  // --- Assistente de IA (Lote 3) -------------------------------------------
+  // Endereco completo do POST de chat no formato do OpenAI, de servidor
+  // proprio (vLLM, Ollama, llama.cpp) ou de servico externo. Vazio deixa o
+  // assistente parado em todas as clinicas.
+  IA_URL: z.union([z.literal(''), z.string().url()]).default(''),
+  IA_MODELO: z.string().default(''),
+  // Enviada como "Authorization: Bearer". Vazia para servidor sem chave.
+  IA_CHAVE: z.string().default(''),
+  IA_TEMPO_LIMITE_MS: z.coerce.number().int().positive().default(20000),
+
   // Proxies confiaveis (`1`, `loopback`, uma lista de IPs...). Vazio significa
   // "ninguem": o Express ignora o X-Forwarded-For e usa o IP da conexao. Sem
   // proxy na frente e o unico valor seguro — confiar no cabecalho deixaria

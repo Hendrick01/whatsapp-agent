@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AssistenteModule } from '../assistente/assistente.module';
 import { FilaModule } from '../fila/fila.module';
 import { MidiaModule } from '../midia/midia.module';
 import { RealtimeModule } from '../realtime/realtime.module';
@@ -20,6 +21,7 @@ import { TriagemService } from './triagem.service';
     FilaModule,
     MidiaModule,
     RoteiroModule,
+    AssistenteModule,
   ],
   providers: [IdentificacaoService, TriagemService, EntradaService],
   exports: [EntradaService, IdentificacaoService, TriagemService],

@@ -12,6 +12,7 @@ import {
   enviarMidiaNaConversa,
   responderConversa,
   salvarDadosDoCliente,
+  sugestoesDaConversa,
 } from '../../lib/api';
 import type {
   DetalheDaConversa,
@@ -19,6 +20,7 @@ import type {
   MensagemDoPainel,
   RespostaRapida,
   ResumoDeConversa,
+  SugestaoDoAssistente,
 } from '../../types';
 import { DadosDoCliente } from './DadosDoCliente';
 import { HistoricoDaConversa } from './HistoricoDaConversa';
@@ -32,6 +34,7 @@ const EVENTOS = [
   'fila:conversa-liberada',
   'fila:conversa-transferida',
   'conversa:lida',
+  'assistente:sugestao',
 ];
 
 /**
@@ -58,6 +61,7 @@ export function PainelConversas({
   const [selecionada, setSelecionada] = useState<string | null>(null);
   const [detalhe, setDetalhe] = useState<DetalheDaConversa | null>(null);
   const [mensagens, setMensagens] = useState<MensagemDoPainel[]>([]);
+  const [sugestoes, setSugestoes] = useState<SugestaoDoAssistente[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -79,13 +83,16 @@ export function PainelConversas({
   }, [aba, busca]);
 
   const carregarConversa = useCallback(async (conversaId: string) => {
-    const [novoDetalhe, novasMensagens] = await Promise.all([
+    const [novoDetalhe, novasMensagens, novasSugestoes] = await Promise.all([
       detalharConversa(conversaId),
       listarMensagens(conversaId),
+      // Sem as sugestões do assistente (Lote 3), a conversa abre igual.
+      sugestoesDaConversa(conversaId).catch(() => []),
     ]);
 
     setDetalhe(novoDetalhe);
     setMensagens(novasMensagens);
+    setSugestoes(novasSugestoes);
   }, []);
 
   const recarregar = useCallback(() => {
@@ -146,7 +153,7 @@ export function PainelConversas({
       setAba('minhas');
     });
 
-  const enviar = async (texto: string, arquivo?: File) => {
+  const enviar = async (texto: string, arquivo?: File, sugestaoId?: string) => {
     if (!selecionada) return;
 
     setEnviando(true);
@@ -157,7 +164,7 @@ export function PainelConversas({
       if (arquivo) {
         await enviarMidiaNaConversa(selecionada, arquivo, texto || undefined);
       } else {
-        await responderConversa(selecionada, texto);
+        await responderConversa(selecionada, texto, sugestaoId);
       }
       await carregarConversa(selecionada);
       void carregarLista();
@@ -190,7 +197,10 @@ export function PainelConversas({
         usuarioId={usuarioId}
         enviando={enviando}
         erro={erro}
-        aoEnviar={(texto, arquivo) => void enviar(texto, arquivo)}
+        aoEnviar={(texto, arquivo, sugestaoId) =>
+          void enviar(texto, arquivo, sugestaoId)
+        }
+        sugestoesDoAssistente={sugestoes}
         respostasRapidas={respostasRapidas}
         aoEnviarTemplate={() => {
           // O componente de template já enviou; aqui só recarregamos para a

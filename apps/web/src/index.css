@@ -1932,3 +1932,63 @@ audio.anexo {
   color: #667781;
   font-size: 0.75rem;
 }
+
+/* Assistente de IA (Lote 3, item 18) */
+.mensagem.sistema.sugestao-ia {
+  max-width: 85%;
+  text-align: left;
+  color: var(--text);
+  border-color: #7c5cbf;
+  background: rgb(124 92 191 / 10%);
+  font-size: 0.82rem;
+}
+
+.sugestao-rotulo {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #b9a3f0;
+}
+
+.sugestao-ia button {
+  display: block;
+  margin-top: 0.4rem;
+}
+
+.assistente-modos,
+.assistente-confirmacoes {
+  border: 1px solid var(--border);
+  border-radius: var(--raio-g);
+  padding: 0.75rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.assistente-modo {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.35rem 0;
+}
+
+.assistente-modo > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.assistente-comparacao ul {
+  list-style: none;
+  padding: 0;
+}
+
+.assistente-comparacao li {
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0;
+}
+
+.assistente-comparacao li p {
+  margin: 0.15rem 0;
+}

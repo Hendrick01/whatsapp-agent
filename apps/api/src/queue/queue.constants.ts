@@ -81,3 +81,19 @@ export interface MidiaPayload {
   clinicaId: string;
   mensagemId: string;
 }
+
+/**
+ * Fila do assistente de IA (Lote 3). Separada porque o modelo pode levar
+ * segundos para responder, e a ingestao nao pode esperar por ele.
+ */
+export const ASSISTENTE_QUEUE = 'assistente';
+
+export const AssistenteJob = {
+  SUGERIR: 'sugerir',
+} as const;
+
+export interface AssistentePayload {
+  clinicaId: string;
+  conversaId: string;
+  mensagemId: string;
+}

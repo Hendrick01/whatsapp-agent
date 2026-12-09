@@ -35,10 +35,12 @@ describe('LgpdService (ETP15)', () => {
   };
   const mensagem = { updateMany: jest.fn() };
   const agendamento = { updateMany: jest.fn() };
+  const sugestaoDoAssistente = { deleteMany: jest.fn() };
   const escopado = {
     cliente,
     mensagem,
     agendamento,
+    sugestaoDoAssistente,
     $transaction: jest.fn(async (ops: unknown[]) => ops),
   };
   const prisma = {
@@ -106,6 +108,14 @@ describe('LgpdService (ETP15)', () => {
           arquivoUrl: null,
           arquivoNome: null,
         },
+      });
+    });
+
+    it('apaga as sugestoes do assistente da conversa do paciente (Lote 3)', async () => {
+      await criar().anonimizar(CLINICA, 'cliente-1', 'RETENCAO_LEAD');
+
+      expect(sugestaoDoAssistente.deleteMany).toHaveBeenCalledWith({
+        where: { conversa: { clienteId: 'cliente-1' } },
       });
     });
 

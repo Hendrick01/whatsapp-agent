@@ -9,6 +9,11 @@ import type {
   RespostaRapida,
   RoteiroDoBot,
   RoteiroPublico,
+  PainelDoAssistente,
+  SugestaoDoAssistente,
+  ComparacaoDoAssistente,
+  ModoDoAssistente,
+  AssuntoDoAssistente,
   VersaoDoRoteiro,
   HorarioAtendimento,
   ConcessaoDeManutencao,
@@ -337,13 +342,15 @@ export const listarMensagens = (
     `/api/conversas/${id}/mensagens${antesDe ? `?antesDe=${encodeURIComponent(antesDe)}` : ''}`,
   );
 
+/** `sugestaoId`: o atendente tocou "Usar esta resposta" do assistente (Lote 3). */
 export const responderConversa = (
   id: string,
   texto: string,
+  sugestaoId?: string,
 ): Promise<{ mensagemId: string; waMessageId: string }> =>
   apiFetch(`/api/conversas/${id}/mensagens`, {
     method: 'POST',
-    body: JSON.stringify({ texto }),
+    body: JSON.stringify(sugestaoId ? { texto, sugestaoId } : { texto }),
   });
 
 /**
@@ -534,6 +541,28 @@ export const restaurarRoteiro = (
     method: 'POST',
     body: JSON.stringify({ base }),
   });
+
+// ---------------------------------------------------------------------------
+// Assistente de IA (Lote 3)
+// ---------------------------------------------------------------------------
+
+export const obterAssistente = (): Promise<PainelDoAssistente> =>
+  apiFetch<PainelDoAssistente>('/api/assistente');
+
+export const alterarAssistente = (dados: {
+  modo?: ModoDoAssistente;
+  fatos?: Partial<Record<AssuntoDoAssistente, string>>;
+  confirmacoes?: string[];
+}): Promise<PainelDoAssistente> =>
+  apiFetch('/api/assistente', { method: 'PUT', body: JSON.stringify(dados) });
+
+export const comparacaoDoAssistente = (): Promise<ComparacaoDoAssistente> =>
+  apiFetch<ComparacaoDoAssistente>('/api/assistente/comparacao');
+
+export const sugestoesDaConversa = (
+  conversaId: string,
+): Promise<SugestaoDoAssistente[]> =>
+  apiFetch(`/api/assistente/conversas/${conversaId}/sugestoes`);
 
 export const listarFila = (): Promise<ItemDaFila[]> =>
   apiFetch<ItemDaFila[]>('/api/fila');
