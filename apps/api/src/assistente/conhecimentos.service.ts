@@ -13,6 +13,7 @@ import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CONHECIMENTOS_POR_EMPRESA,
+  CONTEUDO_PARA_SAIR_SOZINHO,
   DadosDoConhecimento,
   ItemDeConhecimento,
   limparPalavrasChave,
@@ -27,6 +28,7 @@ export interface ConhecimentoPublico {
   conteudo: string;
   palavrasChave: string[];
   ativo: boolean;
+  respondeSozinha: boolean;
   origem: OrigemDoConhecimento;
   atualizadoEm: Date;
 }
@@ -38,9 +40,20 @@ const CAMPOS = {
   conteudo: true,
   palavrasChave: true,
   ativo: true,
+  respondeSozinha: true,
   origem: true,
   atualizadoEm: true,
 } as const;
+
+/** Texto longo demais para sair sozinho? A mensagem, ou null. */
+function longoParaSairSozinho(
+  respondeSozinha: boolean,
+  conteudo: string,
+): string | null {
+  return respondeSozinha && conteudo.trim().length > CONTEUDO_PARA_SAIR_SOZINHO
+    ? `Para responder sozinha, o texto vai até ${CONTEUDO_PARA_SAIR_SOZINHO} caracteres`
+    : null;
+}
 
 const JA_ENSINADA = 'Essa correção já virou conhecimento';
 
@@ -69,6 +82,7 @@ export class ConhecimentosService {
         titulo: true,
         conteudo: true,
         palavrasChave: true,
+        respondeSozinha: true,
         atualizadoEm: true,
       },
     });
@@ -78,7 +92,12 @@ export class ConhecimentosService {
     autor: UsuarioAutenticado,
     dados: DadosDoConhecimento,
   ): Promise<ConhecimentoPublico> {
-    const problema = problemaNoConhecimento(dados, true);
+    const problema =
+      problemaNoConhecimento(dados, true) ??
+      longoParaSairSozinho(
+        (dados.respondeSozinha as boolean | undefined) ?? false,
+        dados.conteudo as string,
+      );
     if (problema) throw new BadRequestException(problema);
 
     const prisma = this.prisma.paraClinica(autor.clinicaId);
@@ -105,6 +124,8 @@ export class ConhecimentosService {
             (dados.palavrasChave as string[] | undefined) ?? [],
           ),
           ativo: (dados.ativo as boolean | undefined) ?? true,
+          respondeSozinha:
+            (dados.respondeSozinha as boolean | undefined) ?? false,
           origem: sugestaoId
             ? OrigemDoConhecimento.CORRECAO
             : OrigemDoConhecimento.MANUAL,
@@ -177,10 +198,16 @@ export class ConhecimentosService {
     const prisma = this.prisma.paraClinica(autor.clinicaId);
     const atual = await prisma.conhecimento.findFirst({
       where: { id },
-      select: { id: true },
+      select: { conteudo: true, respondeSozinha: true },
     });
 
     if (!atual) throw new NotFoundException('Conhecimento não encontrado');
+
+    const longo = longoParaSairSozinho(
+      (dados.respondeSozinha as boolean | undefined) ?? atual.respondeSozinha,
+      (dados.conteudo as string | undefined) ?? atual.conteudo,
+    );
+    if (longo) throw new BadRequestException(longo);
 
     return prisma.conhecimento.update({
       where: { id },
@@ -202,6 +229,9 @@ export class ConhecimentosService {
             }
           : {}),
         ...(dados.ativo !== undefined ? { ativo: dados.ativo as boolean } : {}),
+        ...(dados.respondeSozinha !== undefined
+          ? { respondeSozinha: dados.respondeSozinha as boolean }
+          : {}),
       },
       select: CAMPOS,
     });

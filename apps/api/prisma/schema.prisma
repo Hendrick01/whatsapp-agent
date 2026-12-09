@@ -587,7 +587,11 @@ model SugestaoDoAssistente {
   conversa Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
   mensagem Mensagem @relation(fields: [mensagemId], references: [id], onDelete: Cascade)
   /// Lote 6: a resposta da equipe a esta sugestao virou conhecimento.
-  conhecimento Conhecimento?
+  conhecimento Conhecimento? @relation("EnsinadoDaSugestao")
+  /// Lote 6: o item da base que o modelo citou. No modo sozinha, e o texto
+  /// dele que saiu.
+  conhecimentoUsadoId String?       @map("conhecimento_usado_id") @db.Uuid
+  conhecimentoUsado   Conhecimento? @relation("UsadoNaSugestao", fields: [conhecimentoUsadoId], references: [id], onDelete: SetNull)
 
   @@index([conversaId, criadoEm])
   @@index([clinicaId, criadoEm])
@@ -1004,12 +1008,16 @@ model Conhecimento {
   /// A sugestao corrigida, quando veio do "Ensinar isso". Unica: a mesma
   /// correcao nao vira dois conhecimentos.
   sugestaoId    String?  @unique @map("sugestao_id") @db.Uuid
+  /// No modo sozinha, este texto pode sair como esta, sem passar pelo
+  /// modelo, quando a pergunta bate com ele. Comeca desligado.
+  respondeSozinha Boolean @default(false) @map("responde_sozinha")
 
   criadoEm     DateTime @default(now()) @map("criado_em")
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
   clinica  Clinica               @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
-  sugestao SugestaoDoAssistente? @relation(fields: [sugestaoId], references: [id], onDelete: SetNull)
+  sugestao SugestaoDoAssistente? @relation("EnsinadoDaSugestao", fields: [sugestaoId], references: [id], onDelete: SetNull)
+  usadoEm  SugestaoDoAssistente[] @relation("UsadoNaSugestao")
 
   @@index([clinicaId, ativo])
   @@map("conhecimentos")

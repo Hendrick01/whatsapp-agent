@@ -26,6 +26,9 @@ export const PALAVRAS_MAXIMAS = 15;
 export const PALAVRA_MAXIMA = 40;
 export const CONHECIMENTOS_POR_EMPRESA = 500;
 
+/** Texto que sai sozinho vai como está para o cliente: curto. */
+export const CONTEUDO_PARA_SAIR_SOZINHO = 600;
+
 /** Quantos itens vão ao modelo por mensagem, e até quantos caracteres. */
 export const CONHECIMENTOS_NO_CONTEXTO = 6;
 export const CARACTERES_NO_CONTEXTO = 4000;
@@ -36,6 +39,8 @@ export interface ItemDeConhecimento {
   titulo: string;
   conteudo: string;
   palavrasChave: string[];
+  /** Lote 6: no modo sozinha, o texto pode sair como está. */
+  respondeSozinha: boolean;
   atualizadoEm: Date;
 }
 
@@ -45,6 +50,7 @@ export interface DadosDoConhecimento {
   conteudo?: unknown;
   palavrasChave?: unknown;
   ativo?: unknown;
+  respondeSozinha?: unknown;
   /** Só na criação, pelo "Ensinar isso". */
   sugestaoId?: unknown;
 }
@@ -108,6 +114,13 @@ export function problemaNoConhecimento(
 
   if (dados.ativo !== undefined && typeof dados.ativo !== 'boolean') {
     return 'Informe "ativo" como verdadeiro ou falso';
+  }
+
+  if (
+    dados.respondeSozinha !== undefined &&
+    typeof dados.respondeSozinha !== 'boolean'
+  ) {
+    return 'Informe "responde sozinha" como verdadeiro ou falso';
   }
 
   if (dados.sugestaoId !== undefined && typeof dados.sugestaoId !== 'string') {

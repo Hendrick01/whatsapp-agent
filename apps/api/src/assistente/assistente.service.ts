@@ -20,8 +20,6 @@ import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
 import {
   AlteracaoDoAssistente,
-  Assunto,
-  ASSUNTOS,
   CONFIRMACOES,
   ConfigDoAssistente,
   configGuardada,
@@ -32,7 +30,6 @@ import {
   LeituraDoModelo,
   lerResposta,
   ModoDoAssistente,
-  NOMES_DOS_ASSUNTOS,
   NOMES_DAS_CONFIRMACOES,
   NOMES_DOS_TONS,
   PerfilDaSecretaria,
@@ -48,11 +45,9 @@ export interface PainelDoAssistente {
   modo: ModoDoAssistente;
   perfil: PerfilDaSecretaria;
   tons: { chave: string; rotulo: string }[];
-  fatos: Record<Assunto, string>;
   confirmacao: { por: string | null; em: string } | null;
   servidor: { configurado: boolean; modelo: string | null };
   podeMudarModo: boolean;
-  assuntos: { chave: Assunto; rotulo: string }[];
   confirmacoes: { chave: string; texto: string }[];
 }
 
@@ -85,7 +80,10 @@ export interface ResultadoDoTeste {
 
 interface Pensamento {
   leitura: LeituraDoModelo;
+  /** O que foi ao modelo, na ordem numerada. */
   conhecimentos: ItemDeConhecimento[];
+  /** A base ativa inteira, para as travas do modo sozinha. */
+  base: ItemDeConhecimento[];
   duracaoMs: number;
 }
 
@@ -103,6 +101,8 @@ export interface Comparacao {
     duracaoMs: number;
     /** Lote 6: a resposta da equipe já virou conhecimento. */
     conhecimentoId: string | null;
+    /** Lote 6: o título do item que o modelo citou (e que saiu, se sozinha). */
+    conhecimentoUsado: string | null;
   })[];
 }
 
@@ -141,7 +141,7 @@ const publica = (s: {
  * Assistente de IA (Lote 3, item 18). As regras de quando sai sozinha estão em
  * `assistente.ts`; aqui fica o caminho: ler a conversa, chamar o modelo,
  * guardar a sugestão e, só no modo SOZINHA e com todas as travas abertas,
- * enviar o texto do arquivo de fatos.
+ * enviar o texto do conhecimento liberado para isso (Lote 6).
  */
 @Injectable()
 export class AssistenteService {
@@ -191,17 +191,12 @@ export class AssistenteService {
       modo: config.modo,
       perfil: config.perfil,
       tons: NOMES_DOS_TONS.map((chave) => ({ chave, rotulo: TONS[chave] })),
-      fatos: config.fatos,
       confirmacao,
       servidor: {
         configurado: this.modelo.configurado,
         modelo: this.modelo.descricao,
       },
       podeMudarModo: autor.papel === PapelUsuario.ADMIN,
-      assuntos: NOMES_DOS_ASSUNTOS.map((chave) => ({
-        chave,
-        rotulo: ASSUNTOS[chave],
-      })),
       confirmacoes: NOMES_DAS_CONFIRMACOES.map((chave) => ({
         chave,
         texto: CONFIRMACOES[chave],
@@ -211,7 +206,7 @@ export class AssistenteService {
 
   /**
    * Modo é do administrador, como as chaves da clínica: liga leitura de
-   * conversa por um modelo. Perfil e fatos, a supervisão também edita.
+   * conversa por um modelo. O perfil, a supervisão também edita.
    */
   async alterar(
     autor: UsuarioAutenticado,
@@ -236,13 +231,6 @@ export class AssistenteService {
     }
 
     const modo = (alteracao.modo as ModoDoAssistente | undefined) ?? atual.modo;
-    const fatos = { ...atual.fatos };
-
-    for (const [assunto, fato] of Object.entries(
-      (alteracao.fatos as Record<string, string> | undefined) ?? {},
-    )) {
-      fatos[assunto as Assunto] = fato.trim();
-    }
 
     const recebido = (alteracao.perfil ?? {}) as Partial<PerfilDaSecretaria>;
     const perfil: PerfilDaSecretaria = {
@@ -256,7 +244,7 @@ export class AssistenteService {
         ? { usuarioId: autor.id, em: new Date().toISOString() }
         : null);
 
-    const nova: ConfigDoAssistente = { modo, perfil, fatos, confirmacao };
+    const nova: ConfigDoAssistente = { modo, perfil, confirmacao };
 
     await this.prisma.clinica.update({
       where: { id: autor.clinicaId },
@@ -328,7 +316,7 @@ export class AssistenteService {
       },
     });
 
-    const { leitura, duracaoMs } = await this.pensar(
+    const { leitura, conhecimentos, base, duracaoMs } = await this.pensar(
       clinicaId,
       config,
       falas.reverse().map((fala) => ({
@@ -349,12 +337,16 @@ export class AssistenteService {
 
     const decisao = decidir({
       modo: config.modo,
-      fatos: config.fatos,
-      textoDoPaciente: ultima.texto ?? '',
+      textoDoCliente: ultima.texto ?? '',
       leitura,
+      usados: conhecimentos,
+      base,
       conversaComAtendente: conversa.atendenteId !== null,
       sozinhasNasUltimas24h,
     });
+    const citado = leitura.conhecimento
+      ? (conhecimentos[leitura.conhecimento - 1] ?? null)
+      : null;
 
     let sugestao;
 
@@ -366,7 +358,7 @@ export class AssistenteService {
           mensagemId,
           modo: config.modo,
           texto: leitura.resposta,
-          assunto: leitura.assunto,
+          conhecimentoUsadoId: citado?.id ?? null,
           motivo: decisao.tipo === 'sugerir' ? decisao.motivo : null,
           duracaoMs,
         },
@@ -389,7 +381,7 @@ export class AssistenteService {
         clinicaId,
         conversaId,
         sugestao.id,
-        decisao.assunto,
+        decisao.conhecimento.titulo,
         decisao.texto,
       );
     }
@@ -412,7 +404,7 @@ export class AssistenteService {
     clinicaId: string,
     conversaId: string,
     sugestaoId: string,
-    assunto: Assunto,
+    titulo: string,
     texto: string,
   ): Promise<boolean> {
     const prisma = this.prisma.paraClinica(clinicaId);
@@ -458,7 +450,7 @@ export class AssistenteService {
         conversaId,
         remetente: RemetenteMensagem.SISTEMA,
         tipo: TipoMensagem.TEXTO,
-        texto: `Assistente respondeu sozinho (${ASSUNTOS[assunto]}) com o texto do arquivo de fatos da empresa.`,
+        texto: `Secretária respondeu sozinha com o conhecimento "${titulo}", liberado para isso.`,
         statusEntrega: StatusEntrega.INTERNA,
       },
     });
@@ -566,7 +558,6 @@ export class AssistenteService {
         content: instrucoes({
           empresa: clinica.nome,
           perfil: config.perfil,
-          fatos: config.fatos,
           servicos: roteiro.servicos.map((s) => s.titulo),
           conhecimentos,
           ensinamentos,
@@ -578,6 +569,7 @@ export class AssistenteService {
     return {
       leitura: lerResposta(conteudo),
       conhecimentos,
+      base,
       duracaoMs: Date.now() - inicio,
     };
   }
@@ -622,12 +614,13 @@ export class AssistenteService {
       throw erro;
     }
 
-    const { leitura, conhecimentos, duracaoMs } = pensamento;
+    const { leitura, conhecimentos, base, duracaoMs } = pensamento;
     const decisao = decidir({
       modo: 'SOZINHA',
-      fatos: config.fatos,
-      textoDoPaciente: texto,
+      textoDoCliente: texto,
       leitura,
+      usados: conhecimentos,
+      base,
       conversaComAtendente: false,
       sozinhasNasUltimas24h: 0,
     });
@@ -675,6 +668,7 @@ export class AssistenteService {
           include: {
             mensagem: { select: { texto: true } },
             conhecimento: { select: { id: true } },
+            conhecimentoUsado: { select: { titulo: true } },
           },
         }),
       ]);
@@ -688,6 +682,7 @@ export class AssistenteService {
         respostaDoAtendente: item.respostaDoAtendente,
         duracaoMs: item.duracaoMs,
         conhecimentoId: item.conhecimento?.id ?? null,
+        conhecimentoUsado: item.conhecimentoUsado?.titulo ?? null,
       })),
     };
   }

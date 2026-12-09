@@ -693,6 +693,8 @@ export interface Conhecimento {
   conteudo: string;
   palavrasChave: string[];
   ativo: boolean;
+  /** No modo sozinha, este texto pode sair como está. */
+  respondeSozinha: boolean;
   origem: 'MANUAL' | 'CORRECAO' | 'FATO_ANTIGO';
   atualizadoEm: string;
 }
@@ -703,6 +705,7 @@ export interface DadosDoConhecimento {
   conteudo?: string;
   palavrasChave?: string[];
   ativo?: boolean;
+  respondeSozinha?: boolean;
   /** Só na criação, pelo "Ensinar isso". */
   sugestaoId?: string;
 }
@@ -737,11 +740,9 @@ export interface PainelDoAssistente {
   modo: ModoDoAssistente;
   perfil: PerfilDaSecretaria;
   tons: { chave: TomDaSecretaria; rotulo: string }[];
-  fatos: Record<AssuntoDoAssistente, string>;
   confirmacao: { por: string | null; em: string } | null;
   servidor: { configurado: boolean; modelo: string | null };
   podeMudarModo: boolean;
-  assuntos: { chave: AssuntoDoAssistente; rotulo: string }[];
   confirmacoes: { chave: string; texto: string }[];
 }
 
@@ -773,5 +774,7 @@ export interface ComparacaoDoAssistente {
     duracaoMs: number;
     /** Lote 6: a resposta da equipe já virou conhecimento. */
     conhecimentoId: string | null;
+    /** Lote 6: o item que a secretária citou (e que saiu, se sozinha). */
+    conhecimentoUsado: string | null;
   })[];
 }

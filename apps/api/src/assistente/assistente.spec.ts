@@ -4,7 +4,6 @@ import {
   LeituraDoModelo,
   MENSAGENS_NO_CONTEXTO,
   NOMES_DAS_CONFIRMACOES,
-  assuntosNasPalavras,
   configGuardada,
   decidir,
   falaDeSaude,
@@ -14,17 +13,51 @@ import {
   minimizar,
   problemaNaAlteracao,
 } from './assistente';
+import { ItemDeConhecimento } from './conhecimento';
 
-const FATOS = {
-  endereco: 'Rua das Flores, 100, Centro. Estacionamento conveniado em frente.',
-  horario: 'Segunda a sexta, das 8h às 18h. Sábado, das 8h às 12h.',
-  convenios: '',
-  pagamento: 'Pix, dinheiro e cartão em até 10x.',
-};
+const item = (
+  titulo: string,
+  conteudo: string,
+  parcial: Partial<ItemDeConhecimento> = {},
+): ItemDeConhecimento => ({
+  id: titulo,
+  tipo: 'POLITICA',
+  titulo,
+  conteudo,
+  palavrasChave: [],
+  respondeSozinha: true,
+  atualizadoEm: new Date('2026-12-01T00:00:00.000Z'),
+  ...parcial,
+});
+
+// Como os fatos antigos chegam depois da migração do Lote 6.
+const ENDERECO = item(
+  'Endereço e como chegar',
+  'Rua das Flores, 100, Centro. Estacionamento conveniado em frente.',
+  {
+    tipo: 'OUTRO',
+    palavrasChave: ['endereco', 'localizacao', 'chegar', 'estacionamento'],
+  },
+);
+const HORARIO = item(
+  'Horário de funcionamento',
+  'Segunda a sexta, das 8h às 18h. Sábado, das 8h às 12h.',
+  { tipo: 'OUTRO', palavrasChave: ['horario', 'hora', 'abre', 'sabado'] },
+);
+const PAGAMENTO = item(
+  'Formas de pagamento',
+  'Pix, dinheiro e cartão em até 10x.',
+  { palavrasChave: ['pagamento', 'cartao', 'pix', 'parcelar'] },
+);
+const VESTIDO = item('Vestido floral', 'R$ 189, do P ao GG.', {
+  tipo: 'PRODUTO',
+  respondeSozinha: false,
+});
+const BASE = [ENDERECO, HORARIO, PAGAMENTO, VESTIDO];
 
 const leitura = (parcial: Partial<LeituraDoModelo> = {}): LeituraDoModelo => ({
   resposta: 'Ficamos na Rua das Flores, 100.',
-  assunto: 'endereco',
+  conhecimento: 1,
   variosAssuntos: false,
   saude: false,
   noFormato: true,
@@ -32,14 +65,15 @@ const leitura = (parcial: Partial<LeituraDoModelo> = {}): LeituraDoModelo => ({
 });
 
 const sozinha = (
-  textoDoPaciente: string,
+  textoDoCliente: string,
   parcial: Partial<Parameters<typeof decidir>[0]> = {},
 ) =>
   decidir({
     modo: 'SOZINHA',
-    fatos: FATOS,
-    textoDoPaciente,
+    textoDoCliente,
     leitura: leitura(),
+    usados: [ENDERECO],
+    base: BASE,
     conversaComAtendente: false,
     sozinhasNasUltimas24h: 0,
     ...parcial,
@@ -47,7 +81,7 @@ const sozinha = (
 
 describe('assistente de IA (Lote 3)', () => {
   describe('configGuardada', () => {
-    it('sem nada gravado, desligado e sem fatos', () => {
+    it('sem nada gravado, desligado', () => {
       expect(configGuardada(null)).toEqual(CONFIG_PADRAO);
     });
 
@@ -55,17 +89,18 @@ describe('assistente de IA (Lote 3)', () => {
       expect(configGuardada({ modo: 'SOZINHA' }).modo).toBe('DESLIGADO');
     });
 
-    it('le o que serve e ignora o resto', () => {
+    it('le o que serve e ignora o resto, inclusive os fatos antigos (Lote 6)', () => {
       const config = configGuardada({
         modo: 'COPILOTO',
-        fatos: { endereco: 'Rua A', inventado: 'x', horario: 3 },
+        fatos: { endereco: 'Rua A' },
+        inventado: 'x',
         confirmacao: { usuarioId: 'u1', em: '2026-12-09T10:00:00.000Z' },
       });
 
-      expect(config.modo).toBe('COPILOTO');
-      expect(config.fatos).toEqual({
-        ...CONFIG_PADRAO.fatos,
-        endereco: 'Rua A',
+      expect(config).toEqual({
+        modo: 'COPILOTO',
+        perfil: CONFIG_PADRAO.perfil,
+        confirmacao: { usuarioId: 'u1', em: '2026-12-09T10:00:00.000Z' },
       });
     });
   });
@@ -102,19 +137,15 @@ describe('assistente de IA (Lote 3)', () => {
 
     it.each([
       [{ modo: 'TURBO' }, /Modo desconhecido/],
-      [{ fatos: [] }, /como um objeto/],
-      [{ fatos: { estoque: 'x' } }, /Assunto desconhecido/],
-      [{ fatos: { endereco: 1 } }, /como texto/],
-      [{ fatos: { endereco: 'x'.repeat(601) } }, /passou de 600/],
       [{ confirmacoes: ['outra'] }, /Confirmação desconhecida/],
     ])('%j', (alteracao, esperado) => {
       expect(problemaNaAlteracao(alteracao, atual)).toMatch(esperado);
     });
 
-    it('desligar e editar fatos nao pedem confirmacao', () => {
+    it('desligar e editar o perfil nao pedem confirmacao', () => {
       expect(
         problemaNaAlteracao(
-          { modo: 'DESLIGADO', fatos: { endereco: 'Rua B' } },
+          { modo: 'DESLIGADO', perfil: { ramo: 'padaria' } },
           atual,
         ),
       ).toBeNull();
@@ -145,18 +176,6 @@ describe('assistente de IA (Lote 3)', () => {
       expect(falaDeSaude(texto)).toBe(false);
     });
 
-    it.each([
-      ['Qual o endereço?', ['endereco']],
-      ['Onde fica a clínica?', ['endereco']],
-      ['Vocês abrem sábado?', ['horario']],
-      ['Que horas fecha?', ['horario']],
-      ['Aceitam Unimed?', ['convenios']],
-      ['Dá para parcelar no cartão?', ['pagamento']],
-      ['Qual o endereço e o horário?', ['endereco', 'horario']],
-      ['Quero marcar uma limpeza', []],
-    ])('"%s" fala de %j', (texto, esperado) => {
-      expect(assuntosNasPalavras(texto)).toEqual(esperado);
-    });
 
     it('mascara telefone, CPF e e-mail antes de sair daqui', () => {
       expect(
@@ -214,18 +233,19 @@ describe('assistente de IA (Lote 3)', () => {
     });
   });
 
-  it('as instrucoes levam os fatos e marcam o que falta', () => {
+  it('as instrucoes levam servicos, conhecimentos numerados e o contrato (Lote 6)', () => {
     const texto = instrucoes({
       empresa: 'Clínica Sorriso',
       perfil: CONFIG_PADRAO.perfil,
-      fatos: FATOS,
       servicos: ['Limpeza', 'Implante'],
+      conhecimentos: [ENDERECO],
     });
 
     expect(texto).toContain('Clínica Sorriso');
-    expect(texto).toContain('Endereço e como chegar: Rua das Flores, 100');
-    expect(texto).toContain('Convênios aceitos: (não informado)');
     expect(texto).toContain('Serviços do menu: Limpeza, Implante.');
+    expect(texto).toContain('[1] Outro · Endereço e como chegar: Rua das Flores');
+    expect(texto).toContain('"conhecimento": <número do item, ou 0>');
+    expect(texto).not.toMatch(/Fatos da empresa|"assunto"/);
     expect(texto).toMatch(/Nunca oriente sobre sintoma/);
   });
 
@@ -234,7 +254,6 @@ describe('assistente de IA (Lote 3)', () => {
       const texto = instrucoes({
         empresa: 'Loja da Bia',
         perfil: CONFIG_PADRAO.perfil,
-        fatos: FATOS,
         servicos: [],
       });
 
@@ -250,7 +269,6 @@ describe('assistente de IA (Lote 3)', () => {
       const texto = instrucoes({
         empresa: 'Escritório Lima',
         perfil: { ramo: 'advocacia trabalhista', tom: 'FORMAL' },
-        fatos: FATOS,
         servicos: [],
       });
 
@@ -285,45 +303,75 @@ describe('assistente de IA (Lote 3)', () => {
     it('le o JSON, mesmo com texto em volta', () => {
       expect(
         lerResposta(
-          'Claro! {"resposta": "Ficamos na Rua A.", "assunto": "endereco", "variosAssuntos": false, "saude": false} Obrigado',
+          'Claro! {"resposta": "Ficamos na Rua A.", "conhecimento": 2, "variosAssuntos": false, "saude": false} Obrigado',
         ),
       ).toEqual({
         resposta: 'Ficamos na Rua A.',
-        assunto: 'endereco',
+        conhecimento: 2,
         variosAssuntos: false,
         saude: false,
         noFormato: true,
       });
     });
 
-    it('assunto fora da lista vira nenhum', () => {
+    it.each([
+      ['"2"', 2],
+      ['0', null],
+      ['-1', null],
+      ['1.5', null],
+      ['"endereco"', null],
+      ['null', null],
+    ])('conhecimento %s vira %j', (valor, esperado) => {
       expect(
         lerResposta(
-          '{"resposta": "Oi", "assunto": "preco", "variosAssuntos": false, "saude": false}',
-        ).assunto,
-      ).toBeNull();
+          `{"resposta": "Oi", "conhecimento": ${valor}, "variosAssuntos": false, "saude": false}`,
+        ).conhecimento,
+      ).toBe(esperado);
+    });
+
+    it('sem conhecimento, continua no formato', () => {
+      const lida = lerResposta(
+        '{"resposta": "Oi", "variosAssuntos": false, "saude": false}',
+      );
+
+      expect(lida.noFormato).toBe(true);
+      expect(lida.conhecimento).toBeNull();
     });
 
     it.each([
       'Ficamos na Rua A.',
       '{"resposta": "Oi"}',
-      '{"resposta": "Oi", "assunto": "endereco", "variosAssuntos": "nao", "saude": false}',
+      '{"resposta": "Oi", "conhecimento": 1, "variosAssuntos": "nao", "saude": false}',
       '{quebrado',
     ])('fora do formato vira sugestao no lado seguro: %s', (conteudo) => {
       const lida = lerResposta(conteudo);
 
       expect(lida.noFormato).toBe(false);
       expect(lida.saude).toBe(true);
+      expect(lida.conhecimento).toBeNull();
       expect(lida.resposta).toBe(conteudo.trim());
     });
   });
 
-  describe('decidir', () => {
-    it('pergunta de fato fixo sai sozinha, com o texto do arquivo de fatos', () => {
+  describe('decidir (Lote 6: so com conhecimento liberado)', () => {
+    it('pergunta que bate com um conhecimento liberado sai sozinha, com o texto dele', () => {
       expect(sozinha('Qual o endereço de vocês?')).toEqual({
         tipo: 'enviar',
-        assunto: 'endereco',
-        texto: FATOS.endereco,
+        conhecimento: ENDERECO,
+        texto: ENDERECO.conteudo,
+      });
+    });
+
+    it('a palavra-chave tambem confirma, e o modelo cita pelo numero recebido', () => {
+      expect(
+        sozinha('Dá para parcelar no cartão?', {
+          usados: [HORARIO, PAGAMENTO],
+          leitura: leitura({ conhecimento: 2 }),
+        }),
+      ).toEqual({
+        tipo: 'enviar',
+        conhecimento: PAGAMENTO,
+        texto: PAGAMENTO.conteudo,
       });
     });
 
@@ -358,29 +406,42 @@ describe('assistente de IA (Lote 3)', () => {
       [`Qual o endereço? ${'a'.repeat(200)}`, 'Mensagem longa', {}],
       [
         'Qual o endereço?',
-        'Não é pergunta de fato fixo',
+        'Nenhum conhecimento responde sozinho',
         { leitura: leitura({ variosAssuntos: true }) },
       ],
       [
         'Qual o endereço?',
-        'Não é pergunta de fato fixo',
-        { leitura: leitura({ assunto: null }) },
+        'Nenhum conhecimento responde sozinho',
+        { leitura: leitura({ conhecimento: null }) },
       ],
-      // O modelo achou endereco; o paciente nao usou nenhuma pista dele.
       [
-        'Quero marcar uma consulta',
-        'Assunto não confirmado nas palavras do paciente',
+        'Qual o endereço?',
+        'Modelo citou um item que não recebeu',
+        { leitura: leitura({ conhecimento: 3 }) },
+      ],
+      // Produto sem a marca: so a equipe responde.
+      [
+        'Quanto custa o vestido floral?',
+        'Conhecimento não liberado para responder sozinha',
+        { usados: [VESTIDO] },
+      ],
+      // O modelo achou endereco; o cliente nao usou palavra dele.
+      [
+        'Quero falar com alguém',
+        'Pergunta não confirmada nas palavras do cliente',
         {},
       ],
+      // Dois conhecimentos empatados pelas palavras.
       [
         'Qual o endereço e o horário?',
-        'Assunto não confirmado nas palavras do paciente',
+        'Pergunta não confirmada nas palavras do cliente',
         {},
       ],
+      // So bateu no meio do texto ("Centro"), nao no titulo nem na chave.
       [
-        'Aceitam Unimed?',
-        'Fato não preenchido',
-        { leitura: leitura({ assunto: 'convenios' }) },
+        'Fica no Centro?',
+        'Pergunta não confirmada nas palavras do cliente',
+        {},
       ],
       [
         'Qual o endereço?',

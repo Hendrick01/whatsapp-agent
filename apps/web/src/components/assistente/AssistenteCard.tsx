@@ -3,7 +3,6 @@ import * as api from '../../lib/api';
 import { EnsinarIsso } from './EnsinarIsso';
 import { ApiError } from '../../lib/api';
 import type {
-  AssuntoDoAssistente,
   ComparacaoDoAssistente,
   ModoDoAssistente,
   PainelDoAssistente,
@@ -31,13 +30,12 @@ const MODOS: { valor: ModoDoAssistente; rotulo: string; descricao: string }[] =
     },
     {
       valor: 'SOZINHA',
-      rotulo: 'Sozinha (fatos fixos)',
+      rotulo: 'Sozinha (só o que foi liberado)',
       descricao:
-        'Responde sozinha, com o texto dos fatos abaixo, só perguntas de endereço, horário, convênios ou pagamento, uma por vez, enquanto a conversa está na fila. Assunto de saúde nunca sai sozinho. O resto fica como no copiloto.',
+        'Responde sozinha só quando a pergunta bate com um conhecimento marcado "pode responder sozinha", e manda o texto dele como está, nunca o do modelo. Uma pergunta por vez, enquanto a conversa está na fila. Assunto de saúde nunca sai sozinho. O resto fica como no copiloto.',
     },
   ];
 
-const FATO_MAXIMO = 600;
 const RAMO_MAXIMO = 80;
 
 const percentual = (parte: number, todo: number): string =>
@@ -45,7 +43,7 @@ const percentual = (parte: number, todo: number): string =>
 
 /**
  * Assistente de IA (Lote 3, item 18), que no Lote 6 vira uma secretária nova
- * sem ramo suposto. Modo é do administrador; perfil e fatos, também da
+ * sem ramo suposto. Modo é do administrador; o perfil, também da
  * supervisão. Ligar pela primeira vez pede as confirmações de privacidade e
  * contrato, e fica registrado quem confirmou.
  */
@@ -55,12 +53,6 @@ export function AssistenteCard() {
   const [perfil, setPerfil] = useState<PerfilDaSecretaria>({
     ramo: '',
     tom: 'CORDIAL',
-  });
-  const [fatos, setFatos] = useState<Record<AssuntoDoAssistente, string>>({
-    endereco: '',
-    horario: '',
-    convenios: '',
-    pagamento: '',
   });
   const [confirmadas, setConfirmadas] = useState<string[]>([]);
   const [erro, setErro] = useState<string | null>(null);
@@ -74,7 +66,6 @@ export function AssistenteCard() {
     setPainel(novo);
     setModo(novo.modo);
     setPerfil(novo.perfil);
-    setFatos(novo.fatos);
     setConfirmadas([]);
   }, []);
 
@@ -107,10 +98,7 @@ export function AssistenteCard() {
     pedeConfirmacao && confirmadas.length < painel.confirmacoes.length;
   const perfilAlterado =
     perfil.ramo !== painel.perfil.ramo || perfil.tom !== painel.perfil.tom;
-  const alterado =
-    modo !== painel.modo ||
-    perfilAlterado ||
-    painel.assuntos.some(({ chave }) => fatos[chave] !== painel.fatos[chave]);
+  const alterado = modo !== painel.modo || perfilAlterado;
 
   const salvar = async () => {
     setErro(null);
@@ -122,7 +110,6 @@ export function AssistenteCard() {
         await api.alterarAssistente({
           ...(modo !== painel.modo ? { modo } : {}),
           ...(perfilAlterado ? { perfil } : {}),
-          fatos,
           ...(pedeConfirmacao ? { confirmacoes: confirmadas } : {}),
         }),
       );
@@ -263,29 +250,11 @@ export function AssistenteCard() {
         </select>
       </div>
 
-      <h3>Fatos da empresa</h3>
       <p className="muted">
-        É daqui que sai o texto do modo sozinha, sem passar pelo modelo. Em
-        branco, o assistente não responde sozinho sobre o assunto.
+        O que ela sabe e como deve atender ficam nos cards logo abaixo. No modo
+        sozinha, só sai sem a equipe o conhecimento marcado “pode responder
+        sozinha”.
       </p>
-      {painel.assuntos.map(({ chave, rotulo }) => (
-        <div className="roteiro-texto" key={chave}>
-          <label htmlFor={`fato-${chave}`}>{rotulo}</label>
-          <textarea
-            id={`fato-${chave}`}
-            rows={2}
-            maxLength={FATO_MAXIMO}
-            value={fatos[chave]}
-            onChange={(e) => {
-              setFatos({ ...fatos, [chave]: e.target.value });
-              setSucesso(null);
-            }}
-          />
-          <span className="muted">
-            {fatos[chave].length}/{FATO_MAXIMO}
-          </span>
-        </div>
-      ))}
 
       {erro && <p className="erro">{erro}</p>}
       {sucesso && <p className="sucesso">{sucesso}</p>}
@@ -336,7 +305,7 @@ export function AssistenteCard() {
                 <p>
                   <strong>Equipe:</strong>{' '}
                   {item.enviadaSozinha
-                    ? 'respondido sozinho com o arquivo de fatos'
+                    ? `respondido sozinho com “${item.conhecimentoUsado ?? 'um conhecimento'}”`
                     : (item.respostaDoAtendente ?? 'sem resposta ainda')}
                 </p>
                 {!item.enviadaSozinha &&
@@ -370,6 +339,9 @@ export function AssistenteCard() {
                     timeStyle: 'short',
                   })}
                   {item.usada && ' · usada com o botão'}
+                  {item.conhecimentoUsado &&
+                    !item.enviadaSozinha &&
+                    ` · citou “${item.conhecimentoUsado}”`}
                   {item.motivo && ` · não saiu sozinha: ${item.motivo}`}
                   {` · ${(item.duracaoMs / 1000).toFixed(1)} s`}
                 </p>

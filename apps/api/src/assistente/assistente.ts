@@ -1,5 +1,9 @@
 import { normalizar } from '../atendimento/escolha-digitada';
-import { blocoDeConhecimento, ItemDeConhecimento } from './conhecimento';
+import {
+  blocoDeConhecimento,
+  escolherConhecimentos,
+  ItemDeConhecimento,
+} from './conhecimento';
 import { blocoDeEnsinamentos } from './ensinamento';
 
 /**
@@ -11,14 +15,15 @@ import { blocoDeEnsinamentos } from './ensinamento';
  *     comparar com o que o atendente respondeu.
  *   - **Copiloto**: a mesma sugestão, com "Usar esta resposta". Quem envia
  *     continua sendo o atendente.
- *   - **Sozinha**: responde sozinha só pergunta de fato fixo (endereço,
- *     horário, convênios, pagamento), uma por vez, e o texto vem do arquivo de
- *     fatos da clínica, nunca do modelo. O resto cai no copiloto.
+ *   - **Sozinha**: responde sozinha só quando a pergunta bate com um
+ *     conhecimento marcado "pode responder sozinha" (Lote 6), uma por vez, e
+ *     o texto vem desse conhecimento, nunca do modelo. O resto cai no
+ *     copiloto.
  *
  * As travas estão aqui, no código, fora do modelo: assunto de saúde nunca sai
- * sozinho, mesmo que o modelo diga que não é; o assunto precisa aparecer nas
- * palavras do paciente, e não só na leitura do modelo; conversa que alguém
- * assumiu é respondida pela pessoa.
+ * sozinho, mesmo que o modelo diga que não é; o conhecimento que o modelo
+ * escolheu precisa ser também o primeiro pelas palavras do cliente, sem
+ * empate; conversa que alguém assumiu é respondida pela pessoa.
  *
  * O contrato com o modelo é o de chat do OpenAI (POST com JSON), que servidores
  * próprios (vLLM, Ollama, llama.cpp) e serviços externos falam igual: trocar de
@@ -28,19 +33,6 @@ import { blocoDeEnsinamentos } from './ensinamento';
 export const MODOS = ['DESLIGADO', 'SOMBRA', 'COPILOTO', 'SOZINHA'] as const;
 
 export type ModoDoAssistente = (typeof MODOS)[number];
-
-export const ASSUNTOS = {
-  endereco: 'Endereço e como chegar',
-  horario: 'Horário de funcionamento',
-  convenios: 'Convênios aceitos',
-  pagamento: 'Formas de pagamento',
-} as const;
-
-export type Assunto = keyof typeof ASSUNTOS;
-
-export const NOMES_DOS_ASSUNTOS = Object.keys(ASSUNTOS) as Assunto[];
-
-export const FATO_MAXIMO = 600;
 
 /**
  * Lote 6: a secretária nasce sem ramo. A empresa diz o que faz e o tom; o
@@ -89,7 +81,6 @@ export const NOMES_DAS_CONFIRMACOES = Object.keys(
 export interface ConfigDoAssistente {
   modo: ModoDoAssistente;
   perfil: PerfilDaSecretaria;
-  fatos: Record<Assunto, string>;
   /** Quem confirmou os itens de `CONFIRMACOES`, e quando. */
   confirmacao: { usuarioId: string; em: string } | null;
 }
@@ -97,7 +88,6 @@ export interface ConfigDoAssistente {
 export const CONFIG_PADRAO: ConfigDoAssistente = {
   modo: 'DESLIGADO',
   perfil: { ramo: '', tom: 'CORDIAL' },
-  fatos: { endereco: '', horario: '', convenios: '', pagamento: '' },
   confirmacao: null,
 };
 
@@ -110,6 +100,13 @@ export const SOZINHAS_POR_DIA = 3;
 /** Pergunta longa raramente é um assunto só. */
 export const PERGUNTA_SOZINHA_MAXIMA = 200;
 
+/**
+ * Nota mínima, pelas palavras do cliente, para o conhecimento sair sozinho:
+ * a pergunta precisa bater no título ou numa palavra-chave dele, não só no
+ * meio do texto.
+ */
+export const NOTA_PARA_SAIR_SOZINHA = 3;
+
 const ehObjeto = (valor: unknown): valor is Record<string, unknown> =>
   !!valor && typeof valor === 'object' && !Array.isArray(valor);
 
@@ -119,18 +116,13 @@ const ehModo = (valor: unknown): valor is ModoDoAssistente =>
 const ehTom = (valor: unknown): valor is Tom =>
   typeof valor === 'string' && (NOMES_DOS_TONS as string[]).includes(valor);
 
-/** Leitura tolerante do JSON da clínica: o que não serve fica no padrão. */
+/**
+ * Leitura tolerante do JSON da clínica: o que não serve fica no padrão. Os
+ * fatos fixos do Lote 3 viraram conhecimentos na migração do Lote 6 e são
+ * ignorados aqui.
+ */
 export function configGuardada(valor: unknown): ConfigDoAssistente {
   if (!ehObjeto(valor)) return structuredClone(CONFIG_PADRAO);
-
-  const fatos = { ...CONFIG_PADRAO.fatos };
-
-  if (ehObjeto(valor.fatos)) {
-    for (const assunto of NOMES_DOS_ASSUNTOS) {
-      const fato = valor.fatos[assunto];
-      if (typeof fato === 'string') fatos[assunto] = fato;
-    }
-  }
 
   const confirmacao =
     ehObjeto(valor.confirmacao) &&
@@ -149,13 +141,12 @@ export function configGuardada(valor: unknown): ConfigDoAssistente {
     if (ehTom(valor.perfil.tom)) perfil.tom = valor.perfil.tom;
   }
 
-  return { modo, perfil, fatos, confirmacao };
+  return { modo, perfil, confirmacao };
 }
 
 export interface AlteracaoDoAssistente {
   modo?: unknown;
   perfil?: unknown;
-  fatos?: unknown;
   confirmacoes?: unknown;
 }
 
@@ -183,20 +174,6 @@ export function problemaNaAlteracao(
     }
     if (perfil.tom !== undefined && !ehTom(perfil.tom)) {
       return `Tom desconhecido: use ${NOMES_DOS_TONS.join(', ')}`;
-    }
-  }
-
-  if (alteracao.fatos !== undefined) {
-    if (!ehObjeto(alteracao.fatos)) return 'Informe os fatos como um objeto';
-
-    for (const [assunto, fato] of Object.entries(alteracao.fatos)) {
-      if (!(NOMES_DOS_ASSUNTOS as string[]).includes(assunto)) {
-        return `Assunto desconhecido: "${assunto}"`;
-      }
-      if (typeof fato !== 'string') return `Informe "${assunto}" como texto`;
-      if (fato.trim().length > FATO_MAXIMO) {
-        return `${ASSUNTOS[assunto as Assunto]}: passou de ${FATO_MAXIMO} caracteres`;
-      }
     }
   }
 
@@ -274,62 +251,6 @@ export function falaDeSaude(texto: string): boolean {
 }
 
 /**
- * Pistas de cada assunto nas palavras do paciente. O modelo classifica, mas
- * só sai sozinho se o paciente também usou uma pista daquele assunto, e de
- * nenhum outro.
- */
-const PISTAS: Record<Assunto, RegExp[]> = {
-  endereco: [
-    /\bendere/,
-    /\bonde (fica|e|voces)/,
-    /\blocaliza/,
-    /\bcomo (chego|chegar|faco pra chegar)/,
-    /\bestaciona/,
-    /\bperto de\b/,
-    /\bqual (a )?rua\b/,
-  ],
-  horario: [
-    /\bhorario/,
-    /\bque horas\b/,
-    /\b(abre|abrem|fecha|fecham|funciona|funcionam)\b/,
-    /\bsabado/,
-    /\bdomingo/,
-    /\bferiado/,
-  ],
-  convenios: [
-    /\bconvenio/,
-    /\bplano(s)? (odonto|de saude|dental)/,
-    /\baceita(m)? (o )?plano/,
-    /\bplano\b/,
-    /\bunimed\b/,
-    /\bamil\b/,
-    /\bbradesco\b/,
-    /\bsulamerica\b/,
-    /\bodontoprev\b/,
-    /\bparticular\b/,
-  ],
-  pagamento: [
-    /\bpagamento/,
-    /\bpaga(r)?\b/,
-    /\bcartao\b/,
-    /\bpix\b/,
-    /\bparcel/,
-    /\bboleto/,
-    /\bdinheiro\b/,
-    /\bdebito\b/,
-    /\bcredito\b/,
-    /\ba vista\b/,
-  ],
-};
-
-export function assuntosNasPalavras(texto: string): Assunto[] {
-  const limpo = normalizar(texto);
-  return NOMES_DOS_ASSUNTOS.filter((assunto) =>
-    PISTAS[assunto].some((pista) => pista.test(limpo)),
-  );
-}
-
-/**
  * Minimização antes de sair daqui: e-mail e qualquer sequência longa de
  * dígitos (telefone, CPF, cartão) viram marcadores.
  */
@@ -390,18 +311,13 @@ export function falasParaOModelo(falas: FalaDaConversa[]): MensagemDoChat[] {
 export function instrucoes(entrada: {
   empresa: string;
   perfil: PerfilDaSecretaria;
-  fatos: Record<Assunto, string>;
   servicos: string[];
   /** Lote 6: só os itens da base que têm a ver com a conversa. */
   conhecimentos?: Pick<ItemDeConhecimento, 'tipo' | 'titulo' | 'conteudo'>[];
   /** Lote 6: como a equipe quer que ela atenda; todos os ativos. */
   ensinamentos?: string[];
 }): string {
-  const { empresa: nomeDaEmpresa, perfil, fatos, servicos } = entrada;
-  const linhasDeFato = NOMES_DOS_ASSUNTOS.map(
-    (assunto) =>
-      `- ${ASSUNTOS[assunto]}: ${fatos[assunto].trim() || '(não informado)'}`,
-  ).join('\n');
+  const { empresa: nomeDaEmpresa, perfil, servicos } = entrada;
   const ramo = perfil.ramo.trim();
 
   return [
@@ -416,21 +332,19 @@ export function instrucoes(entrada: {
     '- Nunca oriente sobre sintoma, dor, diagnóstico, remédio ou urgência. Nesses casos, diga só que uma pessoa da equipe vai responder em instantes.',
     '',
     ...blocoDeEnsinamentos(entrada.ensinamentos ?? []),
-    'Fatos da empresa:',
-    linhasDeFato,
-    ...(servicos.length ? ['', `Serviços do menu: ${servicos.join(', ')}.`] : []),
-    '',
+    ...(servicos.length ? [`Serviços do menu: ${servicos.join(', ')}.`, ''] : []),
     blocoDeConhecimento(entrada.conhecimentos ?? []),
     '',
     'Responda só com um JSON, sem texto fora dele:',
-    `{"resposta": "<texto>", "assunto": "<${NOMES_DOS_ASSUNTOS.join('|')}|nenhum>", "variosAssuntos": <true|false>, "saude": <true|false>}`,
-    '"assunto" é o fato que a última mensagem do cliente pergunta, se for um só; "saude" é true se a conversa fala de sintoma, dor, tratamento de saúde em curso ou urgência.',
+    '{"resposta": "<texto>", "conhecimento": <número do item, ou 0>, "variosAssuntos": <true|false>, "saude": <true|false>}',
+    '"conhecimento" é o número entre colchetes do item que, sozinho, responde à última mensagem do cliente; 0 se nenhum responde. "variosAssuntos" é true se a mensagem pergunta mais de uma coisa. "saude" é true se a conversa fala de sintoma, dor, tratamento de saúde em curso ou urgência.',
   ].join('\n');
 }
 
 export interface LeituraDoModelo {
   resposta: string;
-  assunto: Assunto | null;
+  /** Lote 6: o número do item da base que responde, contado de 1. */
+  conhecimento: number | null;
   variosAssuntos: boolean;
   saude: boolean;
   /** `false` quando o modelo saiu do formato: aí nada sai sozinho. */
@@ -446,7 +360,7 @@ export const RESPOSTA_MAXIMA = 1000;
 export function lerResposta(conteudo: string): LeituraDoModelo {
   const fora = (): LeituraDoModelo => ({
     resposta: conteudo.trim().slice(0, RESPOSTA_MAXIMA),
-    assunto: null,
+    conhecimento: null,
     variosAssuntos: true,
     saude: true,
     noFormato: false,
@@ -473,15 +387,19 @@ export function lerResposta(conteudo: string): LeituraDoModelo {
     return fora();
   }
 
-  const assunto =
-    typeof lido.assunto === 'string' &&
-    (NOMES_DOS_ASSUNTOS as string[]).includes(lido.assunto)
-      ? (lido.assunto as Assunto)
+  // Número, ou número em texto; 0, ausente ou qualquer outra coisa: nenhum.
+  const numero =
+    typeof lido.conhecimento === 'string'
+      ? Number(lido.conhecimento)
+      : lido.conhecimento;
+  const conhecimento =
+    typeof numero === 'number' && Number.isInteger(numero) && numero > 0
+      ? numero
       : null;
 
   return {
     resposta: lido.resposta.trim().slice(0, RESPOSTA_MAXIMA),
-    assunto,
+    conhecimento,
     variosAssuntos: lido.variosAssuntos,
     saude: lido.saude,
     noFormato: true,
@@ -489,7 +407,7 @@ export function lerResposta(conteudo: string): LeituraDoModelo {
 }
 
 export type Decisao =
-  | { tipo: 'enviar'; assunto: Assunto; texto: string }
+  | { tipo: 'enviar'; conhecimento: ItemDeConhecimento; texto: string }
   | { tipo: 'sugerir'; motivo: string | null };
 
 /**
@@ -498,32 +416,54 @@ export type Decisao =
  */
 export function decidir(entrada: {
   modo: ModoDoAssistente;
-  fatos: Record<Assunto, string>;
-  textoDoPaciente: string;
+  textoDoCliente: string;
   leitura: LeituraDoModelo;
+  /** Os itens que foram ao modelo, na ordem em que foram numerados. */
+  usados: ItemDeConhecimento[];
+  /** A base ativa inteira, para conferir a pergunta pelas palavras. */
+  base: ItemDeConhecimento[];
   conversaComAtendente: boolean;
   sozinhasNasUltimas24h: number;
 }): Decisao {
-  const { modo, fatos, textoDoPaciente, leitura } = entrada;
+  const { modo, textoDoCliente, leitura } = entrada;
 
   if (modo !== 'SOZINHA') return { tipo: 'sugerir', motivo: null };
+
+  const citado = leitura.conhecimento
+    ? entrada.usados[leitura.conhecimento - 1]
+    : undefined;
 
   const motivo = ((): string | null => {
     if (entrada.conversaComAtendente) return 'Conversa com atendente';
     if (!leitura.noFormato) return 'Modelo respondeu fora do formato';
-    if (leitura.saude || falaDeSaude(textoDoPaciente))
+    if (leitura.saude || falaDeSaude(textoDoCliente))
       return 'Assunto de saúde';
-    if (textoDoPaciente.length > PERGUNTA_SOZINHA_MAXIMA)
+    if (textoDoCliente.length > PERGUNTA_SOZINHA_MAXIMA)
       return 'Mensagem longa';
-    if (leitura.variosAssuntos || !leitura.assunto)
-      return 'Não é pergunta de fato fixo';
+    if (leitura.variosAssuntos || !leitura.conhecimento)
+      return 'Nenhum conhecimento responde sozinho';
+    if (!citado) return 'Modelo citou um item que não recebeu';
+    if (!citado.respondeSozinha)
+      return 'Conhecimento não liberado para responder sozinha';
 
-    const nasPalavras = assuntosNasPalavras(textoDoPaciente);
-    if (nasPalavras.length !== 1 || nasPalavras[0] !== leitura.assunto) {
-      return 'Assunto não confirmado nas palavras do paciente';
+    // O modelo escolheu; as palavras do cliente confirmam. O item citado
+    // precisa ser o primeiro da base inteira, por título ou palavra-chave, e
+    // sem empate com outro.
+    const [primeiro, segundo] = escolherConhecimentos(
+      textoDoCliente,
+      entrada.base,
+      2,
+      Number.POSITIVE_INFINITY,
+    );
+    if (
+      !primeiro ||
+      primeiro.item.id !== citado.id ||
+      primeiro.nota < NOTA_PARA_SAIR_SOZINHA ||
+      (segundo && segundo.nota >= primeiro.nota)
+    ) {
+      return 'Pergunta não confirmada nas palavras do cliente';
     }
 
-    if (!fatos[leitura.assunto].trim()) return 'Fato não preenchido';
     if (entrada.sozinhasNasUltimas24h >= SOZINHAS_POR_DIA) {
       return 'Limite de respostas sozinhas na conversa';
     }
@@ -531,11 +471,11 @@ export function decidir(entrada: {
     return null;
   })();
 
-  if (motivo || !leitura.assunto) return { tipo: 'sugerir', motivo };
+  if (motivo || !citado) return { tipo: 'sugerir', motivo };
 
   return {
     tipo: 'enviar',
-    assunto: leitura.assunto,
-    texto: fatos[leitura.assunto].trim(),
+    conhecimento: citado,
+    texto: citado.conteudo.trim(),
   };
 }

@@ -34,6 +34,10 @@ export class ConhecimentoDto {
   @IsBoolean()
   ativo?: boolean;
 
+  @IsOptional()
+  @IsBoolean()
+  respondeSozinha?: boolean;
+
   /** Só na criação: a sugestão cuja resposta da equipe virou este item. */
   @IsOptional()
   @IsUUID()

@@ -36,6 +36,8 @@ const ORIGEM: Record<Conhecimento['origem'], string | null> = {
 };
 
 const TITULO_MAXIMO = 80;
+/** Texto que sai sozinho vai como está para o cliente: curto. */
+const CONTEUDO_PARA_SAIR_SOZINHO = 600;
 const CONTEUDO_MAXIMO = 1500;
 
 const semAcento = (texto: string) =>
@@ -61,6 +63,7 @@ export function ConhecimentosCard() {
   const [titulo, setTitulo] = useState('');
   const [conteudo, setConteudo] = useState('');
   const [palavras, setPalavras] = useState('');
+  const [respondeSozinha, setRespondeSozinha] = useState(false);
   const [apagando, setApagando] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -88,6 +91,7 @@ export function ConhecimentosCard() {
     setTitulo('');
     setConteudo('');
     setPalavras('');
+    setRespondeSozinha(false);
   };
 
   const executar = async (
@@ -115,6 +119,7 @@ export function ConhecimentosCard() {
       titulo,
       conteudo,
       palavrasChave: lerPalavrasChave(palavras),
+      respondeSozinha,
     };
 
     return executar(() =>
@@ -133,6 +138,8 @@ export function ConhecimentosCard() {
       )
     : itens;
   const exemplo = TIPOS.find((t) => t.valor === tipo)?.exemplo ?? '';
+  const longoParaSairSozinho =
+    respondeSozinha && conteudo.trim().length > CONTEUDO_PARA_SAIR_SOZINHO;
 
   return (
     <section className="card conhecimentos">
@@ -175,6 +182,9 @@ export function ConhecimentosCard() {
               {ORIGEM[item.origem] && (
                 <span className="etiqueta">{ORIGEM[item.origem]}</span>
               )}
+              {item.respondeSozinha && (
+                <span className="etiqueta">responde sozinha</span>
+              )}
               {!item.ativo && <span className="etiqueta">desativado</span>}
             </div>
             <p className="template-texto">{item.conteudo}</p>
@@ -190,6 +200,7 @@ export function ConhecimentosCard() {
                   setTitulo(item.titulo);
                   setConteudo(item.conteudo);
                   setPalavras(item.palavrasChave.join(', '));
+                  setRespondeSozinha(item.respondeSozinha);
                   setErro(null);
                 }}
               >
@@ -294,9 +305,31 @@ export function ConhecimentosCard() {
           onChange={(e) => setPalavras(e.target.value)}
         />
 
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={respondeSozinha}
+            onChange={(e) => setRespondeSozinha(e.target.checked)}
+          />
+          Pode responder sozinha: no modo sozinha, quando a pergunta bate com
+          este título ou com as palavras acima, este texto sai como está, sem
+          esperar a equipe.
+        </label>
+        {longoParaSairSozinho && (
+          <p className="erro">
+            Para responder sozinha, o texto vai até {CONTEUDO_PARA_SAIR_SOZINHO}{' '}
+            caracteres.
+          </p>
+        )}
+
         <div className="template-acoes">
           <button
-            disabled={ocupado || !titulo.trim() || !conteudo.trim()}
+            disabled={
+              ocupado ||
+              !titulo.trim() ||
+              !conteudo.trim() ||
+              longoParaSairSozinho
+            }
             onClick={() => void salvar()}
           >
             {emEdicao ? 'Salvar' : 'Adicionar'}

@@ -33,16 +33,9 @@ function painel(parcial: Partial<PainelDoAssistente> = {}): PainelDoAssistente {
       },
       { chave: 'DESCONTRAIDO', rotulo: 'descontraída e próxima, sem gíria' },
     ],
-    fatos: { endereco: '', horario: '', convenios: '', pagamento: '' },
     confirmacao: null,
     servidor: { configurado: true, modelo: 'qwen2.5-7b-instruct' },
     podeMudarModo: true,
-    assuntos: [
-      { chave: 'endereco', rotulo: 'Endereço e como chegar' },
-      { chave: 'horario', rotulo: 'Horário de funcionamento' },
-      { chave: 'convenios', rotulo: 'Convênios aceitos' },
-      { chave: 'pagamento', rotulo: 'Formas de pagamento' },
-    ],
     confirmacoes: CONFIRMACOES,
     ...parcial,
   };
@@ -75,7 +68,6 @@ describe('AssistenteCard (Lote 3)', () => {
     await waitFor(() =>
       expect(api.alterarAssistente).toHaveBeenCalledWith({
         modo: 'SOMBRA',
-        fatos: { endereco: '', horario: '', convenios: '', pagamento: '' },
         confirmacoes: CONFIRMACOES.map((c) => c.chave),
       }),
     );
@@ -116,7 +108,7 @@ describe('AssistenteCard (Lote 3)', () => {
     );
   });
 
-  it('edita um fato sem mexer no modo', async () => {
+  it('sem fatos fixos: so o perfil e o modo, e nada alterado nao salva (Lote 6)', async () => {
     vi.mocked(api.obterAssistente).mockResolvedValue(
       painel({
         modo: 'COPILOTO',
@@ -125,20 +117,20 @@ describe('AssistenteCard (Lote 3)', () => {
     );
     render(<AssistenteCard />);
 
-    await userEvent.type(
-      await screen.findByLabelText('Formas de pagamento'),
-      'Pix e cartão',
+    const salvar = await screen.findByRole('button', { name: 'Salvar' });
+    expect(salvar).toBeDisabled();
+    expect(screen.queryByText(/Fatos da empresa/)).not.toBeInTheDocument();
+    expect(screen.getByText(/só o que foi liberado/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(
+      screen.getByLabelText('Jeito de falar'),
+      'FORMAL',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    await userEvent.click(salvar);
 
     await waitFor(() =>
       expect(api.alterarAssistente).toHaveBeenCalledWith({
-        fatos: {
-          endereco: '',
-          horario: '',
-          convenios: '',
-          pagamento: 'Pix e cartão',
-        },
+        perfil: { ramo: '', tom: 'FORMAL' },
       }),
     );
   });
@@ -186,6 +178,7 @@ describe('AssistenteCard (Lote 3)', () => {
           respostaDoAtendente: 'Rua das Flores, 100, perto da praça.',
           duracaoMs: 1500,
           conhecimentoId: 'k1',
+          conhecimentoUsado: 'Endereço e como chegar',
         },
       ],
     });
@@ -202,6 +195,9 @@ describe('AssistenteCard (Lote 3)', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/usada com o botão/)).toBeInTheDocument();
     expect(screen.getByText(/já virou conhecimento/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/citou “Endereço e como chegar”/),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Ensinar isso' }),
     ).not.toBeInTheDocument();
@@ -227,6 +223,7 @@ describe('AssistenteCard (Lote 3)', () => {
           respostaDoAtendente: 'Oi Carla! Em até 3x sem juros.',
           duracaoMs: 900,
           conhecimentoId: null,
+          conhecimentoUsado: null,
         },
       ],
     });
@@ -244,6 +241,7 @@ describe('AssistenteCard (Lote 3)', () => {
       conteudo: 'Em até 3x sem juros.',
       palavrasChave: [],
       ativo: true,
+      respondeSozinha: false,
       origem: 'CORRECAO',
       atualizadoEm: '2026-12-09T12:00:00.000Z',
     });

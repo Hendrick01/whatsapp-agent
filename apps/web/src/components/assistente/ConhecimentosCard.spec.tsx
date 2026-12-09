@@ -25,6 +25,7 @@ function item(parcial: Partial<Conhecimento> = {}): Conhecimento {
     conteudo: 'Entregamos em até 2 dias úteis.',
     palavrasChave: ['frete', 'envio'],
     ativo: true,
+    respondeSozinha: false,
     origem: 'MANUAL',
     atualizadoEm: '2026-12-09T12:00:00.000Z',
     ...parcial,
@@ -62,6 +63,7 @@ describe('ConhecimentosCard (Lote 6)', () => {
         titulo: 'Prazo de entrega',
         conteudo: 'Entregamos em até 2 dias úteis.',
         palavrasChave: ['frete', 'envio'],
+        respondeSozinha: false,
       }),
     );
     expect(api.listarConhecimentos).toHaveBeenCalledTimes(2);
@@ -96,6 +98,7 @@ describe('ConhecimentosCard (Lote 6)', () => {
         conteudo:
           'Entregamos em até 2 dias úteis. Frete grátis acima de R$ 200.',
         palavrasChave: ['frete', 'envio'],
+        respondeSozinha: false,
       }),
     );
 
@@ -119,6 +122,39 @@ describe('ConhecimentosCard (Lote 6)', () => {
     );
     await waitFor(() =>
       expect(api.apagarConhecimento).toHaveBeenCalledWith('c1'),
+    );
+  });
+
+  it('libera para responder sozinha, so com texto curto (Lote 6)', async () => {
+    vi.mocked(api.listarConhecimentos).mockResolvedValue([
+      item({ respondeSozinha: true }),
+    ]);
+    render(<ConhecimentosCard />);
+
+    expect(await screen.findByText('responde sozinha')).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Editar Prazo de entrega' }),
+    );
+    const marca = screen.getByLabelText(/Pode responder sozinha/);
+    expect(marca).toBeChecked();
+
+    const texto = screen.getByLabelText('O que a secretária pode dizer');
+    await userEvent.clear(texto);
+    await userEvent.click(texto);
+    await userEvent.paste('x'.repeat(601));
+    expect(screen.getByText(/vai até 600 caracteres/)).toBeInTheDocument();
+    const salvar = screen.getByRole('button', { name: 'Salvar' });
+    expect(salvar).toBeDisabled();
+
+    await userEvent.click(marca);
+    expect(salvar).toBeEnabled();
+    await userEvent.click(salvar);
+    await waitFor(() =>
+      expect(api.atualizarConhecimento).toHaveBeenCalledWith(
+        'c1',
+        expect.objectContaining({ respondeSozinha: false }),
+      ),
     );
   });
 

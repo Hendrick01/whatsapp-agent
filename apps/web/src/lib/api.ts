@@ -20,7 +20,6 @@ import type {
   Ensinamento,
   RascunhoDeConhecimento,
   ResultadoDoTeste,
-  AssuntoDoAssistente,
   VersaoDoRoteiro,
   HorarioAtendimento,
   ConcessaoDeManutencao,
@@ -594,7 +593,6 @@ export const obterAssistente = (): Promise<PainelDoAssistente> =>
 export const alterarAssistente = (dados: {
   modo?: ModoDoAssistente;
   perfil?: Partial<PerfilDaSecretaria>;
-  fatos?: Partial<Record<AssuntoDoAssistente, string>>;
   confirmacoes?: string[];
 }): Promise<PainelDoAssistente> =>
   apiFetch('/api/assistente', { method: 'PUT', body: JSON.stringify(dados) });

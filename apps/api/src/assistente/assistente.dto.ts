@@ -20,10 +20,6 @@ export class AlterarAssistenteDto {
   perfil?: Record<string, unknown>;
 
   @IsOptional()
-  @IsObject()
-  fatos?: Record<string, unknown>;
-
-  @IsOptional()
   @IsArray()
   @IsString({ each: true })
   confirmacoes?: string[];

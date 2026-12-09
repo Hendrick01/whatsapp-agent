@@ -41,7 +41,6 @@ describe('ensinamentos da secretaria (Lote 6)', () => {
       const texto = instrucoes({
         empresa: 'Padaria Trigo',
         perfil: CONFIG_PADRAO.perfil,
-        fatos: CONFIG_PADRAO.fatos,
         servicos: [],
         ensinamentos: [
           'Ofereça o pão do dia\n quando perguntarem do cardápio.',

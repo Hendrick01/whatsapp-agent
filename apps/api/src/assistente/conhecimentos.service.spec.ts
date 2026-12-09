@@ -59,6 +59,7 @@ describe('ConhecimentosService (Lote 6)', () => {
           conteudo: 'Troca em até 30 dias.',
           palavrasChave: ['devolucao', 'trocar'],
           ativo: true,
+          respondeSozinha: false,
           origem: 'MANUAL',
           sugestaoId: null,
         },
@@ -86,12 +87,51 @@ describe('ConhecimentosService (Lote 6)', () => {
   });
 
   it('edita so o que veio', async () => {
-    conhecimento.findFirst.mockResolvedValue({ id: 'c1' });
+    conhecimento.findFirst.mockResolvedValue({
+      conteudo: 'Troca em até 30 dias.',
+      respondeSozinha: false,
+    });
 
     await service.atualizar(supervisora, 'c1', { ativo: false });
 
     expect(conhecimento.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'c1' }, data: { ativo: false } }),
+    );
+  });
+
+  it('liberar para sair sozinho exige texto curto (Lote 6)', async () => {
+    await expect(
+      service.criar(supervisora, {
+        tipo: 'PRODUTO',
+        titulo: 'Catálogo',
+        conteudo: 'x'.repeat(601),
+        respondeSozinha: true,
+      }),
+    ).rejects.toThrow(/até 600 caracteres/);
+
+    // Liberar um item que já tem texto longo, sem mexer no texto.
+    conhecimento.findFirst.mockResolvedValue({
+      conteudo: 'x'.repeat(601),
+      respondeSozinha: false,
+    });
+    await expect(
+      service.atualizar(supervisora, 'c1', { respondeSozinha: true }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    // Texto longo num item que não sai sozinho continua valendo.
+    await service.atualizar(supervisora, 'c1', { conteudo: 'y'.repeat(900) });
+    expect(conhecimento.update).toHaveBeenCalledTimes(1);
+
+    await service.criar(supervisora, {
+      tipo: 'POLITICA',
+      titulo: 'Pix',
+      conteudo: 'Chave pix: CNPJ.',
+      respondeSozinha: true,
+    });
+    expect(conhecimento.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ respondeSozinha: true }),
+      }),
     );
   });
 
