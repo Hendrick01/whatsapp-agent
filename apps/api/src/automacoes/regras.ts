@@ -79,7 +79,7 @@ export const REGRAS: Regra[] = [
   },
   {
     nome: 'LEMBRETE_DE_CONSULTA',
-    descricao: `Consulta nas proximas ${HORAS_ANTES_DO_LEMBRETE}h recebe lembrete`,
+    descricao: `Horario marcado nas proximas ${HORAS_ANTES_DO_LEMBRETE}h recebe lembrete`,
     template: 'lembrete_consulta',
     minutos: HORAS_ANTES_DO_LEMBRETE * 60,
   },

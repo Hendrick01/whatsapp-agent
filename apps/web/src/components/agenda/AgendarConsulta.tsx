@@ -84,7 +84,7 @@ export function AgendarConsulta({ clienteId, conversaId, tratamento }: Props) {
 
   return (
     <section className="agendar">
-      <h2>Consultas</h2>
+      <h2>Horários</h2>
 
       {proximas.length > 0 ? (
         <ul className="agendar-lista">
@@ -96,7 +96,7 @@ export function AgendarConsulta({ clienteId, conversaId, tratamento }: Props) {
           ))}
         </ul>
       ) : (
-        <p className="item-previa">Nenhuma consulta marcada.</p>
+        <p className="item-previa">Nenhum horário marcado.</p>
       )}
 
       {aberto ? (
@@ -109,7 +109,7 @@ export function AgendarConsulta({ clienteId, conversaId, tratamento }: Props) {
             onChange={(evento) => setQuando(evento.target.value)}
           />
 
-          <label htmlFor="agendar-dentista">Dentista</label>
+          <label htmlFor="agendar-dentista">Profissional</label>
           <select
             id="agendar-dentista"
             value={dentistaId}
@@ -123,7 +123,7 @@ export function AgendarConsulta({ clienteId, conversaId, tratamento }: Props) {
             ))}
           </select>
 
-          <label htmlFor="agendar-procedimento">Procedimento</label>
+          <label htmlFor="agendar-procedimento">Serviço</label>
           <input
             id="agendar-procedimento"
             value={procedimento}
@@ -159,7 +159,7 @@ export function AgendarConsulta({ clienteId, conversaId, tratamento }: Props) {
         </div>
       ) : (
         <button className="secundario pequeno" onClick={() => setAberto(true)}>
-          Agendar consulta
+          Marcar horário
         </button>
       )}
     </section>

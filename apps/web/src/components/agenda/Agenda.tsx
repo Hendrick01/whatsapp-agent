@@ -124,7 +124,7 @@ export function Agenda({ podeCadastrarDentista, aoAbrirConversa }: Props) {
           onChange={(evento) => setDia(evento.target.value)}
         />
 
-        <label htmlFor="agenda-dentista">Dentista</label>
+        <label htmlFor="agenda-dentista">Profissional</label>
         <select
           id="agenda-dentista"
           value={dentistaId}
@@ -144,7 +144,7 @@ export function Agenda({ podeCadastrarDentista, aoAbrirConversa }: Props) {
       {carregando ? (
         <p className="vazio">Carregando…</p>
       ) : agendamentos.length === 0 ? (
-        <p className="vazio">Nenhuma consulta nesse dia.</p>
+        <p className="vazio">Nenhum horário marcado nesse dia.</p>
       ) : (
         <ul className="agenda-lista">
           {agendamentos.map((agendamento) => (
@@ -159,7 +159,7 @@ export function Agenda({ podeCadastrarDentista, aoAbrirConversa }: Props) {
                   {agendamento.cliente.nome ?? agendamento.cliente.telefone}
                 </strong>
                 <p className="item-previa">
-                  {agendamento.procedimento ?? 'Sem procedimento informado'}
+                  {agendamento.procedimento ?? 'Sem serviço informado'}
                   {agendamento.dentista && ` · ${agendamento.dentista.nome}`}
                 </p>
               </div>
@@ -226,10 +226,10 @@ export function Agenda({ podeCadastrarDentista, aoAbrirConversa }: Props) {
             });
           }}
         >
-          <label htmlFor="novo-dentista">Cadastrar dentista</label>
+          <label htmlFor="novo-dentista">Cadastrar profissional</label>
           <input
             id="novo-dentista"
-            placeholder="Nome do dentista"
+            placeholder="Nome do profissional"
             value={novoDentista}
             onChange={(evento) => setNovoDentista(evento.target.value)}
           />

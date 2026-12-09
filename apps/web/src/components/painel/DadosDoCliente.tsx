@@ -140,7 +140,7 @@ export function DadosDoCliente({ detalhe, aoSalvar }: Props) {
         <dt>Assunto</dt>
         <dd>{cliente.tratamento ?? '—'}</dd>
 
-        <dt>Dentista</dt>
+        <dt>Profissional</dt>
         <dd>
           {dentista
             ? `${dentista.nome}${dentista.especialidade ? ` · ${dentista.especialidade}` : ''}`

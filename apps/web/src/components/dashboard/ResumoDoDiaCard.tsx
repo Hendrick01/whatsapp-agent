@@ -121,7 +121,7 @@ export function ResumoDoDiaCard() {
               </span>
             </div>
             <div className="tile">
-              <span className="tile-rotulo">Consultas do dia</span>
+              <span className="tile-rotulo">Horários do dia</span>
               <strong className="tile-valor">
                 {resumo.agenda.agendamentos}
               </strong>

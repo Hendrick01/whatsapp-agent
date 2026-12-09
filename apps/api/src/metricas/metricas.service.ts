@@ -440,8 +440,8 @@ export class MetricasService {
       const atual = dentistasLinhas.get(chave) ?? {
         dentistaId: linha.dentistaId,
         nome: linha.dentistaId
-          ? (nomeDoDentista.get(linha.dentistaId) ?? 'Dentista removido')
-          : 'Sem dentista definido',
+          ? (nomeDoDentista.get(linha.dentistaId) ?? 'Profissional removido')
+          : 'Sem profissional definido',
         atendidas: 0,
         faltas: 0,
       };

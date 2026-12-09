@@ -8,6 +8,7 @@ import {
   resetarSenhaDeUsuario,
 } from '../lib/api';
 import type { Unidade, UsuarioDaEquipe } from '../types';
+import { ROTULO_DO_PAPEL } from '../lib/papeis';
 
 /** Visivel para ADMIN e SUPERVISOR — a lista completa vira tela propria na Fase 7. */
 export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
@@ -160,7 +161,7 @@ export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
             </span>
             <span className="badge">
               <span className={`dot ${usuario.ativo ? 'up' : 'down'}`} />
-              {usuario.papel}
+              {ROTULO_DO_PAPEL[usuario.papel]}
               {usuario.deveTrocarSenha && (
                 <span className="etiqueta">senha temporária</span>
               )}

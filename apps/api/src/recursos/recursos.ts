@@ -21,7 +21,7 @@ export const RECURSOS = {
   automacoes: {
     padrao: true,
     descricao:
-      'Automações: lembrete de consulta, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
+      'Automações: lembrete de horário marcado, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
   },
   retornoAoAtendente: {
     padrao: false,

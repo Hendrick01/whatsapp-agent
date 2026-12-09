@@ -129,7 +129,7 @@ describe('AgendamentosService', () => {
           data: expect.objectContaining({
             remetente: RemetenteMensagem.SISTEMA,
             statusEntrega: StatusEntrega.INTERNA,
-            texto: expect.stringContaining('Consulta marcada para'),
+            texto: expect.stringContaining('Horario marcado para'),
           }),
         }),
       );
@@ -281,7 +281,7 @@ describe('AgendamentosService', () => {
       });
 
       expect(mensagem.create.mock.calls[0][0].data.texto).toContain(
-        'Consulta remarcada de',
+        'Horario remarcado de',
       );
     });
 

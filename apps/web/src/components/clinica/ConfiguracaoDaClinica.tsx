@@ -15,7 +15,7 @@ import { dataCompleta, datasDaTela, datasParaTela } from './datasDeFeriado';
  */
 const RECURSOS: Record<string, string> = {
   automacoes:
-    'Automações: lembrete de consulta, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
+    'Automações: lembrete de horário marcado, retorno de falta, pesquisa de satisfação e aviso de conversa sem resposta',
   retornoAoAtendente:
     'Cliente que volta em até 7 dias é sugerido a quem o atendeu da última vez, se estiver online, e recebe um aviso',
   nomeDoAtendente:

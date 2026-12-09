@@ -31,6 +31,7 @@ import {
 } from './contexts/NotificacoesContext';
 import { RealtimeProvider, useRealtime } from './contexts/RealtimeContext';
 import { useHealth } from './hooks/useHealth';
+import { ROTULO_DO_PAPEL } from './lib/papeis';
 
 type Aba =
   | 'conversas'
@@ -61,7 +62,7 @@ export function App() {
           <div>
             <h1>Agente de WhatsApp</h1>
             <p className="subtitle">
-              {usuario.nome} · {usuario.papel}
+              {usuario.nome} · {ROTULO_DO_PAPEL[usuario.papel]}
             </p>
           </div>
         </header>
@@ -114,7 +115,7 @@ function Painel() {
         <div>
           <h1>Agente de WhatsApp</h1>
           <p className="subtitle">
-            {usuario.nome} · {usuario.papel}
+            {usuario.nome} · {ROTULO_DO_PAPEL[usuario.papel]}
           </p>
         </div>
 

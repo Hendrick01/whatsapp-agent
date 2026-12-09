@@ -130,7 +130,7 @@ describe('Agenda', () => {
     render(<Agenda podeCadastrarDentista={false} aoAbrirConversa={vi.fn()} />);
     await screen.findByText('Marina Alves');
 
-    await userEvent.selectOptions(screen.getByLabelText('Dentista'), 'd1');
+    await userEvent.selectOptions(screen.getByLabelText('Profissional'), 'd1');
 
     await waitFor(() =>
       expect(listarAgenda).toHaveBeenLastCalledWith(
@@ -144,7 +144,7 @@ describe('Agenda', () => {
     render(<Agenda podeCadastrarDentista={false} aoAbrirConversa={vi.fn()} />);
 
     expect(
-      await screen.findByText('Nenhuma consulta nesse dia.'),
+      await screen.findByText('Nenhum horário marcado nesse dia.'),
     ).toBeInTheDocument();
   });
 
@@ -154,12 +154,12 @@ describe('Agenda', () => {
     );
     await screen.findByText('Marina Alves');
 
-    expect(screen.queryByLabelText('Cadastrar dentista')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Cadastrar profissional')).not.toBeInTheDocument();
 
     rerender(<Agenda podeCadastrarDentista aoAbrirConversa={vi.fn()} />);
 
     await userEvent.type(
-      screen.getByLabelText('Cadastrar dentista'),
+      screen.getByLabelText('Cadastrar profissional'),
       'Dr. Souza',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
