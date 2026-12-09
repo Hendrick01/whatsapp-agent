@@ -24,6 +24,7 @@ import { RecursosModule } from './recursos/recursos.module';
 import { RespostasRapidasModule } from './respostas-rapidas/respostas-rapidas.module';
 import { RoteiroModule } from './roteiro/roteiro.module';
 import { AssistenteModule } from './assistente/assistente.module';
+import { DivulgacaoModule } from './divulgacao/divulgacao.module';
 import { RedisModule } from './redis/redis.module';
 import { SystemModule } from './system/system.module';
 import { TemplatesModule } from './templates/templates.module';
@@ -47,6 +48,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     RespostasRapidasModule,
     RoteiroModule,
     AssistenteModule,
+    DivulgacaoModule,
     AuthModule,
     AuditoriaModule,
     UsuariosModule,

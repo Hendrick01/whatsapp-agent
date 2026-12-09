@@ -2064,3 +2064,20 @@ audio.anexo {
     align-items: center;
   }
 }
+
+/* QR da divulgação (Lote 3, item 25) */
+.qr-resultado {
+  margin-top: 1rem;
+}
+
+.qr-resultado img {
+  display: block;
+  width: 240px;
+  height: 240px;
+  background: #ffffff;
+  border-radius: var(--raio-s);
+}
+
+.qr-link {
+  overflow-wrap: anywhere;
+}

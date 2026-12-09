@@ -564,6 +564,21 @@ export const sugestoesDaConversa = (
 ): Promise<SugestaoDoAssistente[]> =>
   apiFetch(`/api/assistente/conversas/${conversaId}/sugestoes`);
 
+// ---------------------------------------------------------------------------
+// Divulgação: QR do número e do canal (Lote 3)
+// ---------------------------------------------------------------------------
+
+export const obterDivulgacao = (): Promise<{
+  numero: string | null;
+  aviso: string | null;
+}> => apiFetch('/api/divulgacao');
+
+export const gerarQr = (url: string): Promise<{ url: string; svg: string }> =>
+  apiFetch('/api/divulgacao/qr', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  });
+
 export const listarFila = (): Promise<ItemDaFila[]> =>
   apiFetch<ItemDaFila[]>('/api/fila');
 

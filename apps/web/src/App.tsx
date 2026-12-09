@@ -17,6 +17,7 @@ import { TrocarSenha } from './components/seguranca/TrocarSenha';
 import { RespostasRapidasCard } from './components/respostas/RespostasRapidasCard';
 import { RoteiroDoBotCard } from './components/roteiro/RoteiroDoBotCard';
 import { AssistenteCard } from './components/assistente/AssistenteCard';
+import { QrCard } from './components/divulgacao/QrCard';
 import { TemplatesCard } from './components/templates/TemplatesCard';
 import { UsuariosCard } from './components/UsuariosCard';
 import { useAuth } from './contexts/AuthContext';
@@ -241,6 +242,7 @@ function Diagnostico() {
           fala, e o roteiro decide o que ele fala (Lote 3). */}
       {podeVerEquipe && <RoteiroDoBotCard />}
       {podeVerEquipe && <AssistenteCard />}
+      {podeVerEquipe && <QrCard />}
       <AutomacoesCard />
       {/* Templates ficam ao lado das automacoes porque sao o mesmo assunto: o
           que o sistema envia em nome da clinica. Sem template aprovado, tres
