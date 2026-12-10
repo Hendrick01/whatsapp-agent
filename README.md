@@ -616,7 +616,8 @@ a cada varredura. A cidade estimada pelo DDD é congelada antes de o telefone
 virar pseudônimo, para o "leads por cidade" não mudar depois da anonimização.
 
 `DELETE /api/lgpd/clientes/:id` faz o mesmo na hora, a pedido do titular, e
-**exige motivo escrito** — que vai para a trilha.
+**exige motivo escrito** — que vai para a trilha. Desde o Lote 11 há botão no
+painel: veja [Pedidos do titular](#pedidos-do-titular-lote-11).
 
 ### 2FA (TOTP)
 
@@ -654,6 +655,9 @@ suporte de volta para o velho "me passa a senha do admin".
 API e o Postgres de verdade: cookie httpOnly, trilha sem valores, 2FA barrando e
 liberando, retenção anonimizando quem passou do prazo e poupando quem não,
 acesso de manutenção nascendo e vencendo, e 403 de atendente entrando na trilha.
+Desde o Lote 11, também a cópia dos dados a pedido do titular: busca só na
+própria empresa, .zip com tudo decifrado e a foto, entrega na trilha com o
+motivo e recusa (409) depois da exclusão.
 
 ## Configuração da clínica e senhas (Fase 14.5)
 
@@ -860,6 +864,47 @@ planilhas, em [docs/importacao/](docs/importacao/).
 `verifica:tenant` importa em duas empresas e confere que cada uma só vê e só
 desfaz o que é dela, que nome e histórico ficam cifrados no banco e que o
 lado a lado tira a empresa das automações.
+
+## Pedidos do titular (Lote 11)
+
+Quando um cliente pede os próprios dados ou a exclusão deles (LGPD, art. 18).
+Cada empresa é a **controladora** dos dados dos seus clientes; a plataforma é a
+operadora (`OPERADOR_*` no `.env`, na política de privacidade pública).
+
+- **Quem responde pelos dados.** Em Configuração da empresa, só o ADMIN
+  preenche razão social, CPF ou CNPJ (o CNPJ com letras, que vale desde
+  julho de 2026, também é conferido pelo dígito), encarregado e contato para
+  pedidos de dados (art. 9 e 41). O que faltar aparece como aviso ali e na
+  tela de LGPD.
+- **Achar a pessoa.** Tela de LGPD, seção "Pedidos do titular" (só ADMIN):
+  telefone com DDD, com ou sem o nono dígito, ou parte do nome. O telefone é
+  buscado no banco pelos 8 últimos dígitos; o nome é filtrado depois de
+  decifrado, nos 5.000 cadastros mais recentes, com aviso quando chega a esse
+  limite. Cadastro já anonimizado não aparece.
+- **Baixar os dados.** `POST /api/lgpd/clientes/:id/exportacao` com motivo
+  escrito devolve um .zip:
+  - `declaracao.html`, para a pessoa ler sem internet (art. 19, II): quem
+    responde, o que está guardado, de onde veio, para quê, o texto exato do
+    consentimento aceito, com quem foi compartilhado (Meta e provedor sempre;
+    servidor de IA e de transcrição só se valem para esta pessoa e estão
+    configurados), por quanto tempo fica, os direitos do art. 18 e o histórico
+    completo;
+  - `dados.json`, a cópia completa em formato que outro sistema lê
+    (art. 19, §3);
+  - `arquivos/`, as fotos, áudios e documentos que ainda estão no disco.
+
+  Ficam de fora o nome de quem é da equipe (as mensagens dizem só "equipe" ou
+  "bot"), as notas internas do fluxo, as sugestões do assistente que ninguém
+  enviou e a trilha de auditoria. A entrega vai para a trilha com o motivo.
+  Cadastro anonimizado é 409: não há mais dado pessoal a entregar
+  (art. 18, §7).
+- **Apagar a pedido do titular.** Mesmo lugar, com confirmação: usa o
+  `DELETE /api/lgpd/clientes/:id` que já existia, agora com botão.
+
+O .zip é montado sem dependência nova (deflate do Node e CRC-32 próprio), um
+arquivo por vez, sem ZIP64: o que passaria de 65.535 arquivos ou 4 GB é
+recusado antes (413). A declaração é um modelo: antes do uso real, a revisão
+jurídica da empresa confere o texto, como a política de privacidade pública.
 
 ## Testes do painel
 
