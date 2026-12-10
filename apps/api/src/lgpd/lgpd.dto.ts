@@ -19,6 +19,14 @@ export class EsquecerClienteDto {
   motivo!: string;
 }
 
+/** Copia dos dados a pedido do titular (Lote 11): auditada com o motivo. */
+export class ExportarDadosDto {
+  @IsString()
+  @MinLength(5, { message: 'Descreva o pedido: quem pediu, por onde e quando' })
+  @MaxLength(300)
+  motivo!: string;
+}
+
 export class ConcederManutencaoDto {
   @IsString()
   @MinLength(5, { message: 'Descreva o motivo do acesso' })

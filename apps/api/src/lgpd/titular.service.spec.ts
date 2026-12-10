@@ -1,4 +1,12 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { inflateRawSync } from 'node:zlib';
+import {
+  ConflictException,
+  NotFoundException,
+  PayloadTooLargeException,
+} from '@nestjs/common';
 import {
   Prisma,
   RemetenteMensagem,
@@ -6,6 +14,7 @@ import {
   TipoMensagem,
 } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
+import { AuditoriaService } from '../auditoria/auditoria.service';
 import { CONSENTIMENTOS } from '../atendimento/triagem.mensagens';
 import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -41,6 +50,7 @@ describe('TitularService (Lote 11)', () => {
     ),
   };
 
+  const auditoria = { registrar: jest.fn() };
   const configuracoes: Record<string, unknown> = {};
   const config = { getOrThrow: jest.fn((chave: string) => configuracoes[chave]) };
 
@@ -48,6 +58,7 @@ describe('TitularService (Lote 11)', () => {
     prisma as unknown as PrismaService,
     midia as unknown as MidiaService,
     config as unknown as ConfigService,
+    auditoria as unknown as AuditoriaService,
   );
 
   const cadastro = {
@@ -460,6 +471,122 @@ describe('TitularService (Lote 11)', () => {
       const recusa = (await servico.exportacao(CLINICA, 'cliente-1', AGORA)).dados.guarda;
       expect(recusa).toMatchObject({ regra: 'recusa' });
       expect(recusa.descricao).toMatch(/30 dias depois da recusa/);
+    });
+  });
+
+  describe('o .zip da copia (Lote 11)', () => {
+    let pasta: string;
+
+    beforeAll(() => {
+      pasta = mkdtempSync(join(tmpdir(), 'titular-'));
+      writeFileSync(join(pasta, '1.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    });
+
+    afterAll(() => rmSync(pasta, { recursive: true, force: true }));
+
+    async function nomesNoZip(partes: AsyncGenerator<Buffer>) {
+      const lista: Buffer[] = [];
+      for await (const parte of partes) lista.push(parte);
+      const zip = Buffer.concat(lista);
+      const fim = zip.length - 22;
+      let central = zip.readUInt32LE(fim + 16);
+      const arquivos: Record<string, Buffer> = {};
+
+      for (let i = 0; i < zip.readUInt16LE(fim + 10); i++) {
+        const metodo = zip.readUInt16LE(central + 10);
+        const tamanho = zip.readUInt32LE(central + 20);
+        const nome = zip.toString('utf8', central + 46, central + 46 + zip.readUInt16LE(central + 28));
+        const local = zip.readUInt32LE(central + 42);
+        const inicio = local + 30 + zip.readUInt16LE(local + 26);
+        const dados = zip.subarray(inicio, inicio + tamanho);
+        arquivos[nome] = metodo === 8 ? inflateRawSync(dados) : dados;
+        central += 46 + zip.readUInt16LE(central + 28);
+      }
+
+      return arquivos;
+    }
+
+    it('leva a declaracao, o dados.json e os arquivos, e audita o motivo antes', async () => {
+      midia.caminhoNoDisco.mockImplementation((relativo: string | null) =>
+        relativo === 'c/1.jpg' ? join(pasta, '1.jpg') : relativo ? join(pasta, 'sumiu.jpg') : null,
+      );
+      conversa.findMany.mockResolvedValue([
+        {
+          criadoEm: new Date('2026-11-01T12:59:00Z'),
+          encerradaEm: null,
+          unidade: null,
+          campanha: null,
+          referral: null,
+          mensagens: [
+            mensagem({ id: 'a', tipo: TipoMensagem.IMAGEM, arquivoUrl: 'c/1.jpg', arquivoNome: 'foto.jpg' }),
+          ],
+        },
+      ]);
+
+      const { nome, partes } = await servico.pacote(
+        CLINICA,
+        'cliente-1',
+        { id: 'u1', email: 'admin@empresa.test' },
+        'Pedido por WhatsApp em 10/12',
+        AGORA,
+      );
+
+      expect(nome).toBe('dados-2026-12-10-cliente-.zip');
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          acao: 'LGPD copia dos dados a pedido do titular',
+          recurso: 'cliente',
+          recursoId: 'cliente-1',
+          usuarioEmail: 'admin@empresa.test',
+          detalhes: { motivo: 'Pedido por WhatsApp em 10/12', arquivos: 1 },
+        }),
+      );
+
+      const arquivos = await nomesNoZip(partes);
+
+      expect(Object.keys(arquivos)).toEqual([
+        'declaracao.html',
+        'dados.json',
+        'arquivos/2026-11-01-foto.jpg',
+      ]);
+      expect(arquivos['declaracao.html'].toString('utf8')).toContain('Maria das Dores');
+      expect(JSON.parse(arquivos['dados.json'].toString('utf8')).cadastro.nome).toBe(
+        'Maria das Dores',
+      );
+      expect([...arquivos['arquivos/2026-11-01-foto.jpg']]).toEqual([0xff, 0xd8, 0xff, 0xd9]);
+    });
+
+    it('anonimizado e 409 e nao deixa rastro de entrega na auditoria', async () => {
+      cliente.findUnique.mockResolvedValue({
+        ...cadastro,
+        anonimizadoEm: new Date('2026-10-05T03:00:00Z'),
+      });
+
+      await expect(
+        servico.pacote(CLINICA, 'cliente-1', { id: 'u1', email: 'a@b.test' }, 'Pedido do titular', AGORA),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(auditoria.registrar).not.toHaveBeenCalled();
+    });
+
+    it('recusa antes de comecar o que nao cabe num .zip simples', async () => {
+      conversa.findMany.mockResolvedValue([
+        {
+          criadoEm: new Date('2026-11-01T12:59:00Z'),
+          encerradaEm: null,
+          unidade: null,
+          campanha: null,
+          referral: null,
+          mensagens: Array.from({ length: 70_000 }, (_, i) =>
+            mensagem({ id: `m${i}`, tipo: TipoMensagem.IMAGEM, arquivoUrl: 'c/1.jpg', arquivoNome: 'foto.jpg' }),
+          ),
+        },
+      ]);
+      midia.caminhoNoDisco.mockImplementation(() => join(pasta, '1.jpg'));
+
+      await expect(
+        servico.pacote(CLINICA, 'cliente-1', { id: 'u1', email: 'a@b.test' }, 'Pedido do titular', AGORA),
+      ).rejects.toBeInstanceOf(PayloadTooLargeException);
+      expect(auditoria.registrar).not.toHaveBeenCalled();
     });
   });
 

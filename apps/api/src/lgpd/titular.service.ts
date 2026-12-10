@@ -1,7 +1,9 @@
+import { readFile, stat } from 'node:fs/promises';
 import {
   ConflictException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -11,6 +13,7 @@ import {
   TipoMensagem,
 } from '@prisma/client';
 import { configGuardada } from '../assistente/assistente';
+import { AuditoriaService } from '../auditoria/auditoria.service';
 import { CONSENTIMENTOS } from '../atendimento/triagem.mensagens';
 import { controladorDa } from '../clinica/controlador';
 import {
@@ -22,6 +25,14 @@ import {
 import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { recursosDaClinica } from '../recursos/recursos';
+import { declaracaoDoTitular } from './declaracao';
+import { cabeNoZip, dataDoZip, EntradaDoZip, gerarZip } from './zip';
+
+/** O .zip da copia dos dados, pronto para ir na resposta. */
+export interface PacoteDoTitular {
+  nome: string;
+  partes: AsyncGenerator<Buffer>;
+}
 
 /**
  * Quem escreveu a mensagem, sem o nome de quem e da equipe: o titular tem
@@ -218,7 +229,68 @@ export class TitularService {
     private readonly prisma: PrismaService,
     private readonly midia: MidiaService,
     private readonly config: ConfigService,
+    private readonly auditoria: AuditoriaService,
   ) {}
+
+  /**
+   * Copia dos dados a pedido do titular (art. 18, II e V, e art. 19): um .zip
+   * com a declaracao legivel, o `dados.json` completo e os arquivos. Auditada
+   * com o motivo antes de o download comecar, como a exclusao: entregar os
+   * dados de alguem tambem precisa ter dono e data.
+   */
+  async pacote(
+    clinicaId: string,
+    clienteId: string,
+    autor: { id: string; email: string },
+    motivo: string,
+    agora: Date = new Date(),
+  ): Promise<PacoteDoTitular> {
+    const { dados, arquivos } = await this.exportacao(clinicaId, clienteId, agora);
+
+    const tamanhos = await Promise.all(
+      arquivos.map((arquivo) =>
+        stat(arquivo.caminho).then(
+          (info) => info.size,
+          () => 0,
+        ),
+      ),
+    );
+    const bytes = tamanhos.reduce((total, tamanho) => total + tamanho, 0);
+
+    if (!cabeNoZip(arquivos.length + 2, bytes)) {
+      throw new PayloadTooLargeException(
+        'Os arquivos deste cliente passam de 4 GB: peca ao suporte para gerar a copia',
+      );
+    }
+
+    await this.auditoria.registrar({
+      clinicaId,
+      usuarioId: autor.id,
+      usuarioEmail: autor.email,
+      acao: 'LGPD copia dos dados a pedido do titular',
+      recurso: 'cliente',
+      recursoId: clienteId,
+      statusHttp: 200,
+      detalhes: { motivo, arquivos: arquivos.length },
+    });
+
+    const entradas: EntradaDoZip[] = [
+      { nome: 'declaracao.html', conteudo: Buffer.from(declaracaoDoTitular(dados), 'utf8') },
+      { nome: 'dados.json', conteudo: Buffer.from(JSON.stringify(dados, null, 2), 'utf8') },
+      ...arquivos.map((arquivo) => ({
+        nome: arquivo.noZip,
+        // Lido so na vez dele; se sumiu do disco nesse meio tempo, fica de fora.
+        conteudo: () => readFile(arquivo.caminho).catch(() => null),
+      })),
+    ];
+    const fuso = dados.empresa.fusoHorario;
+    const dia = new Intl.DateTimeFormat('en-CA', { timeZone: fuso }).format(agora);
+
+    return {
+      nome: `dados-${dia}-${clienteId.slice(0, 8)}.zip`,
+      partes: gerarZip(entradas, dataDoZip(agora, fuso)),
+    };
+  }
 
   async exportacao(
     clinicaId: string,
@@ -288,6 +360,8 @@ export class TitularService {
 
     const arquivos: ArquivoDoTitular[] = [];
     const usados = new Set<string>();
+    /** Proximo numero por dia e nome, para nao recontar do 2 a cada repeticao. */
+    const proximo = new Map<string, number>();
 
     const arquivoDa = (mensagem: {
       id: string;
@@ -304,10 +378,15 @@ export class TitularService {
 
       const nome = this.midia.nomeDoArquivo(mensagem);
       // Dois "foto.jpg" no mesmo dia nao podem virar um so arquivo no .zip.
-      let noZip = `arquivos/${mensagem.enviadaEm.toISOString().slice(0, 10)}-${nome}`;
-      for (let n = 2; usados.has(noZip); n += 1) {
-        noZip = `arquivos/${mensagem.enviadaEm.toISOString().slice(0, 10)}-${n}-${nome}`;
+      const dia = mensagem.enviadaEm.toISOString().slice(0, 10);
+      const chave = `${dia}-${nome}`;
+      let n = proximo.get(chave) ?? 1;
+      let noZip = n === 1 ? `arquivos/${chave}` : `arquivos/${dia}-${n}-${nome}`;
+      while (usados.has(noZip)) {
+        n += 1;
+        noZip = `arquivos/${dia}-${n}-${nome}`;
       }
+      proximo.set(chave, n + 1);
       usados.add(noZip);
       arquivos.push({ noZip, caminho });
 
