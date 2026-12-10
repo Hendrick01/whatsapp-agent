@@ -1,4 +1,5 @@
 import type {
+  BuscaDeTitular,
   AcessoDeManutencao,
   AgendamentoDoPainel,
   AntesDaTroca,
@@ -182,11 +183,19 @@ export async function apiFetch<T>(
  * publico vaza pelo proprio WhatsApp. Ela sai da API autenticada, entao o painel
  * a busca com o token e monta um `blob:` local para exibir.
  */
-export async function apiFetchArquivo(caminho: string): Promise<Blob> {
+export async function apiFetchArquivo(
+  caminho: string,
+  init: RequestInit = {},
+): Promise<Blob> {
+  // Lido a cada tentativa: depois de renovar a sessao, o token e outro.
   const buscar = () =>
     fetch(caminho, {
+      ...init,
       credentials: 'same-origin',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      headers: {
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
     });
 
   let resposta = await buscar();
@@ -196,7 +205,17 @@ export async function apiFetchArquivo(caminho: string): Promise<Blob> {
   }
 
   if (!resposta.ok) {
-    throw new ApiError(resposta.status, `Erro ${resposta.status}`);
+    // A recusa vem em JSON (ex.: 409 de cadastro anonimizado): mostra o motivo.
+    const corpo = (await resposta.json().catch(() => null)) as {
+      message?: string | string[];
+    } | null;
+    const mensagem = corpo?.message ?? `Erro ${resposta.status}`;
+
+    throw new ApiError(
+      resposta.status,
+      Array.isArray(mensagem) ? mensagem.join(', ') : mensagem,
+      corpo,
+    );
   }
 
   return resposta.blob();
@@ -301,6 +320,17 @@ export const executarRetencao = (): Promise<{
   anonimizados: Record<string, number>;
   acessosEncerrados: number;
 }> => apiFetch('/api/lgpd/executar', { method: 'POST' });
+
+/** Acha o titular de um pedido pelo telefone com DDD ou pelo nome (Lote 11). */
+export const buscarTitular = (busca: string): Promise<BuscaDeTitular> =>
+  apiFetch(`/api/lgpd/clientes?busca=${encodeURIComponent(busca)}`);
+
+/** Copia dos dados em .zip; o motivo vai para a auditoria (Lote 11). */
+export const baixarDadosDoTitular = (clienteId: string, motivo: string): Promise<Blob> =>
+  apiFetchArquivo(`/api/lgpd/clientes/${clienteId}/exportacao`, {
+    method: 'POST',
+    body: JSON.stringify({ motivo }),
+  });
 
 export const esquecerCliente = (
   clienteId: string,

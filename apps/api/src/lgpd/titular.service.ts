@@ -1,5 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -14,6 +15,7 @@ import {
 } from '@prisma/client';
 import { configGuardada } from '../assistente/assistente';
 import { AuditoriaService } from '../auditoria/auditoria.service';
+import { normalizarParaBusca, variantesDeTelefone } from '../cripto/busca';
 import { CONSENTIMENTOS } from '../atendimento/triagem.mensagens';
 import { controladorDa } from '../clinica/controlador';
 import {
@@ -27,6 +29,31 @@ import { PrismaService } from '../prisma/prisma.service';
 import { recursosDaClinica } from '../recursos/recursos';
 import { declaracaoDoTitular } from './declaracao';
 import { cabeNoZip, dataDoZip, EntradaDoZip, gerarZip } from './zip';
+
+/** Quem pode ser o titular de um pedido, para a equipe confirmar (Lote 11). */
+export interface ClienteDoPedido {
+  id: string;
+  nome: string | null;
+  telefone: string;
+  cadastradoEm: string;
+  etapa: string;
+}
+
+export interface BuscaDeTitular {
+  clientes: ClienteDoPedido[];
+  /**
+   * Busca por nome chegou ao limite de cadastros olhados: alguem mais antigo
+   * pode ter ficado de fora, e o telefone acha.
+   */
+  buscaPorNomeLimitada: boolean;
+}
+
+/**
+ * Quantos cadastros a busca por nome decifra, dos mais recentes. Maior que a
+ * janela do painel (500): pedido de titular costuma ser de alguem antigo.
+ */
+export const CADASTROS_NA_BUSCA_POR_NOME = 5000;
+const RESULTADOS_DA_BUSCA = 20;
 
 /** O .zip da copia dos dados, pronto para ir na resposta. */
 export interface PacoteDoTitular {
@@ -231,6 +258,82 @@ export class TitularService {
     private readonly config: ConfigService,
     private readonly auditoria: AuditoriaService,
   ) {}
+
+  /**
+   * Acha quem fez o pedido, para a equipe confirmar antes de entregar ou
+   * apagar. Telefone (8 digitos ou mais, sem letras) vai ao banco pelos 8
+   * ultimos digitos, que sao iguais com e sem o nono, e depois confere o que
+   * foi digitado; nome e filtrado depois de decifrado, como no painel.
+   * Cadastro ja anonimizado nao aparece: nao tem mais nome nem telefone.
+   */
+  async buscar(clinicaId: string, termo: string): Promise<BuscaDeTitular> {
+    const texto = termo.trim();
+    const digitos = texto.replace(/\D/g, '');
+    const prisma = this.prisma.paraClinica(clinicaId);
+    const campos = {
+      id: true,
+      nome: true,
+      telefone: true,
+      criadoEm: true,
+      statusFunil: true,
+    } as const;
+
+    const paraPedido = (cliente: {
+      id: string;
+      nome: string | null;
+      telefone: string;
+      criadoEm: Date;
+      statusFunil: string;
+    }): ClienteDoPedido => ({
+      id: cliente.id,
+      nome: cliente.nome,
+      telefone: cliente.telefone,
+      cadastradoEm: cliente.criadoEm.toISOString(),
+      etapa: ETAPAS[cliente.statusFunil] ?? cliente.statusFunil,
+    });
+
+    if (!/[a-z]/i.test(texto) && digitos.length >= 8) {
+      const candidatos = await prisma.cliente.findMany({
+        where: { anonimizadoEm: null, telefone: { endsWith: digitos.slice(-8) } },
+        select: campos,
+        orderBy: { atualizadoEm: 'desc' },
+        take: 200,
+      });
+
+      return {
+        clientes: candidatos
+          .filter((cliente) =>
+            variantesDeTelefone(cliente.telefone).some((forma) => forma.endsWith(digitos)),
+          )
+          .slice(0, RESULTADOS_DA_BUSCA)
+          .map(paraPedido),
+        buscaPorNomeLimitada: false,
+      };
+    }
+
+    const alvo = normalizarParaBusca(texto);
+
+    if (alvo.length < 3 || !/[a-z]/.test(alvo)) {
+      throw new BadRequestException(
+        'Digite ao menos 3 letras do nome ou o telefone com DDD',
+      );
+    }
+
+    const cadastros = await prisma.cliente.findMany({
+      where: { anonimizadoEm: null },
+      select: campos,
+      orderBy: { atualizadoEm: 'desc' },
+      take: CADASTROS_NA_BUSCA_POR_NOME,
+    });
+
+    return {
+      clientes: cadastros
+        .filter((cliente) => cliente.nome && normalizarParaBusca(cliente.nome).includes(alvo))
+        .slice(0, RESULTADOS_DA_BUSCA)
+        .map(paraPedido),
+      buscaPorNomeLimitada: cadastros.length === CADASTROS_NA_BUSCA_POR_NOME,
+    };
+  }
 
   /**
    * Copia dos dados a pedido do titular (art. 18, II e V, e art. 19): um .zip

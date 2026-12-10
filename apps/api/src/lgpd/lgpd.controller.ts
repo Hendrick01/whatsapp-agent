@@ -8,6 +8,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   StreamableFile,
 } from '@nestjs/common';
 import { Readable } from 'node:stream';
@@ -16,6 +17,7 @@ import { Auditar } from '../auditoria/auditoria.decorators';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
 import {
+  BuscarTitularDto,
   ConcederManutencaoDto,
   EsquecerClienteDto,
   ExportarDadosDto,
@@ -60,6 +62,15 @@ export class LgpdController {
     @Body() dto: EsquecerClienteDto,
   ) {
     return this.lgpd.esquecerCliente(autor.clinicaId, id, autor, dto.motivo);
+  }
+
+  /** Acha o titular de um pedido pelo telefone ou pelo nome (Lote 11). */
+  @Get('clientes')
+  buscarTitular(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Query() dto: BuscarTitularDto,
+  ) {
+    return this.titular.buscar(autor.clinicaId, dto.busca);
   }
 
   /**

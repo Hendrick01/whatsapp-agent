@@ -311,6 +311,21 @@ export interface LogDeAuditoria {
   criadoEm: string;
 }
 
+/** Quem pode ser o titular de um pedido (Lote 11). */
+export interface ClienteDoPedido {
+  id: string;
+  nome: string | null;
+  telefone: string;
+  cadastradoEm: string;
+  etapa: string;
+}
+
+export interface BuscaDeTitular {
+  clientes: ClienteDoPedido[];
+  /** A busca por nome não olhou todos os cadastros: o telefone acha. */
+  buscaPorNomeLimitada: boolean;
+}
+
 export interface SituacaoLgpd {
   total: number;
   anonimizados: number;

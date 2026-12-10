@@ -18,13 +18,18 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { CONSENTIMENTOS } from '../atendimento/triagem.mensagens';
 import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { TitularService, tituloDoAnuncio } from './titular.service';
+import {
+  CADASTROS_NA_BUSCA_POR_NOME,
+  TitularService,
+  tituloDoAnuncio,
+} from './titular.service';
+import * as zip from './zip';
 
 const CLINICA = 'clinica-1';
 const AGORA = new Date('2026-12-10T12:00:00Z');
 
 describe('TitularService (Lote 11)', () => {
-  const cliente = { findUnique: jest.fn() };
+  const cliente = { findUnique: jest.fn(), findMany: jest.fn() };
   const conversa = { findMany: jest.fn() };
   const agendamento = { findMany: jest.fn() };
   const mensagemImportada = { findMany: jest.fn() };
@@ -474,6 +479,89 @@ describe('TitularService (Lote 11)', () => {
     });
   });
 
+  describe('achar o titular do pedido (Lote 11)', () => {
+    const pessoa = (id: string, nome: string | null, telefone: string) => ({
+      id,
+      nome,
+      telefone,
+      criadoEm: new Date('2026-11-01T12:59:00Z'),
+      statusFunil: 'NOVO_LEAD',
+    });
+
+    it('telefone com ou sem o nono digito acha o mesmo cadastro', async () => {
+      cliente.findMany.mockResolvedValue([
+        pessoa('a', 'Maria', '551187654321'),
+        pessoa('b', 'Outra pessoa', '552187654321'),
+      ]);
+
+      const comNono = await servico.buscar(CLINICA, '(11) 98765-4321');
+
+      expect(cliente.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { anonimizadoEm: null, telefone: { endsWith: '87654321' } },
+        }),
+      );
+      expect(comNono.clientes).toEqual([
+        {
+          id: 'a',
+          nome: 'Maria',
+          telefone: '551187654321',
+          cadastradoEm: '2026-11-01T12:59:00.000Z',
+          etapa: 'Novo contato',
+        },
+      ]);
+
+      const semNono = await servico.buscar(CLINICA, '11 8765-4321');
+      expect(semNono.clientes.map((c) => c.id)).toEqual(['a']);
+
+      const soOsOito = await servico.buscar(CLINICA, '8765-4321');
+      expect(soOsOito.clientes.map((c) => c.id)).toEqual(['a', 'b']);
+    });
+
+    it('nome sem acento acha o nome decifrado, e so entre os nao anonimizados', async () => {
+      cliente.findMany.mockResolvedValue([
+        pessoa('a', 'José da Conceição', '5511900000001'),
+        pessoa('b', null, '5511900000002'),
+        pessoa('c', 'Joana', '5511900000003'),
+      ]);
+
+      const resultado = await servico.buscar(CLINICA, 'conceicao');
+
+      expect(resultado).toEqual({
+        clientes: [expect.objectContaining({ id: 'a', nome: 'José da Conceição' })],
+        buscaPorNomeLimitada: false,
+      });
+      expect(cliente.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { anonimizadoEm: null },
+          take: CADASTROS_NA_BUSCA_POR_NOME,
+        }),
+      );
+    });
+
+    it('avisa quando a busca por nome chegou ao limite de cadastros olhados', async () => {
+      cliente.findMany.mockResolvedValue(
+        Array.from({ length: CADASTROS_NA_BUSCA_POR_NOME }, (_, i) =>
+          pessoa(String(i), 'Fulano', `55119000${String(i).padStart(5, '0')}`),
+        ),
+      );
+
+      const resultado = await servico.buscar(CLINICA, 'beltrano');
+
+      expect(resultado).toEqual({ clientes: [], buscaPorNomeLimitada: true });
+    });
+
+    it('recusa termo curto ou so com poucos digitos', async () => {
+      await expect(servico.buscar(CLINICA, 'jo')).rejects.toThrow(
+        'Digite ao menos 3 letras do nome ou o telefone com DDD',
+      );
+      await expect(servico.buscar(CLINICA, '1234')).rejects.toThrow(
+        'Digite ao menos 3 letras do nome ou o telefone com DDD',
+      );
+      expect(cliente.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('o .zip da copia (Lote 11)', () => {
     let pasta: string;
 
@@ -569,24 +657,15 @@ describe('TitularService (Lote 11)', () => {
     });
 
     it('recusa antes de comecar o que nao cabe num .zip simples', async () => {
-      conversa.findMany.mockResolvedValue([
-        {
-          criadoEm: new Date('2026-11-01T12:59:00Z'),
-          encerradaEm: null,
-          unidade: null,
-          campanha: null,
-          referral: null,
-          mensagens: Array.from({ length: 70_000 }, (_, i) =>
-            mensagem({ id: `m${i}`, tipo: TipoMensagem.IMAGEM, arquivoUrl: 'c/1.jpg', arquivoNome: 'foto.jpg' }),
-          ),
-        },
-      ]);
-      midia.caminhoNoDisco.mockImplementation(() => join(pasta, '1.jpg'));
+      // O limite em si esta no zip.spec; aqui, que o servico pergunta antes.
+      const cabe = jest.spyOn(zip, 'cabeNoZip').mockReturnValue(false);
 
       await expect(
         servico.pacote(CLINICA, 'cliente-1', { id: 'u1', email: 'a@b.test' }, 'Pedido do titular', AGORA),
       ).rejects.toBeInstanceOf(PayloadTooLargeException);
       expect(auditoria.registrar).not.toHaveBeenCalled();
+      expect(cabe).toHaveBeenCalledWith(2, 0);
+      cabe.mockRestore();
     });
   });
 
