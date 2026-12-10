@@ -385,6 +385,21 @@ export const alterarSituacaoDaEmpresa = (
     body: JSON.stringify({ ativa }),
   });
 
+/** Lado a lado com a plataforma anterior no mesmo numero (Lote 10). */
+export const definirLadoALado = (
+  id: string,
+  ligado: boolean,
+): Promise<EmpresaDaPlataforma> =>
+  apiFetch<EmpresaDaPlataforma>(`/api/plataforma/empresas/${id}/lado-a-lado`, {
+    method: 'PUT',
+    body: JSON.stringify({ ligado }),
+  });
+
+/** O que todo mundo do painel precisa saber da empresa (Lote 10). */
+export const obterSituacaoDaEmpresa = (): Promise<{
+  ladoALadoDesde: string | null;
+}> => apiFetch('/api/clinica/situacao');
+
 export const ligarWhatsappDaEmpresa = (
   id: string,
   dados: LigacaoDoWhatsapp,

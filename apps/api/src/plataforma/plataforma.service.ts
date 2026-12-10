@@ -39,6 +39,11 @@ export interface EmpresaDaPlataforma {
    * `META_ALERTA_CUSTO_MES`; 0 = sem aviso.
    */
   tetoCustoMetaMes: number | null;
+  /**
+   * Lado a lado com a plataforma anterior desde quando (Lote 10). Enquanto
+   * preenchido, so a equipe envia; nulo = atende sozinha.
+   */
+  ladoALadoDesde: Date | null;
 }
 
 export interface NovaEmpresa {
@@ -71,6 +76,7 @@ const SELECAO = {
   // Lido so para saber se existe: chega cifrado pelo cliente cru e nao sai daqui.
   metaAccessToken: true,
   tetoCustoMetaMes: true,
+  ladoALadoDesde: true,
   _count: { select: { usuarios: { where: { ativo: true } } } },
 } satisfies Prisma.ClinicaSelect;
 
@@ -91,6 +97,7 @@ function paraEmpresa(linha: LinhaDaEmpresa): EmpresaDaPlataforma {
       tokenProprio: Boolean(linha.metaAccessToken),
     },
     tetoCustoMetaMes: emReais(linha.tetoCustoMetaMes),
+    ladoALadoDesde: linha.ladoALadoDesde,
   };
 }
 
@@ -358,6 +365,52 @@ export class PlataformaService {
       recursoId: id,
       statusHttp: 200,
       detalhes: { antes, depois: teto },
+    });
+
+    return this.obter(id);
+  }
+
+  /**
+   * Liga ou desliga o lado a lado com a plataforma anterior (Lote 10). Ligado,
+   * tudo o que chega e guardado e aparece no painel, mas bot, IA, automacoes
+   * e avisos nao mandam nada; so a equipe envia. Desligado, o bot volta a
+   * atender na proxima mensagem de cada cliente.
+   */
+  async definirLadoALado(
+    autor: UsuarioAutenticado,
+    id: string,
+    ligado: boolean,
+  ): Promise<EmpresaDaPlataforma> {
+    const atual = await this.prisma.clinica.findUnique({
+      where: { id },
+      select: { ladoALadoDesde: true },
+    });
+
+    if (!atual) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+
+    if (Boolean(atual.ladoALadoDesde) === ligado) {
+      throw new BadRequestException('Nada para alterar');
+    }
+
+    await this.prisma.clinica.update({
+      where: { id },
+      data: { ladoALadoDesde: ligado ? new Date() : null },
+    });
+
+    await this.auditoria.registrar({
+      clinicaId: id,
+      usuarioId: autor.id,
+      usuarioEmail: autor.email,
+      usuarioPapel: autor.papel,
+      acao: ligado
+        ? 'Lado a lado com a plataforma anterior ligado pela plataforma'
+        : 'Lado a lado com a plataforma anterior desligado pela plataforma',
+      recurso: 'plataforma',
+      recursoId: id,
+      statusHttp: 200,
+      detalhes: { ligado, desde: atual.ladoALadoDesde },
     });
 
     return this.obter(id);

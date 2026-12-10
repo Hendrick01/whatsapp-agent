@@ -165,6 +165,7 @@ export function Plataforma({
                       {empresa.whatsapp.phoneNumberId
                         ? `Ligado (${empresa.whatsapp.phoneNumberId})`
                         : 'Não ligado'}
+                      {empresa.ladoALadoDesde && ' · lado a lado'}
                     </td>
                     <td>{empresa.usuariosAtivos}</td>
                     <td>{formatarData(empresa.criadoEm)}</td>

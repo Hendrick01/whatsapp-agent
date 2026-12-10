@@ -33,6 +33,7 @@ import { OperadorGuard } from './operador.guard';
 import { planilhaDoUso } from './planilha-do-uso';
 import {
   ImportacaoDto,
+  LadoALadoDto,
   NovaEmpresaDto,
   SituacaoDaEmpresaDto,
   TetoDaEmpresaDto,
@@ -121,6 +122,16 @@ export class PlataformaController {
     @Body() dto: WhatsappDaEmpresaDto,
   ): Promise<EmpresaDaPlataforma> {
     return this.whatsapp.ligar(autor, id, dto);
+  }
+
+  /** Lado a lado com a plataforma anterior no mesmo numero (Lote 10). */
+  @Put('empresas/:id/lado-a-lado')
+  definirLadoALado(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: LadoALadoDto,
+  ): Promise<EmpresaDaPlataforma> {
+    return this.plataforma.definirLadoALado(autor, id, dto.ligado);
   }
 
   /** Importacoes de outra plataforma da empresa (Lote 10). */

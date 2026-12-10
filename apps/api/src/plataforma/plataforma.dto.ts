@@ -75,6 +75,12 @@ export class WhatsappDaEmpresaDto {
   removerToken?: boolean;
 }
 
+/** Lado a lado com a plataforma anterior (Lote 10). */
+export class LadoALadoDto {
+  @IsBoolean()
+  ligado!: boolean;
+}
+
 /** Campos do formulario que leva as planilhas (Lote 10). */
 export class ImportacaoDto {
   @IsString()

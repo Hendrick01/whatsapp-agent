@@ -31,6 +31,7 @@ const empresa = (extra: Partial<EmpresaDaPlataforma> = {}): EmpresaDaPlataforma 
   usuariosAtivos: 4,
   whatsapp: { phoneNumberId: '109876', wabaId: '2001', tokenProprio: false },
   tetoCustoMetaMes: null,
+  ladoALadoDesde: null,
   ...extra,
 });
 
@@ -59,6 +60,18 @@ describe('Plataforma (Lote 8)', () => {
     expect(screen.getByText('Ligado (109876)')).toBeInTheDocument();
     expect(screen.getByText('Não ligado')).toBeInTheDocument();
     expect(screen.getByText('Desativada')).toBeInTheDocument();
+  });
+
+  it('marca a empresa lado a lado com a plataforma anterior (Lote 10)', async () => {
+    vi.mocked(api.listarEmpresas).mockResolvedValue([
+      empresa({ ladoALadoDesde: '2026-12-01T12:00:00.000Z' }),
+    ]);
+
+    render(<Plataforma />);
+
+    expect(
+      await screen.findByText('Ligado (109876) · lado a lado'),
+    ).toBeInTheDocument();
   });
 
   it('cria a empresa e mostra a senha provisoria uma vez', async () => {

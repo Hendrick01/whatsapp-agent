@@ -28,6 +28,19 @@ export class RecursosService {
   }
 
   /**
+   * Lado a lado com a plataforma anterior (Lote 10): a outra ainda responde
+   * no mesmo numero, entao daqui so sai o que a equipe mandar.
+   */
+  async ladoALado(clinicaId: string): Promise<boolean> {
+    const clinica = await this.prisma.clinica.findUnique({
+      where: { id: clinicaId },
+      select: { ladoALadoDesde: true },
+    });
+
+    return Boolean(clinica?.ladoALadoDesde);
+  }
+
+  /**
    * Clinicas em que o recurso esta desligado, para as varreduras que passam
    * por todas de uma vez filtrarem com `clinicaId: { notIn }`.
    *
@@ -37,14 +50,18 @@ export class RecursosService {
    */
   async clinicasSem(recurso: NomeDoRecurso): Promise<string[]> {
     const clinicas = await this.prisma.clinica.findMany({
-      select: { id: true, recursos: true, ativa: true },
+      select: { id: true, recursos: true, ativa: true, ladoALadoDesde: true },
     });
 
-    // Empresa desativada pela plataforma (Lote 8) fica fora de tudo.
+    // Empresa desativada pela plataforma (Lote 8) fica fora de tudo, e a que
+    // esta lado a lado com a plataforma anterior (Lote 10) tambem: quem
+    // responde ainda e a outra.
     return clinicas
       .filter(
         (clinica) =>
-          !clinica.ativa || !recursosDaClinica(clinica.recursos)[recurso],
+          !clinica.ativa ||
+          Boolean(clinica.ladoALadoDesde) ||
+          !recursosDaClinica(clinica.recursos)[recurso],
       )
       .map((clinica) => clinica.id);
   }

@@ -59,6 +59,8 @@ export interface EmpresaDaPlataforma {
    * padrão da plataforma; 0 = sem aviso.
    */
   tetoCustoMetaMes: number | null;
+  /** Lado a lado com a plataforma anterior desde quando (Lote 10). */
+  ladoALadoDesde: string | null;
 }
 
 /** Uso e custo de uma empresa num mês (Lote 9). */

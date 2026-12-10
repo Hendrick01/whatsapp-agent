@@ -5,7 +5,11 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { EnvioService, ForaDaJanelaDe24hError } from './envio.service';
+import {
+  EnvioService,
+  ForaDaJanelaDe24hError,
+  LadoALadoError,
+} from './envio.service';
 import { MetaApiClient } from './meta-api.client';
 
 const CLINICA = 'clinica-1';
@@ -29,11 +33,15 @@ describe('EnvioService', () => {
 
   let service: EnvioService;
 
-  function conversaCom(ultimaMensagemClienteEm: Date | null): void {
+  function conversaCom(
+    ultimaMensagemClienteEm: Date | null,
+    ladoALadoDesde: Date | null = null,
+  ): void {
     conversa.findUnique.mockResolvedValue({
       id: CONVERSA,
       ultimaMensagemClienteEm,
       cliente: { telefone: TELEFONE },
+      clinica: { ladoALadoDesde },
     });
   }
 
@@ -325,5 +333,39 @@ describe('EnvioService', () => {
     await expect(service.enviarTexto(CLINICA, CONVERSA, 'Oi')).rejects.toThrow(
       /nao encontrada/,
     );
+  });
+  describe('lado a lado com a plataforma anterior (Lote 10)', () => {
+    const DESDE = new Date('2026-12-01T12:00:00Z');
+
+    beforeEach(() => conversaCom(new Date(Date.now() - 60 * 60 * 1000), DESDE));
+
+    it('bot nao envia: recusa antes de gravar e sem chamar a Meta', async () => {
+      await expect(service.enviarTexto(CLINICA, CONVERSA, 'Oi!')).rejects.toBeInstanceOf(
+        LadoALadoError,
+      );
+      expect(mensagem.create).not.toHaveBeenCalled();
+      expect(meta.enviarTexto).not.toHaveBeenCalled();
+    });
+
+    it('automacao (template do sistema) tambem nao', async () => {
+      await expect(
+        service.enviarTemplate(
+          CLINICA,
+          CONVERSA,
+          { nome: 'lembrete_consulta' },
+          { remetente: RemetenteMensagem.SISTEMA },
+        ),
+      ).rejects.toBeInstanceOf(LadoALadoError);
+      expect(meta.enviarTemplate).not.toHaveBeenCalled();
+    });
+
+    it('a equipe envia normalmente', async () => {
+      await service.enviarTexto(CLINICA, CONVERSA, 'Bom dia!', {
+        remetente: RemetenteMensagem.ATENDENTE,
+        usuarioId: 'ana',
+      });
+
+      expect(meta.enviarTexto).toHaveBeenCalledWith(CLINICA, TELEFONE, 'Bom dia!');
+    });
   });
 });

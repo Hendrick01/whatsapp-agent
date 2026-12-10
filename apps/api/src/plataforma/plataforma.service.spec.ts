@@ -30,6 +30,7 @@ function linha(extra: Record<string, unknown> = {}) {
     metaWabaId: null,
     metaAccessToken: null,
     tetoCustoMetaMes: null,
+    ladoALadoDesde: null,
     _count: { usuarios: 1 },
     ...extra,
   };
@@ -314,6 +315,59 @@ describe('PlataformaService (Lote 8)', () => {
 
       expect(prisma.clinica.update).not.toHaveBeenCalled();
       expect(auditoria.registrar).not.toHaveBeenCalled();
+    });
+  });
+  describe('lado a lado com a plataforma anterior (Lote 10)', () => {
+    const DESDE = new Date('2026-12-01T12:00:00Z');
+
+    it('liga, marcando desde quando, e registra na trilha da empresa', async () => {
+      prisma.clinica.findUnique.mockImplementation(({ select }) =>
+        select._count ? linha({ ladoALadoDesde: DESDE }) : { ladoALadoDesde: null },
+      );
+
+      const empresa = await service.definirLadoALado(OPERADOR, 'empresa-nova', true);
+
+      expect(prisma.clinica.update).toHaveBeenCalledWith({
+        where: { id: 'empresa-nova' },
+        data: { ladoALadoDesde: expect.any(Date) },
+      });
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clinicaId: 'empresa-nova',
+          acao: 'Lado a lado com a plataforma anterior ligado pela plataforma',
+        }),
+      );
+      expect(empresa.ladoALadoDesde).toEqual(DESDE);
+    });
+
+    it('desliga: o bot volta a atender', async () => {
+      prisma.clinica.findUnique.mockImplementation(({ select }) =>
+        select._count ? linha() : { ladoALadoDesde: DESDE },
+      );
+
+      await service.definirLadoALado(OPERADOR, 'empresa-nova', false);
+
+      expect(prisma.clinica.update.mock.calls[0][0].data).toEqual({
+        ladoALadoDesde: null,
+      });
+      expect(auditoria.registrar.mock.calls[0][0].detalhes).toEqual({
+        ligado: false,
+        desde: DESDE,
+      });
+    });
+
+    it('recusa empresa desconhecida e o que ja esta como pedido', async () => {
+      prisma.clinica.findUnique.mockResolvedValue(null);
+      await expect(
+        service.definirLadoALado(OPERADOR, 'sumiu', true),
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      prisma.clinica.findUnique.mockResolvedValue({ ladoALadoDesde: DESDE });
+      await expect(
+        service.definirLadoALado(OPERADOR, 'empresa-nova', true),
+      ).rejects.toThrow('Nada para alterar');
+
+      expect(prisma.clinica.update).not.toHaveBeenCalled();
     });
   });
 });

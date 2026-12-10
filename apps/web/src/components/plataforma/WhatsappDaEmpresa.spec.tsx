@@ -13,6 +13,7 @@ vi.mock('../../lib/api', async () => {
     ...real,
     ligarWhatsappDaEmpresa: vi.fn(),
     conferirWhatsappDaEmpresa: vi.fn(),
+    definirLadoALado: vi.fn(),
   };
 });
 
@@ -30,6 +31,7 @@ const empresa = (
   usuariosAtivos: 1,
   whatsapp: { phoneNumberId: null, wabaId: null, tokenProprio: false, ...whatsapp },
   tetoCustoMetaMes: null,
+  ladoALadoDesde: null,
 });
 
 const TOKEN = 'EAAG-token-da-padaria-1234567890';
@@ -156,6 +158,37 @@ describe('WhatsappDaEmpresa (Lote 8)', () => {
 
     expect(
       await screen.findByText('Esse número já está ligado à empresa Empresa Modelo'),
+    ).toBeInTheDocument();
+  });
+  it('liga e desliga o lado a lado com a plataforma anterior (Lote 10)', async () => {
+    const usuario = userEvent.setup();
+    const aoSalvar = vi.fn();
+    const ligada = { ...empresa(), ladoALadoDesde: '2026-12-01T12:00:00.000Z' };
+    vi.mocked(api.definirLadoALado).mockResolvedValueOnce(ligada);
+
+    const { rerender } = render(
+      <WhatsappDaEmpresa empresa={empresa()} aoSalvar={aoSalvar} aoFechar={vi.fn()} />,
+    );
+
+    expect(screen.getByText(/o bot, a IA, as automações e os avisos não mandam/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Ligar lado a lado' }));
+
+    expect(api.definirLadoALado).toHaveBeenCalledWith('e2', true);
+    expect(aoSalvar).toHaveBeenCalledWith(ligada);
+    expect(
+      await screen.findByText('Lado a lado ligado: daqui só sai o que a equipe enviar.'),
+    ).toBeInTheDocument();
+
+    vi.mocked(api.definirLadoALado).mockResolvedValueOnce(empresa());
+    rerender(
+      <WhatsappDaEmpresa empresa={ligada} aoSalvar={aoSalvar} aoFechar={vi.fn()} />,
+    );
+    expect(screen.getByText(/Lado a lado desde 01\/12\/2026/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Desligar lado a lado' }));
+
+    expect(api.definirLadoALado).toHaveBeenLastCalledWith('e2', false);
+    expect(
+      await screen.findByText('Lado a lado desligado: o bot volta a atender.'),
     ).toBeInTheDocument();
   });
 });

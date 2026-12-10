@@ -9,6 +9,7 @@ import { EnvioService } from '../whatsapp/envio.service';
 import { EntradaService } from './entrada.service';
 import { IdentificacaoService } from './identificacao.service';
 import { TriagemService } from './triagem.service';
+import { RecursosService } from '../recursos/recursos.service';
 
 const CLINICA = 'clinica-1';
 
@@ -52,6 +53,7 @@ describe('EntradaService', () => {
   const envio = { enviarTexto: jest.fn() };
   const roteiro = { doBot: jest.fn() };
   const assistente = { enfileirarSeLigado: jest.fn() };
+  const recursos = { ladoALado: jest.fn() };
 
   const service = new EntradaService(
     identificacao as unknown as IdentificacaoService,
@@ -61,6 +63,7 @@ describe('EntradaService', () => {
     envio as unknown as EnvioService,
     roteiro as unknown as RoteiroService,
     assistente as unknown as AssistenteFilaService,
+    recursos as unknown as RecursosService,
   );
 
   beforeEach(() => {
@@ -72,6 +75,7 @@ describe('EntradaService', () => {
       etapa: EtapaBot.AGUARDANDO_TRATAMENTO,
     });
     triagem.avisarSeFechado.mockResolvedValue(false);
+    recursos.ladoALado.mockResolvedValue(false);
   });
 
   describe('paciente que volta (Lote 2)', () => {
@@ -348,6 +352,51 @@ describe('EntradaService', () => {
 
       expect(resultado.triagem).toBeDefined();
       expect(triagem.processar).toHaveBeenCalled();
+    });
+  });
+  describe('lado a lado com a plataforma anterior (Lote 10)', () => {
+    beforeEach(() => recursos.ladoALado.mockResolvedValue(true));
+
+    it('guarda e nao passa pelo bot', async () => {
+      const resultado = await service.processarMensagem(CLINICA, evento);
+
+      expect(recursos.ladoALado).toHaveBeenCalledWith(CLINICA);
+      expect(resultado).toEqual({
+        identificacao: expect.objectContaining({ conversaId: 'conversa-1' }),
+        ladoALado: true,
+      });
+      expect(triagem.processar).not.toHaveBeenCalled();
+    });
+
+    it('na fila, nem aviso, nem sugestao de atendente, nem IA', async () => {
+      identificacao.processarMensagem.mockResolvedValue(
+        identificacaoCom({ statusConversa: StatusConversa.AGUARDANDO }),
+      );
+      await service.processarMensagem(CLINICA, evento);
+
+      identificacao.processarMensagem.mockResolvedValue(
+        identificacaoCom({
+          statusConversa: StatusConversa.AGUARDANDO,
+          novaConversa: false,
+        }),
+      );
+      await service.processarMensagem(CLINICA, evento);
+
+      expect(fila.sugerirAtendente).not.toHaveBeenCalled();
+      expect(triagem.avisarSeFechado).not.toHaveBeenCalled();
+      expect(fila.sugerirNoRetorno).not.toHaveBeenCalled();
+      expect(envio.enviarTexto).not.toHaveBeenCalled();
+      expect(assistente.enfileirarSeLigado).not.toHaveBeenCalled();
+    });
+
+    it('a midia continua sendo baixada, para a equipe ver', async () => {
+      await service.processarMensagem(CLINICA, {
+        ...evento,
+        tipoMensagem: TipoMensagem.IMAGEM,
+        midia: { id: 'midia-1', mime: 'image/jpeg' },
+      } as EventoMensagemRecebida);
+
+      expect(midia.enfileirar).toHaveBeenCalledWith(CLINICA, 'mensagem-1');
     });
   });
 });

@@ -4,6 +4,7 @@ import { AssistenteFilaService } from '../assistente/assistente-fila.service';
 import { primeiroNomeDoAtendente } from '../conversas/assinatura';
 import { FilaService } from '../fila/fila.service';
 import { MidiaQueueService } from '../midia/midia-queue.service';
+import { RecursosService } from '../recursos/recursos.service';
 import { textoDoBot } from '../roteiro/roteiro';
 import { RoteiroService } from '../roteiro/roteiro.service';
 import { EnvioService } from '../whatsapp/envio.service';
@@ -17,6 +18,8 @@ import { ResultadoTriagem, TriagemService } from './triagem.service';
 export interface ResultadoEntrada {
   identificacao: ResultadoIdentificacao;
   triagem?: ResultadoTriagem;
+  /** Empresa lado a lado com a plataforma anterior: so guardou (Lote 10). */
+  ladoALado?: boolean;
 }
 
 /**
@@ -43,6 +46,7 @@ export class EntradaService {
     private readonly envio: EnvioService,
     private readonly roteiro: RoteiroService,
     private readonly assistente: AssistenteFilaService,
+    private readonly recursos: RecursosService,
   ) {}
 
   async processarMensagem(
@@ -76,6 +80,14 @@ export class EntradaService {
           }`,
         );
       }
+    }
+
+    // Lado a lado com a plataforma anterior (Lote 10): a mensagem fica
+    // guardada e aparece no painel, mas quem responde ainda e a outra. Nada
+    // de bot, aviso, sugestao de atendente ou IA; a conversa fica onde a
+    // identificacao a pos, e o bot so pega quando o lado a lado acabar.
+    if (await this.recursos.ladoALado(clinicaId)) {
+      return { identificacao, ladoALado: true };
     }
 
     // Conversa que ja esta com um atendente (ou encerrada) nao passa pelo bot.

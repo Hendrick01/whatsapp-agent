@@ -216,6 +216,11 @@ model Clinica {
   /// Nulo = vale o META_ALERTA_CUSTO_MES da plataforma; 0 = sem aviso para
   /// esta empresa. So avisa: nada deixa de sair quando passa.
   tetoCustoMetaMes Decimal? @map("teto_custo_meta_mes") @db.Decimal(10, 2)
+  /// Lado a lado com a plataforma anterior (Lote 10): desde quando a outra
+  /// ainda responde no mesmo numero. Enquanto preenchido, tudo o que chega e
+  /// recebido e guardado, mas bot, IA, automacoes e avisos nao mandam nada;
+  /// so a equipe envia. Nulo = atende sozinho.
+  ladoALadoDesde DateTime? @map("lado_a_lado_desde")
 
   /// Fuso usado para decidir o que e "horario comercial" (ETP11). Sem isso o
   /// servidor em UTC atenderia a clinica tres horas adiantado.

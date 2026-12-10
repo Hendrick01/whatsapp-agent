@@ -72,6 +72,18 @@ export function WhatsappDaEmpresa({
       setItens(await api.conferirWhatsappDaEmpresa(empresa.id));
     });
 
+  const alternarLadoALado = (ligado: boolean) =>
+    executar(async () => {
+      const atualizada = await api.definirLadoALado(empresa.id, ligado);
+
+      setMensagem(
+        ligado
+          ? 'Lado a lado ligado: daqui só sai o que a equipe enviar.'
+          : 'Lado a lado desligado: o bot volta a atender.',
+      );
+      aoSalvar(atualizada);
+    });
+
   return (
     <section className="card">
       <h2>WhatsApp de {empresa.nome}</h2>
@@ -143,6 +155,36 @@ export function WhatsappDaEmpresa({
 
       {mensagem && <p className="sucesso">{mensagem}</p>}
       {erro && <p className="erro">{erro}</p>}
+
+      <h3>Lado a lado com a plataforma anterior</h3>
+      <p className="nota-de-custo">
+        Para trocar sem susto: enquanto a plataforma anterior ainda responde
+        neste número, tudo o que chega fica guardado aqui e aparece no painel,
+        mas o bot, a IA, as automações e os avisos não mandam nada. Só sai o
+        que a equipe enviar daqui. Ao desligar, o bot volta a atender na
+        próxima mensagem de cada cliente.
+      </p>
+      {empresa.ladoALadoDesde ? (
+        <p>
+          Lado a lado desde{' '}
+          {new Date(empresa.ladoALadoDesde).toLocaleDateString('pt-BR')}.{' '}
+          <button
+            className="secundario"
+            disabled={ocupado}
+            onClick={() => void alternarLadoALado(false)}
+          >
+            Desligar lado a lado
+          </button>
+        </p>
+      ) : (
+        <button
+          className="secundario"
+          disabled={ocupado}
+          onClick={() => void alternarLadoALado(true)}
+        >
+          Ligar lado a lado
+        </button>
+      )}
 
       {itens && (
         <ul aria-label="Resultado da conferência">
