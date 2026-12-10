@@ -1,6 +1,7 @@
 import type {
   AcessoDeManutencao,
   AgendamentoDoPainel,
+  AntesDaTroca,
   CadastroDeSegundoFator,
   CampanhaPublica,
   ConfiguracaoDaClinica,
@@ -401,6 +402,10 @@ export const listarConversas = (parametros: {
 
 export const detalharConversa = (id: string): Promise<DetalheDaConversa> =>
   apiFetch<DetalheDaConversa>(`/api/conversas/${id}`);
+
+/** Historico da plataforma anterior, trazido pela importacao (Lote 10). */
+export const obterAntesDaTroca = (id: string): Promise<AntesDaTroca> =>
+  apiFetch<AntesDaTroca>(`/api/conversas/${id}/antes-da-troca`);
 
 export const listarMensagens = (
   id: string,

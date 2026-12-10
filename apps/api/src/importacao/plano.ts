@@ -1,6 +1,6 @@
 import { StatusFunil } from '@prisma/client';
 import { variantesDeTelefone } from '../cripto/busca';
-import { ClienteDaPlanilha, Ocorrencia } from './planilhas';
+import { ClienteDaPlanilha, MensagemDaPlanilha, Ocorrencia } from './planilhas';
 
 /**
  * O que a importacao vai fazer com cada linha da planilha de clientes (Lote 10),
@@ -69,7 +69,7 @@ export interface PlanoDeClientes {
   criar: ClienteACriar[];
   completar: ClienteACompletar[];
   semMudanca: number;
-  foraDoPrazo: Ocorrencia[];
+  foraDoPrazo: Array<Ocorrencia & { telefone: string }>;
   /** Etiquetas que ainda nao existem na empresa, como vieram escritas. */
   etiquetasNovas: string[];
 }
@@ -187,6 +187,7 @@ export function planejarClientes(entrada: EntradaDoPlano): PlanoDeClientes {
     if (ultimaInteracao && ultimaInteracao < entrada.corteDoLead) {
       plano.foraDoPrazo.push({
         linha: item.linha,
+        telefone: item.telefone,
         motivo: `último contato em ${ultimaInteracao.toLocaleDateString(
           'pt-BR',
           { timeZone: entrada.fuso },
@@ -214,6 +215,63 @@ export function planejarClientes(entrada: EntradaDoPlano): PlanoDeClientes {
   }
 
   plano.etiquetasNovas = [...novas.values()];
+
+  return plano;
+}
+
+export interface PlanoDoHistorico {
+  gravar: MensagemDaPlanilha[];
+  /** Ja estavam aqui (importacao anterior) ou repetidas no proprio arquivo. */
+  jaImportadas: number;
+  /** De cliente que ficou de fora pelo prazo da LGPD. */
+  foraDoPrazo: number;
+}
+
+/** A mesma mensagem: mesmo dono, mesmo instante, mesmo lado, mesmo texto. */
+export function chaveDaMensagem(
+  dono: string,
+  mensagem: { enviadaEm: Date; doCliente: boolean; texto: string },
+): string {
+  return `${dono}|${mensagem.enviadaEm.getTime()}|${mensagem.doCliente ? 'c' : 'e'}|${mensagem.texto}`;
+}
+
+/**
+ * Quais mensagens do historico entram. Importar o mesmo arquivo duas vezes
+ * nao duplica a conversa: a mensagem igual a uma ja importada para o mesmo
+ * cliente fica de fora.
+ */
+export function planejarHistorico(entrada: {
+  /** Com o telefone ja no formato do cliente a que pertencem. */
+  mensagens: MensagemDaPlanilha[];
+  /**
+   * Quem e o dono de cada telefone: o id do cliente que ja existe, o proprio
+   * telefone para quem sera criado, ou `null` para quem ficou de fora.
+   */
+  dono: (telefone: string) => string | null;
+  /** Chaves (`chaveDaMensagem`) do que ja foi importado antes. */
+  jaImportadas: Set<string>;
+}): PlanoDoHistorico {
+  const plano: PlanoDoHistorico = { gravar: [], jaImportadas: 0, foraDoPrazo: 0 };
+  const vistas = new Set(entrada.jaImportadas);
+
+  for (const mensagem of entrada.mensagens) {
+    const dono = entrada.dono(mensagem.telefone);
+
+    if (dono === null) {
+      plano.foraDoPrazo++;
+      continue;
+    }
+
+    const chave = chaveDaMensagem(dono, mensagem);
+
+    if (vistas.has(chave)) {
+      plano.jaImportadas++;
+      continue;
+    }
+
+    vistas.add(chave);
+    plano.gravar.push(mensagem);
+  }
 
   return plano;
 }

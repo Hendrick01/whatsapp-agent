@@ -265,6 +265,9 @@ export class LgpdService {
       prisma.sugestaoDoAssistente.deleteMany({
         where: { conversa: { clienteId } },
       }),
+      // Historico trazido de outra plataforma (Lote 10): so tem valor como
+      // conversa, entao sai inteiro.
+      prisma.mensagemImportada.deleteMany({ where: { clienteId } }),
       prisma.mensagem.updateMany({
         where: { conversa: { clienteId } },
         data: {

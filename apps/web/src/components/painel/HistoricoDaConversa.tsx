@@ -7,6 +7,7 @@ import type {
   SugestaoDoAssistente,
 } from '../../types';
 import { Anexo } from './Anexo';
+import { AntesDaTroca } from './AntesDaTroca';
 import { sugestoesDeAtalho } from './atalhos';
 import { EnviarTemplate } from './EnviarTemplate';
 
@@ -255,6 +256,12 @@ export function HistoricoDaConversa({
       </header>
 
       <div className="mensagens">
+        {detalhe.antesDaTroca && (
+          <AntesDaTroca
+            conversaId={detalhe.conversaId}
+            resumo={detalhe.antesDaTroca}
+          />
+        )}
         {linhaDoTempo(mensagens, sugestoesDoAssistente).map((item) => {
           if (item.tipo === 'sugestao') {
             const { sugestao } = item;

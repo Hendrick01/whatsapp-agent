@@ -21,12 +21,14 @@ describe('ImportacaoService (Lote 10)', () => {
       create: jest.fn(),
       update: jest.fn(),
     },
+    mensagemImportada: { createMany: jest.fn() },
     tag: { findMany: jest.fn(), createManyAndReturn: jest.fn() },
     cliente: { createManyAndReturn: jest.fn(), update: jest.fn() },
     clienteTag: { createMany: jest.fn() },
   };
   const escopado = {
     cliente: { findMany: jest.fn() },
+    mensagemImportada: { findMany: jest.fn() },
     tag: { findMany: jest.fn() },
     $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   };
@@ -78,9 +80,13 @@ describe('ImportacaoService (Lote 10)', () => {
     tx.tag.createManyAndReturn.mockResolvedValue([
       { id: 'tag-retorno', nome: 'Retorno' },
     ]);
-    tx.cliente.createManyAndReturn.mockResolvedValue([
-      { id: 'cliente-ana', telefone: '5511999998888' },
-    ]);
+    tx.cliente.createManyAndReturn.mockImplementation(async ({ data }) =>
+      data.map((novo: { telefone: string }) => ({
+        id: `cliente-${novo.telefone.slice(-4)}`,
+        telefone: novo.telefone,
+      })),
+    );
+    escopado.mensagemImportada.findMany.mockResolvedValue([]);
   });
 
   const importar = (simular: boolean, clientes = PLANILHA) =>
@@ -179,7 +185,7 @@ describe('ImportacaoService (Lote 10)', () => {
     });
     expect(tx.clienteTag.createMany).toHaveBeenCalledWith({
       data: [
-        { clinicaId: EMPRESA, clienteId: 'cliente-ana', tagId: 'tag-vip' },
+        { clinicaId: EMPRESA, clienteId: 'cliente-8888', tagId: 'tag-vip' },
         { clinicaId: EMPRESA, clienteId: 'cliente-bia', tagId: 'tag-retorno' },
       ],
       skipDuplicates: true,
@@ -215,6 +221,117 @@ describe('ImportacaoService (Lote 10)', () => {
         }),
       }),
     );
+  });
+
+  describe('historico de conversas', () => {
+    const HISTORICO = [
+      'telefone;data;de;texto',
+      // A Ana vem na planilha de clientes.
+      '11999998888;05/11/2026 10:00;cliente;Oi, quero um orçamento',
+      '11999998888;05/11/2026 10:02;Carla;Claro! Para quando?',
+      // A Bia ja existe, aqui sem o nono; a primeira mensagem ja foi importada.
+      '1188887777;01/10/2026 09:00;cliente;Bom dia',
+      '1188887777;01/10/2026 09:05;empresa;Bom dia, Bia',
+      // So no historico: entra so com o numero.
+      '21977776666;20/11/2026 18:00;cliente;Vocês abrem sábado?',
+      // So no historico e antigo demais: fica de fora.
+      '31966665555;10/01/2022 08:00;cliente;Olá',
+      'sem-telefone;10/01/2022 08:00;cliente;Olá',
+    ].join('\n');
+
+    beforeEach(() => {
+      escopado.mensagemImportada.findMany.mockResolvedValue([
+        {
+          clienteId: 'cliente-bia',
+          enviadaEm: new Date('2026-10-01T12:00:00Z'),
+          doCliente: true,
+          texto: 'Bom dia',
+        },
+      ]);
+    });
+
+    const comHistorico = (simular: boolean) =>
+      service.importar(
+        EMPRESA,
+        { clientes: PLANILHA, historico: HISTORICO },
+        { simular, origem: 'Kommo', autor: operador, agora: AGORA },
+      );
+
+    it('conta as mensagens e os clientes que so aparecem no historico', async () => {
+      const { resumo } = await comHistorico(true);
+
+      expect(resumo.historico).toEqual({
+        linhas: 7,
+        importadas: 4,
+        jaImportadas: 1,
+        foraDoPrazo: 1,
+        comErro: 1,
+      });
+      expect(resumo.clientes).toMatchObject({ novos: 2, soNoHistorico: 1 });
+      expect(resumo.ocorrencias.filter((o) => o.planilha === 'historico')).toEqual([
+        expect.objectContaining({ tipo: 'fora do prazo', linha: 7 }),
+        expect.objectContaining({ tipo: 'erro', linha: 8 }),
+      ]);
+    });
+
+    it('grava cada mensagem no cliente certo, o novo e o que ja existia', async () => {
+      await comHistorico(false);
+
+      const gravadas = tx.mensagemImportada.createMany.mock.calls[0][0].data;
+      expect(
+        gravadas.map((m: { clienteId: string; texto: string; autor: string | null }) => [
+          m.clienteId,
+          m.texto,
+          m.autor,
+        ]),
+      ).toEqual([
+        ['cliente-8888', 'Oi, quero um orçamento', null],
+        ['cliente-8888', 'Claro! Para quando?', 'Carla'],
+        ['cliente-bia', 'Bom dia, Bia', null],
+        ['cliente-6666', 'Vocês abrem sábado?', null],
+      ]);
+      expect(gravadas[0]).toMatchObject({
+        clinicaId: EMPRESA,
+        importacaoId: 'importacao-1',
+        doCliente: true,
+        enviadaEm: new Date('2026-11-05T13:00:00Z'),
+      });
+    });
+
+    it('o cliente que so tem historico nasce na primeira mensagem', async () => {
+      await comHistorico(false);
+
+      const novos = tx.cliente.createManyAndReturn.mock.calls[0][0].data;
+      expect(novos[1]).toMatchObject({
+        telefone: '5521977776666',
+        criadoEm: new Date('2026-11-20T21:00:00Z'),
+        contatoAnteriorEm: new Date('2026-11-20T21:00:00Z'),
+        origem: ORIGEM_IMPORTADO,
+      });
+    });
+
+    it('o resumo gravado nao leva as ocorrencias, que citam a planilha', async () => {
+      await comHistorico(false);
+
+      const gravado = tx.importacao.create.mock.calls[0][0].data.resumo;
+      expect(gravado.ocorrencias).toEqual([]);
+      expect(gravado.totalDeOcorrencias).toBeGreaterThan(0);
+    });
+
+    it('so o historico, sem a planilha de clientes, tambem vale', async () => {
+      const { resumo } = await service.importar(
+        EMPRESA,
+        { historico: HISTORICO },
+        { simular: true, origem: 'Kommo', agora: AGORA },
+      );
+
+      expect(resumo.clientes).toMatchObject({
+        linhas: 0,
+        novos: 2,
+        soNoHistorico: 2,
+      });
+      expect(resumo.historico.importadas).toBe(4);
+    });
   });
 
   it('nada a gravar nao abre transacao', async () => {

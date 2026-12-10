@@ -1,9 +1,9 @@
 /**
- * Importa clientes de outra plataforma para uma empresa (Lote 10, item 24 do
- * comparativo com o guia).
+ * Importa clientes e o historico de conversas de outra plataforma para uma
+ * empresa (Lote 10, item 24 do comparativo com o guia).
  *
  *   npm run importar -w @whatsapp-agent/api -- --empresa minha-empresa \
- *     --origem "Kommo" --clientes clientes.csv --simular
+ *     --origem "Kommo" --clientes clientes.csv --historico conversas.csv --simular
  *   docker compose exec api npm run importar -w @whatsapp-agent/api -- ...
  *
  * Rode primeiro com `--simular`: le tudo, compara com o que ja esta no banco
@@ -11,8 +11,9 @@
  * transacao so. A mesma importacao existe na aba Plataforma do painel; o
  * comando serve para arquivo grande demais para subir pelo navegador.
  *
- * `--empresa` aceita o slug ou o id. O arquivo pode vir do Excel ("CSV" ou
- * "CSV UTF-8"), com ; ou virgula.
+ * `--empresa` aceita o slug ou o id. Vale mandar so uma das planilhas. O
+ * arquivo pode vir do Excel ("CSV" ou "CSV UTF-8"), com ; ou virgula; os
+ * modelos estao em docs/importacao/.
  */
 import { NestFactory } from '@nestjs/core';
 import { readFileSync } from 'node:fs';
@@ -25,7 +26,7 @@ import {
 import { PrismaService } from '../src/prisma/prisma.service';
 
 const USO =
-  'Uso: npm run importar -w @whatsapp-agent/api -- --empresa <slug ou id> --origem "<plataforma>" --clientes <arquivo.csv> [--simular]';
+  'Uso: npm run importar -w @whatsapp-agent/api -- --empresa <slug ou id> --origem "<plataforma>" [--clientes <arquivo.csv>] [--historico <arquivo.csv>] [--simular]';
 
 function opcao(argumentos: string[], nome: string): string | undefined {
   const posicao = argumentos.indexOf(nome);
@@ -38,7 +39,7 @@ function linha(rotulo: string, valor: number): string {
 }
 
 function imprimir(resumo: ResumoDaImportacao): void {
-  const { clientes } = resumo;
+  const { clientes, historico } = resumo;
 
   console.log(`Clientes: ${clientes.linhas} linha(s)`);
   console.log(linha('novos ', clientes.novos));
@@ -47,15 +48,30 @@ function imprimir(resumo: ResumoDaImportacao): void {
   console.log(linha('fora do prazo ', clientes.foraDoPrazo));
   console.log(linha('com erro ', clientes.comErro));
   console.log(linha('com aviso ', clientes.comAviso));
+  if (clientes.soNoHistorico > 0) {
+    console.log(
+      `  dos novos, só do histórico (entram só com o número): ${clientes.soNoHistorico}`,
+    );
+  }
+
+  if (historico.linhas > 0) {
+    console.log(`Histórico: ${historico.linhas} linha(s)`);
+    console.log(linha('importadas ', historico.importadas));
+    console.log(linha('já importadas ', historico.jaImportadas));
+    console.log(linha('fora do prazo ', historico.foraDoPrazo));
+    console.log(linha('com erro ', historico.comErro));
+  }
 
   if (resumo.etiquetasNovas.length > 0) {
     console.log(`Etiquetas novas: ${resumo.etiquetasNovas.join(', ')}`);
   }
 
-  if (resumo.colunasIgnoradas.clientes.length > 0) {
-    console.log(
-      `Colunas ignoradas: ${resumo.colunasIgnoradas.clientes.join(', ')}`,
-    );
+  for (const planilha of ['clientes', 'historico'] as const) {
+    if (resumo.colunasIgnoradas[planilha].length > 0) {
+      console.log(
+        `Colunas ignoradas (${planilha === 'clientes' ? 'clientes' : 'histórico'}): ${resumo.colunasIgnoradas[planilha].join(', ')}`,
+      );
+    }
   }
 
   if (resumo.totalDeOcorrencias > 0) {
@@ -68,7 +84,7 @@ function imprimir(resumo: ResumoDaImportacao): void {
 
     for (const ocorrencia of resumo.ocorrencias) {
       console.log(
-        `  linha ${String(ocorrencia.linha).padEnd(6)} ${ocorrencia.tipo.padEnd(14)} ${ocorrencia.motivo}`,
+        `  ${ocorrencia.planilha === 'clientes' ? 'clientes ' : 'histórico'} linha ${String(ocorrencia.linha).padEnd(6)} ${ocorrencia.tipo.padEnd(14)} ${ocorrencia.motivo}`,
       );
     }
   }
@@ -79,22 +95,30 @@ async function main(): Promise<number> {
   const empresa = opcao(argumentos, '--empresa');
   const origem = opcao(argumentos, '--origem');
   const arquivoDeClientes = opcao(argumentos, '--clientes');
+  const arquivoDoHistorico = opcao(argumentos, '--historico');
   const simular = argumentos.includes('--simular');
 
-  if (!empresa || !origem || !arquivoDeClientes) {
+  if (!empresa || !origem || (!arquivoDeClientes && !arquivoDoHistorico)) {
     console.error(USO);
     return 2;
   }
 
-  let clientes: string;
+  const arquivos: { clientes?: string; historico?: string } = {};
 
-  try {
-    clientes = decodificar(readFileSync(arquivoDeClientes));
-  } catch (erro) {
-    console.error(
-      `Não deu para ler ${arquivoDeClientes}: ${erro instanceof Error ? erro.message : String(erro)}`,
-    );
-    return 1;
+  for (const [campo, caminho] of [
+    ['clientes', arquivoDeClientes],
+    ['historico', arquivoDoHistorico],
+  ] as const) {
+    if (!caminho) continue;
+
+    try {
+      arquivos[campo] = decodificar(readFileSync(caminho));
+    } catch (erro) {
+      console.error(
+        `Não deu para ler ${caminho}: ${erro instanceof Error ? erro.message : String(erro)}`,
+      );
+      return 1;
+    }
   }
 
   const app = await NestFactory.createApplicationContext(AppModule, {
@@ -117,7 +141,7 @@ async function main(): Promise<number> {
 
     const resultado = await app
       .get(ImportacaoService)
-      .importar(alvo.id, { clientes }, { simular, origem });
+      .importar(alvo.id, arquivos, { simular, origem });
 
     console.log(
       `\nImportação para ${alvo.nome} (${alvo.slug}), vinda de ${resultado.resumo.origem}`,

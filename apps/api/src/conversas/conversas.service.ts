@@ -120,7 +120,32 @@ export interface DetalheDaConversa {
   };
   /** Dentista do agendamento mais recente, quando ja existe um (ETP6). */
   dentista: { id: string; nome: string; especialidade: string | null } | null;
+  /**
+   * Historico trazido de outra plataforma (Lote 10): quantas mensagens e de
+   * onde vieram. Nulo quando o cliente nao tem.
+   */
+  antesDaTroca: { mensagens: number; origem: string } | null;
 }
+
+/** Mensagem do historico de outra plataforma, so para leitura (Lote 10). */
+export interface MensagemAntesDaTroca {
+  id: string;
+  doCliente: boolean;
+  /** Quem respondeu pela empresa, quando a planilha dizia. */
+  autor: string | null;
+  texto: string;
+  enviadaEm: Date;
+}
+
+export interface AntesDaTroca {
+  total: number;
+  origem: string | null;
+  /** As mais recentes, da mais antiga para a mais nova. */
+  mensagens: MensagemAntesDaTroca[];
+}
+
+/** Quantas mensagens de antes da troca o painel carrega de uma vez. */
+export const LIMITE_ANTES_DA_TROCA = 500;
 
 const JANELA_MS = 24 * 60 * 60 * 1000;
 
@@ -232,11 +257,16 @@ export class ConversasService {
       throw new NotFoundException('Conversa nao encontrada');
     }
 
-    const agendamento = await prisma.agendamento.findFirst({
-      where: { clienteId: conversa.clienteId, dentistaId: { not: null } },
-      orderBy: { inicioEm: 'desc' },
-      include: { dentista: true },
-    });
+    const [agendamento, mensagensAntesDaTroca] = await Promise.all([
+      prisma.agendamento.findFirst({
+        where: { clienteId: conversa.clienteId, dentistaId: { not: null } },
+        orderBy: { inicioEm: 'desc' },
+        include: { dentista: true },
+      }),
+      prisma.mensagemImportada.count({
+        where: { clienteId: conversa.clienteId },
+      }),
+    ]);
 
     return {
       conversaId: conversa.id,
@@ -272,7 +302,62 @@ export class ConversasService {
             especialidade: agendamento.dentista.especialidade,
           }
         : null,
+      antesDaTroca:
+        mensagensAntesDaTroca > 0
+          ? {
+              mensagens: mensagensAntesDaTroca,
+              origem: await this.origemAntesDaTroca(prisma, conversa.clienteId),
+            }
+          : null,
     };
+  }
+
+  /**
+   * O que o cliente conversou na plataforma anterior (Lote 10), trazido pela
+   * importacao. So leitura: nao conta em metrica nem em custo.
+   */
+  async antesDaTroca(
+    autor: UsuarioAutenticado,
+    conversaId: string,
+  ): Promise<AntesDaTroca> {
+    const prisma = this.prisma.paraClinica(autor.clinicaId);
+    const { clienteId } = await this.buscar(prisma, conversaId, autor);
+
+    const [total, mensagens] = await Promise.all([
+      prisma.mensagemImportada.count({ where: { clienteId } }),
+      prisma.mensagemImportada.findMany({
+        where: { clienteId },
+        orderBy: { enviadaEm: 'desc' },
+        take: LIMITE_ANTES_DA_TROCA,
+        select: {
+          id: true,
+          doCliente: true,
+          autor: true,
+          texto: true,
+          enviadaEm: true,
+        },
+      }),
+    ]);
+
+    return {
+      total,
+      origem: total > 0 ? await this.origemAntesDaTroca(prisma, clienteId) : null,
+      mensagens: mensagens.reverse(),
+    };
+  }
+
+  /** A plataforma da importacao mais recente que trouxe historico do cliente. */
+  private async origemAntesDaTroca(
+    prisma: PrismaEscopado,
+    clienteId: string,
+  ): Promise<string> {
+    const ultima = await prisma.mensagemImportada.findFirst({
+      where: { clienteId },
+      orderBy: { criadoEm: 'desc' },
+      select: { importacao: { select: { origem: true } } },
+    });
+
+    return ultima?.importacao.origem ?? '';
   }
 
   /**

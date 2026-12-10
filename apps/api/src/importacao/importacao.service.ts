@@ -12,12 +12,24 @@ import { LgpdConfig } from '../config/configuration';
 import { cortesDeRetencao } from '../lgpd/retencao';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
-import { lerClientes, Ocorrencia } from './planilhas';
 import {
+  ClienteDaPlanilha,
+  Leitura,
+  lerClientes,
+  lerHistorico,
+  MensagemDaPlanilha,
+  Ocorrencia,
+} from './planilhas';
+import {
+  chaveDaMensagem,
   ClienteACompletar,
   ClienteExistente,
-  PlanoDeClientes,
+  DatasDoHistorico,
+  existentePeloTelefone,
   planejarClientes,
+  planejarHistorico,
+  PlanoDeClientes,
+  PlanoDoHistorico,
 } from './plano';
 
 /** Origem do cliente que veio de outra plataforma (o "Organico" do anuncio). */
@@ -41,6 +53,8 @@ const TEMPO_MAXIMO_MS = 10 * 60 * 1000;
 export interface ArquivosDaImportacao {
   /** Conteudo ja decodificado da planilha de clientes. */
   clientes?: string;
+  /** Conteudo ja decodificado da planilha do historico de conversas. */
+  historico?: string;
 }
 
 export interface AutorDaImportacao {
@@ -59,14 +73,14 @@ export interface OpcoesDaImportacao {
 }
 
 export interface OcorrenciaDaImportacao extends Ocorrencia {
-  planilha: 'clientes';
+  planilha: 'clientes' | 'historico';
   tipo: 'erro' | 'aviso' | 'fora do prazo';
 }
 
 export interface ResumoDaImportacao {
   origem: string;
   clientes: {
-    /** Linhas com telefone ou com erro (sem contar o cabecalho). */
+    /** Linhas da planilha de clientes (sem contar o cabecalho). */
     linhas: number;
     novos: number;
     completados: number;
@@ -74,9 +88,19 @@ export interface ResumoDaImportacao {
     foraDoPrazo: number;
     comErro: number;
     comAviso: number;
+    /** Novos que so aparecem no historico: entram so com o numero. */
+    soNoHistorico: number;
+  };
+  historico: {
+    /** Linhas da planilha do historico (sem contar o cabecalho). */
+    linhas: number;
+    importadas: number;
+    jaImportadas: number;
+    foraDoPrazo: number;
+    comErro: number;
   };
   etiquetasNovas: string[];
-  colunasIgnoradas: { clientes: string[] };
+  colunasIgnoradas: { clientes: string[]; historico: string[] };
   ocorrencias: OcorrenciaDaImportacao[];
   totalDeOcorrencias: number;
 }
@@ -95,13 +119,26 @@ export interface CompletadoNaImportacao {
   tagIds: string[];
 }
 
+function semPlanilha<T>(): Leitura<T> {
+  return { itens: [], erros: [], avisos: [], colunasIgnoradas: [] };
+}
+
+const linhasDa = (leitura: Leitura<unknown>) =>
+  leitura.itens.length + leitura.erros.filter((erro) => erro.linha > 1).length;
+
 /**
  * Importacao de quem vem de outra plataforma (Lote 10, item 24 do comparativo).
  *
- * Le a planilha, monta o plano (`plano.ts`) contra o que ja esta no banco e,
+ * Le as planilhas, monta o plano (`plano.ts`) contra o que ja esta no banco e,
  * fora da simulacao, grava tudo numa transacao: ou a importacao entra inteira,
  * ou nao entra. Os campos pessoais passam pelo cliente escopado da empresa,
- * que cifra nome, e-mail e observacoes como em qualquer outro cadastro.
+ * que cifra nome, e-mail, observacoes e o texto do historico como em
+ * qualquer outro cadastro.
+ *
+ * O historico fica em `mensagens_importadas`, fora das mensagens de verdade:
+ * nao entra em metrica, nem no uso e custo da Meta, e o painel o mostra como
+ * "Antes da troca". Telefone que so aparece no historico vira cliente so com
+ * o numero.
  *
  * O consentimento nao vem da outra plataforma: o aceite dado la foi para la.
  * Quem foi importado passa pelo bot no primeiro contato, que pede o aceite.
@@ -133,8 +170,13 @@ export class ImportacaoService {
       throw new NotFoundException('Empresa não encontrada');
     }
 
-    if (!arquivos.clientes?.trim()) {
-      throw new BadRequestException('Envie a planilha de clientes');
+    const temClientes = Boolean(arquivos.clientes?.trim());
+    const temHistorico = Boolean(arquivos.historico?.trim());
+
+    if (!temClientes && !temHistorico) {
+      throw new BadRequestException(
+        'Envie a planilha de clientes, a do histórico ou as duas',
+      );
     }
 
     const origem = opcoes.origem.trim();
@@ -143,26 +185,76 @@ export class ImportacaoService {
     }
 
     const agora = opcoes.agora ?? new Date();
-    const leitura = lerClientes(arquivos.clientes, {
-      fuso: empresa.fusoHorario,
-      agora,
-    });
+    const comoLer = { fuso: empresa.fusoHorario, agora };
+    const leituraDeClientes = temClientes
+      ? lerClientes(arquivos.clientes ?? '', comoLer)
+      : semPlanilha<ClienteDaPlanilha>();
+    const leituraDoHistorico = temHistorico
+      ? lerHistorico(arquivos.historico ?? '', comoLer)
+      : semPlanilha<MensagemDaPlanilha>();
     const prisma = this.prisma.paraClinica(empresa.id);
 
     const [existentes, etiquetas] = await Promise.all([
-      this.existentes(
-        prisma,
-        leitura.itens.map((item) => item.telefone),
-      ),
+      this.existentes(prisma, [
+        ...leituraDeClientes.itens.map((item) => item.telefone),
+        ...leituraDoHistorico.itens.map((mensagem) => mensagem.telefone),
+      ]),
       prisma.tag.findMany({ select: { id: true, nome: true } }),
     ]);
 
+    // Cada mensagem vai para o telefone do cliente a que pertence: o da
+    // planilha de clientes, o do cadastro que ja existe, ou o primeiro com
+    // que aparece no historico — com e sem o nono contam como um so.
+    const telefoneDe = new Map<string, string>();
+    const registrar = (telefone: string) => {
+      for (const forma of variantesDeTelefone(telefone)) {
+        if (!telefoneDe.has(forma)) telefoneDe.set(forma, telefone);
+      }
+    };
+    leituraDeClientes.itens.forEach((item) => registrar(item.telefone));
+    existentes.forEach((cliente) => registrar(cliente.telefone));
+
+    const mensagens = leituraDoHistorico.itens.map((mensagem) => {
+      if (!telefoneDe.has(mensagem.telefone)) registrar(mensagem.telefone);
+      return {
+        ...mensagem,
+        telefone: telefoneDe.get(mensagem.telefone) ?? mensagem.telefone,
+      };
+    });
+
+    const datas = new Map<string, DatasDoHistorico>();
+    const primeiraLinha = new Map<string, number>();
+    for (const mensagem of mensagens) {
+      const atual = datas.get(mensagem.telefone);
+      datas.set(mensagem.telefone, {
+        primeira:
+          atual && atual.primeira < mensagem.enviadaEm
+            ? atual.primeira
+            : mensagem.enviadaEm,
+        ultima:
+          atual && atual.ultima > mensagem.enviadaEm
+            ? atual.ultima
+            : mensagem.enviadaEm,
+      });
+      if (!primeiraLinha.has(mensagem.telefone)) {
+        primeiraLinha.set(mensagem.telefone, mensagem.linha);
+      }
+    }
+
+    const naPlanilhaDeClientes = new Set(
+      leituraDeClientes.itens.map((item) => item.telefone),
+    );
+    const soNoHistorico: ClienteDaPlanilha[] = [...primeiraLinha]
+      .filter(([telefone]) => !naPlanilhaDeClientes.has(telefone))
+      .map(([telefone, linha]) => ({ linha, telefone, etiquetas: [] }));
+
     const plano = planejarClientes({
-      itens: leitura.itens,
+      itens: [...leituraDeClientes.itens, ...soNoHistorico],
       existentes,
       etiquetas: new Map(
         etiquetas.map((tag) => [tag.nome.toLocaleLowerCase('pt-BR'), tag.id]),
       ),
+      historico: datas,
       corteDoLead: cortesDeRetencao(agora, {
         leadMeses: this.lgpd.retencaoLeadMeses,
         pacienteMeses: this.lgpd.retencaoPacienteMeses,
@@ -173,48 +265,102 @@ export class ImportacaoService {
       agora,
     });
 
+    const novos = new Set(plano.criar.map((novo) => novo.telefone));
+    const dono = (telefone: string) =>
+      existentePeloTelefone(existentes, telefone)?.id ??
+      (novos.has(telefone) ? telefone : null);
+
+    const planoDoHistorico = planejarHistorico({
+      mensagens,
+      dono,
+      jaImportadas: await this.jaImportadas(
+        prisma,
+        new Set(
+          mensagens
+            .map((mensagem) => existentePeloTelefone(existentes, mensagem.telefone)?.id)
+            .filter((id): id is string => id !== undefined),
+        ),
+      ),
+    });
+
+    const soDoHistorico = new Set(soNoHistorico.map((item) => item.telefone));
+    const daPlanilha = (
+      planilha: OcorrenciaDaImportacao['planilha'],
+      tipo: OcorrenciaDaImportacao['tipo'],
+    ) => (ocorrencia: Ocorrencia): OcorrenciaDaImportacao => ({
+      planilha,
+      tipo,
+      linha: ocorrencia.linha,
+      motivo: ocorrencia.motivo,
+    });
+
     const ocorrencias: OcorrenciaDaImportacao[] = [
-      ...leitura.erros.map((o) => ({ ...o, planilha: 'clientes' as const, tipo: 'erro' as const })),
-      ...plano.foraDoPrazo.map((o) => ({
-        ...o,
-        planilha: 'clientes' as const,
-        tipo: 'fora do prazo' as const,
-      })),
-      ...leitura.avisos.map((o) => ({ ...o, planilha: 'clientes' as const, tipo: 'aviso' as const })),
-    ].sort((a, b) => a.linha - b.linha);
+      ...leituraDeClientes.erros.map(daPlanilha('clientes', 'erro')),
+      ...leituraDeClientes.avisos.map(daPlanilha('clientes', 'aviso')),
+      ...plano.foraDoPrazo.map((fora) =>
+        daPlanilha(
+          soDoHistorico.has(fora.telefone) ? 'historico' : 'clientes',
+          'fora do prazo',
+        )(fora),
+      ),
+      ...leituraDoHistorico.erros.map(daPlanilha('historico', 'erro')),
+    ].sort(
+      (a, b) =>
+        Number(a.planilha === 'historico') - Number(b.planilha === 'historico') ||
+        a.linha - b.linha,
+    );
+
+    const contar = (telefones: Iterable<string>) =>
+      [...telefones].filter((telefone) => !soDoHistorico.has(telefone)).length;
 
     const resumo: ResumoDaImportacao = {
       origem,
       clientes: {
-        linhas: leitura.itens.length + leitura.erros.filter((e) => e.linha > 1).length,
+        linhas: linhasDa(leituraDeClientes),
         novos: plano.criar.length,
         completados: plano.completar.length,
         semMudanca: plano.semMudanca,
-        foraDoPrazo: plano.foraDoPrazo.length,
-        comErro: leitura.erros.length,
-        comAviso: new Set(leitura.avisos.map((a) => a.linha)).size,
+        foraDoPrazo: contar(plano.foraDoPrazo.map((fora) => fora.telefone)),
+        comErro: leituraDeClientes.erros.length,
+        comAviso: new Set(leituraDeClientes.avisos.map((aviso) => aviso.linha))
+          .size,
+        soNoHistorico: plano.criar.filter((novo) =>
+          soDoHistorico.has(novo.telefone),
+        ).length,
+      },
+      historico: {
+        linhas: linhasDa(leituraDoHistorico),
+        importadas: planoDoHistorico.gravar.length,
+        jaImportadas: planoDoHistorico.jaImportadas,
+        foraDoPrazo: planoDoHistorico.foraDoPrazo,
+        comErro: leituraDoHistorico.erros.length,
       },
       etiquetasNovas: plano.etiquetasNovas,
-      colunasIgnoradas: { clientes: leitura.colunasIgnoradas },
+      colunasIgnoradas: {
+        clientes: leituraDeClientes.colunasIgnoradas,
+        historico: leituraDoHistorico.colunasIgnoradas,
+      },
       ocorrencias: ocorrencias.slice(0, OCORRENCIAS_NO_RESUMO),
       totalDeOcorrencias: ocorrencias.length,
     };
 
     const nadaAGravar =
-      plano.criar.length === 0 && plano.completar.length === 0;
+      plano.criar.length === 0 &&
+      plano.completar.length === 0 &&
+      planoDoHistorico.gravar.length === 0;
 
     if (opcoes.simular || nadaAGravar) {
       return { importacaoId: null, simulada: opcoes.simular, resumo };
     }
 
-    const importacaoId = await this.gravar(
-      prisma,
-      empresa.id,
+    const importacaoId = await this.gravar(prisma, empresa.id, {
       plano,
+      planoDoHistorico,
+      existentes,
       resumo,
       opcoes,
       agora,
-    );
+    });
 
     await this.auditoria.registrar({
       clinicaId: empresa.id,
@@ -232,18 +378,19 @@ export class ImportacaoService {
         completados: resumo.clientes.completados,
         foraDoPrazo: resumo.clientes.foraDoPrazo,
         comErro: resumo.clientes.comErro,
+        mensagens: resumo.historico.importadas,
       },
     });
 
     this.logger.log(
-      `Importacao ${importacaoId} na empresa ${empresa.id}: ${resumo.clientes.novos} novo(s), ${resumo.clientes.completados} completado(s)`,
+      `Importacao ${importacaoId} na empresa ${empresa.id}: ${resumo.clientes.novos} novo(s), ${resumo.clientes.completados} completado(s), ${resumo.historico.importadas} mensagem(ns)`,
     );
 
     return { importacaoId, simulada: false, resumo };
   }
 
   /**
-   * Clientes da empresa com algum dos telefones da planilha, com e sem o
+   * Clientes da empresa com algum dos telefones das planilhas, com e sem o
    * nono. Anonimizado nao entra: o telefone dele ja nao e o original.
    */
   private async existentes(
@@ -282,14 +429,43 @@ export class ImportacaoService {
     return existentes;
   }
 
+  /** O historico ja importado de quem aparece de novo, para nao duplicar. */
+  private async jaImportadas(
+    prisma: PrismaEscopado,
+    clienteIds: Set<string>,
+  ): Promise<Set<string>> {
+    const ids = [...clienteIds];
+    const chaves = new Set<string>();
+
+    for (let inicio = 0; inicio < ids.length; inicio += LOTE) {
+      const mensagens = await prisma.mensagemImportada.findMany({
+        where: { clienteId: { in: ids.slice(inicio, inicio + LOTE) } },
+        select: { clienteId: true, enviadaEm: true, doCliente: true, texto: true },
+      });
+
+      for (const mensagem of mensagens) {
+        chaves.add(chaveDaMensagem(mensagem.clienteId, mensagem));
+      }
+    }
+
+    return chaves;
+  }
+
   private async gravar(
     prisma: PrismaEscopado,
     clinicaId: string,
-    plano: PlanoDeClientes,
-    resumo: ResumoDaImportacao,
-    opcoes: OpcoesDaImportacao,
-    agora: Date,
+    entrada: {
+      plano: PlanoDeClientes;
+      planoDoHistorico: PlanoDoHistorico;
+      existentes: Map<string, ClienteExistente>;
+      resumo: ResumoDaImportacao;
+      opcoes: OpcoesDaImportacao;
+      agora: Date;
+    },
   ): Promise<string> {
+    const { plano, planoDoHistorico, existentes, resumo, opcoes, agora } =
+      entrada;
+
     return prisma.$transaction(
       async (tx) => {
         const importacao = await tx.importacao.create({
@@ -297,7 +473,9 @@ export class ImportacaoService {
             clinicaId,
             origem: resumo.origem,
             autorEmail: opcoes.autor?.email ?? null,
-            resumo: resumo as unknown as Prisma.InputJsonValue,
+            // As ocorrencias citam o que veio na planilha (o telefone torto,
+            // o e-mail invalido): ficam so na resposta, nunca no banco.
+            resumo: { ...resumo, ocorrencias: [] } as unknown as Prisma.InputJsonValue,
             concluidaEm: agora,
           },
           select: { id: true },
@@ -323,25 +501,33 @@ export class ImportacaoService {
         const idDaEtiqueta = (nome: string) =>
           etiquetas.get(nome.toLocaleLowerCase('pt-BR'));
         const ligacoes: Prisma.ClienteTagCreateManyInput[] = [];
+        const idDoNovo = new Map<string, string>();
 
         for (let inicio = 0; inicio < plano.criar.length; inicio += LOTE) {
           const lote = plano.criar.slice(inicio, inicio + LOTE);
           const criados = await tx.cliente.createManyAndReturn({
-            data: lote.map(({ linha: _linha, etiquetas: _etiquetas, ...novo }) => ({
-              ...novo,
-              clinicaId,
-              origem: ORIGEM_IMPORTADO,
-              importacaoId: importacao.id,
-            })),
+            data: lote.map(
+              ({ linha: _linha, etiquetas: _etiquetas, ...novo }) => ({
+                ...novo,
+                clinicaId,
+                origem: ORIGEM_IMPORTADO,
+                importacaoId: importacao.id,
+              }),
+            ),
             select: { id: true, telefone: true },
           });
-          const idPeloTelefone = new Map(criados.map((c) => [c.telefone, c.id]));
+
+          for (const criado of criados) {
+            idDoNovo.set(criado.telefone, criado.id);
+          }
 
           for (const novo of lote) {
             for (const nome of novo.etiquetas) {
               const tagId = idDaEtiqueta(nome);
-              const clienteId = idPeloTelefone.get(novo.telefone);
-              if (tagId && clienteId) ligacoes.push({ clinicaId, clienteId, tagId });
+              const clienteId = idDoNovo.get(novo.telefone);
+              if (tagId && clienteId) {
+                ligacoes.push({ clinicaId, clienteId, tagId });
+              }
             }
           }
         }
@@ -358,6 +544,32 @@ export class ImportacaoService {
           await tx.clienteTag.createMany({
             data: ligacoes.slice(inicio, inicio + LOTE),
             skipDuplicates: true,
+          });
+        }
+
+        const mensagens: Prisma.MensagemImportadaCreateManyInput[] = [];
+
+        for (const mensagem of planoDoHistorico.gravar) {
+          const clienteId =
+            existentePeloTelefone(existentes, mensagem.telefone)?.id ??
+            idDoNovo.get(mensagem.telefone);
+
+          if (!clienteId) continue;
+
+          mensagens.push({
+            clinicaId,
+            clienteId,
+            importacaoId: importacao.id,
+            doCliente: mensagem.doCliente,
+            autor: mensagem.autor ?? null,
+            texto: mensagem.texto,
+            enviadaEm: mensagem.enviadaEm,
+          });
+        }
+
+        for (let inicio = 0; inicio < mensagens.length; inicio += LOTE * 2) {
+          await tx.mensagemImportada.createMany({
+            data: mensagens.slice(inicio, inicio + LOTE * 2),
           });
         }
 

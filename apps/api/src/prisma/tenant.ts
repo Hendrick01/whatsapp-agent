@@ -56,6 +56,7 @@ export const MODELOS_POR_CLINICA = [
   'conhecimento',
   'ensinamento',
   'importacao',
+  'mensagemImportada',
 ] as const;
 
 const MODELOS = new Set<string>(MODELOS_POR_CLINICA);

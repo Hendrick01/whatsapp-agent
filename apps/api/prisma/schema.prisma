@@ -260,6 +260,7 @@ model Clinica {
   roteiroVersoes     RoteiroVersao[]
   sugestoesDoAssistente SugestaoDoAssistente[]
   importacoes        Importacao[]
+  mensagensImportadas MensagemImportada[]
 
   @@map("clinicas")
 }
@@ -514,6 +515,7 @@ model Cliente {
   agendamentos Agendamento[]
   tags         ClienteTag[]
   importacao   Importacao?   @relation(fields: [importacaoId], references: [id], onDelete: SetNull)
+  mensagensImportadas MensagemImportada[]
 
   @@unique([clinicaId, telefone])
   // Uma consulta por coluna do Kanban (ETP7): filtra por status e ordena pelo
@@ -663,9 +665,38 @@ model Importacao {
 
   clinica  Clinica   @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
   clientes Cliente[]
+  mensagens MensagemImportada[]
 
   @@index([clinicaId, criadoEm])
   @@map("importacoes")
+}
+
+/// Mensagem do historico trazido de outra plataforma (Lote 10). Fica fora de
+/// `mensagens` de proposito: e so leitura, nao tem status de entrega nem
+/// cobranca da Meta, e assim nao entra em metrica nenhuma nem no uso e custo
+/// do Lote 9. O painel mostra como "Antes da troca".
+model MensagemImportada {
+  id           String @id @default(uuid()) @db.Uuid
+  clinicaId    String @map("clinica_id") @db.Uuid
+  clienteId    String @map("cliente_id") @db.Uuid
+  importacaoId String @map("importacao_id") @db.Uuid
+
+  /// Quem escreveu foi o cliente; senao, a empresa.
+  doCliente Boolean @map("do_cliente")
+  /// Quem respondeu pela empresa, quando a planilha diz. Cifrado como o texto.
+  autor     String?
+  texto     String
+  enviadaEm DateTime @map("enviada_em")
+  criadoEm  DateTime @default(now()) @map("criado_em")
+
+  clinica    Clinica    @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  cliente    Cliente    @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  importacao Importacao @relation(fields: [importacaoId], references: [id], onDelete: Cascade)
+
+  @@index([clienteId, enviadaEm])
+  @@index([importacaoId])
+  @@index([clinicaId])
+  @@map("mensagens_importadas")
 }
 
 model ClienteTag {

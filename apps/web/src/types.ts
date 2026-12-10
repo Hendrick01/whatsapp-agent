@@ -424,6 +424,23 @@ export interface DetalheDaConversa {
     anonimizadoEm: string | null;
   };
   dentista: { id: string; nome: string; especialidade: string | null } | null;
+  /** Historico trazido de outra plataforma (Lote 10). */
+  antesDaTroca?: { mensagens: number; origem: string } | null;
+}
+
+/** Mensagem da plataforma anterior, so leitura (Lote 10). */
+export interface MensagemAntesDaTroca {
+  id: string;
+  doCliente: boolean;
+  autor: string | null;
+  texto: string;
+  enviadaEm: string;
+}
+
+export interface AntesDaTroca {
+  total: number;
+  origem: string | null;
+  mensagens: MensagemAntesDaTroca[];
 }
 
 export interface ItemDaFila {

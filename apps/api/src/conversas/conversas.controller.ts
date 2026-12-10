@@ -27,6 +27,7 @@ import {
   TAMANHO_MAXIMO_DO_ENVIO,
 } from '../midia/envio-de-midia';
 import {
+  AntesDaTroca,
   ConversasService,
   DetalheDaConversa,
   MensagemDoPainel,
@@ -60,6 +61,15 @@ export class ConversasController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<DetalheDaConversa> {
     return this.conversas.detalhar(autor, id);
+  }
+
+  /** Historico de outra plataforma, trazido pela importacao (Lote 10). */
+  @Get(':id/antes-da-troca')
+  antesDaTroca(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AntesDaTroca> {
+    return this.conversas.antesDaTroca(autor, id);
   }
 
   @Get(':id/mensagens')

@@ -36,11 +36,13 @@ describe('LgpdService (ETP15)', () => {
   const mensagem = { updateMany: jest.fn() };
   const agendamento = { updateMany: jest.fn() };
   const sugestaoDoAssistente = { deleteMany: jest.fn() };
+  const mensagemImportada = { deleteMany: jest.fn() };
   const escopado = {
     cliente,
     mensagem,
     agendamento,
     sugestaoDoAssistente,
+    mensagemImportada,
     $transaction: jest.fn(async (ops: unknown[]) => ops),
   };
   const prisma = {
@@ -117,6 +119,14 @@ describe('LgpdService (ETP15)', () => {
 
       expect(sugestaoDoAssistente.deleteMany).toHaveBeenCalledWith({
         where: { conversa: { clienteId: 'cliente-1' } },
+      });
+    });
+
+    it('apaga o historico trazido de outra plataforma (Lote 10)', async () => {
+      await criar().anonimizar(CLINICA, 'cliente-1', 'RETENCAO_LEAD');
+
+      expect(mensagemImportada.deleteMany).toHaveBeenCalledWith({
+        where: { clienteId: 'cliente-1' },
       });
     });
 
