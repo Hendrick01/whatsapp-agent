@@ -222,6 +222,16 @@ model Clinica {
   /// so a equipe envia. Nulo = atende sozinho.
   ladoALadoDesde DateTime? @map("lado_a_lado_desde")
 
+  /// Quem responde pelos dados dos clientes (Lote 11): a empresa e a
+  /// controladora (LGPD, art. 5, VI), e a resposta ao titular precisa dizer
+  /// quem ela e e como falar com o encarregado (art. 9 e art. 41). So o
+  /// ADMIN muda. Documento e CPF ou CNPJ (inclusive alfanumerico), sem
+  /// pontuacao; o contato e e-mail ou telefone para pedidos sobre dados.
+  razaoSocial        String? @map("razao_social")
+  documento          String?
+  encarregadoNome    String? @map("encarregado_nome")
+  privacidadeContato String? @map("privacidade_contato")
+
   /// Fuso usado para decidir o que e "horario comercial" (ETP11). Sem isso o
   /// servidor em UTC atenderia a clinica tres horas adiantado.
   fusoHorario String @default("America/Sao_Paulo") @map("fuso_horario")

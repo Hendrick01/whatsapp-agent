@@ -546,6 +546,10 @@ export const salvarConfiguracaoDaClinica = (dados: {
   horarioAtendimento?: HorarioAtendimento;
   feriados?: FeriadosDaClinica;
   recursos?: Partial<RecursosDaClinica>;
+  razaoSocial?: string;
+  documento?: string;
+  encarregadoNome?: string;
+  privacidadeContato?: string;
 }): Promise<ConfiguracaoDaClinica> =>
   apiFetch('/api/clinica', { method: 'PATCH', body: JSON.stringify(dados) });
 

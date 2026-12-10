@@ -51,6 +51,30 @@ export class AtualizarClinicaDto {
   @IsObject()
   recursos?: Record<string, unknown>;
 
+  /**
+   * Quem responde pelos dados (Lote 11), so ADMIN. Texto vazio apaga; o
+   * servico confere o CPF/CNPJ e o contato.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  razaoSocial?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  documento?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  encarregadoNome?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  privacidadeContato?: string;
+
   // Sem `metaPhoneNumberId` e `metaWabaId` desde o Lote 8: quem liga o
   // WhatsApp e o operador, pela area Plataforma. Mandar esses campos aqui da
   // 400 (`forbidNonWhitelisted`), em vez de sumir calado.

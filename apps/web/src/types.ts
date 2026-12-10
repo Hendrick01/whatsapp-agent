@@ -228,6 +228,22 @@ export interface ConfiguracaoDaClinica {
   recursos: RecursosDaClinica;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
+  /** Quem responde pelos dados dos clientes (Lote 11). */
+  controlador: ControladorDaEmpresa;
+}
+
+/**
+ * A empresa como controladora dos dados dos clientes (LGPD): vai na resposta
+ * a quem pede os próprios dados (Lote 11).
+ */
+export interface ControladorDaEmpresa {
+  razaoSocial: string | null;
+  /** CPF ou CNPJ já formatado. */
+  documento: string | null;
+  encarregadoNome: string | null;
+  contato: string | null;
+  /** O que falta, em palavras: "razão social", "encarregado"... */
+  faltando: string[];
 }
 
 // ---------------------------------------------------------------------------
