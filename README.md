@@ -466,6 +466,14 @@ Três colunas, como o plano pede:
 O cabeçalho traz o botão de presença (ETP9) — só quem está *Disponível* recebe
 sugestão de conversa.
 
+**Tema claro** (Lote 13): o botão de sol/lua no cabeçalho (e no canto da tela de
+login) troca entre o escuro, que continua sendo o padrão, e o claro. A escolha
+fica no navegador de cada pessoa (`localStorage`, chave `tema`), não na conta.
+O CSS só troca os tokens do topo de `index.css` quando o `<html>` tem
+`data-tema="claro"`; `public/tema.js` aplica a escolha antes da primeira pintura,
+num arquivo à parte porque a CSP de produção bloqueia script inline. O
+`tema.spec.ts` confere que todo texto do claro passa de 4,5:1 de contraste.
+
 **Tempo real**: uma única conexão Socket.io para o painel inteiro
 (`RealtimeProvider`). Quando chega evento, a tela **recarrega o que está
 visível** em vez de aplicar cada evento incrementalmente: numa clínica o volume é
