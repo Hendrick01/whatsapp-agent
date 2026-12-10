@@ -36,11 +36,13 @@ describe('LgpdService (ETP15)', () => {
   const mensagem = { updateMany: jest.fn() };
   const agendamento = { updateMany: jest.fn() };
   const sugestaoDoAssistente = { deleteMany: jest.fn() };
+  const mensagemImportada = { deleteMany: jest.fn() };
   const escopado = {
     cliente,
     mensagem,
     agendamento,
     sugestaoDoAssistente,
+    mensagemImportada,
     $transaction: jest.fn(async (ops: unknown[]) => ops),
   };
   const prisma = {
@@ -117,6 +119,14 @@ describe('LgpdService (ETP15)', () => {
 
       expect(sugestaoDoAssistente.deleteMany).toHaveBeenCalledWith({
         where: { conversa: { clienteId: 'cliente-1' } },
+      });
+    });
+
+    it('apaga o historico trazido de outra plataforma (Lote 10)', async () => {
+      await criar().anonimizar(CLINICA, 'cliente-1', 'RETENCAO_LEAD');
+
+      expect(mensagemImportada.deleteMany).toHaveBeenCalledWith({
+        where: { clienteId: 'cliente-1' },
       });
     });
 
@@ -200,6 +210,23 @@ describe('LgpdService (ETP15)', () => {
       expect(lead.conversas.none.ultimaMensagemEm.gt).toEqual(
         new Date('2024-08-19T12:00:00.000Z'),
       );
+    });
+
+    it('ultimo contato na plataforma anterior tambem segura o cadastro (Lote 10)', async () => {
+      await criar().executarRetencao(new Date('2026-08-19T12:00:00.000Z'));
+
+      const [, lead, paciente] = cliente.findMany.mock.calls.map(
+        (chamada) => chamada[0].where,
+      );
+
+      expect(lead.OR).toEqual([
+        { contatoAnteriorEm: null },
+        { contatoAnteriorEm: { lte: new Date('2024-08-19T12:00:00.000Z') } },
+      ]);
+      expect(paciente.OR).toEqual([
+        { contatoAnteriorEm: null },
+        { contatoAnteriorEm: { lte: new Date('2021-08-19T12:00:00.000Z') } },
+      ]);
     });
 
     it('nunca reprocessa quem ja foi anonimizado', async () => {

@@ -59,6 +59,8 @@ export interface EmpresaDaPlataforma {
    * padrão da plataforma; 0 = sem aviso.
    */
   tetoCustoMetaMes: number | null;
+  /** Lado a lado com a plataforma anterior desde quando (Lote 10). */
+  ladoALadoDesde: string | null;
 }
 
 /** Uso e custo de uma empresa num mês (Lote 9). */
@@ -424,6 +426,23 @@ export interface DetalheDaConversa {
     anonimizadoEm: string | null;
   };
   dentista: { id: string; nome: string; especialidade: string | null } | null;
+  /** Historico trazido de outra plataforma (Lote 10). */
+  antesDaTroca?: { mensagens: number; origem: string } | null;
+}
+
+/** Mensagem da plataforma anterior, so leitura (Lote 10). */
+export interface MensagemAntesDaTroca {
+  id: string;
+  doCliente: boolean;
+  autor: string | null;
+  texto: string;
+  enviadaEm: string;
+}
+
+export interface AntesDaTroca {
+  total: number;
+  origem: string | null;
+  mensagens: MensagemAntesDaTroca[];
 }
 
 export interface ItemDaFila {
@@ -879,4 +898,62 @@ export interface ComparacaoDoAssistente {
     /** Lote 6: o item que a secretária citou (e que saiu, se sozinha). */
     conhecimentoUsado: string | null;
   })[];
+}
+
+/** Lote 10: importacao de quem vem de outra plataforma. */
+export interface OcorrenciaDaImportacao {
+  linha: number;
+  motivo: string;
+  planilha: 'clientes' | 'historico';
+  tipo: 'erro' | 'aviso' | 'fora do prazo';
+}
+
+export interface ResumoDaImportacao {
+  origem: string;
+  clientes: {
+    linhas: number;
+    novos: number;
+    completados: number;
+    semMudanca: number;
+    foraDoPrazo: number;
+    comErro: number;
+    comAviso: number;
+    soNoHistorico: number;
+  };
+  historico: {
+    linhas: number;
+    importadas: number;
+    jaImportadas: number;
+    foraDoPrazo: number;
+    comErro: number;
+  };
+  etiquetasNovas: string[];
+  colunasIgnoradas: { clientes: string[]; historico: string[] };
+  ocorrencias: OcorrenciaDaImportacao[];
+  totalDeOcorrencias: number;
+}
+
+export interface ResultadoDaImportacao {
+  importacaoId: string | null;
+  simulada: boolean;
+  resumo: ResumoDaImportacao;
+}
+
+export interface ImportacaoDaEmpresa {
+  id: string;
+  origem: string;
+  autorEmail: string | null;
+  criadoEm: string;
+  concluidaEm: string | null;
+  desfeitaEm: string | null;
+  resumo: ResumoDaImportacao;
+  desfazer: { pode: boolean; motivo: string | null } | null;
+}
+
+export interface ImportacaoDesfeita {
+  clientesRemovidos: number;
+  mensagensRemovidas: number;
+  clientesRevertidos: number;
+  clientesMantidos: number;
+  etiquetasRemovidas: number;
 }

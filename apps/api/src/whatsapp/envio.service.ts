@@ -31,6 +31,21 @@ export class ForaDaJanelaDe24hError extends Error {
   }
 }
 
+/**
+ * Empresa lado a lado com a plataforma anterior (Lote 10): a outra ainda
+ * responde no mesmo numero, entao bot, IA, automacoes e avisos nao mandam
+ * nada. So a equipe envia. A entrada e as varreduras ja nao chegam aqui; esta
+ * e a rede para o que estava na fila quando o lado a lado foi ligado.
+ */
+export class LadoALadoError extends Error {
+  constructor(readonly conversaId: string) {
+    super(
+      `Conversa ${conversaId} e de empresa lado a lado com outra plataforma: so a equipe envia`,
+    );
+    this.name = 'LadoALadoError';
+  }
+}
+
 interface Destino {
   conversaId: string;
   telefone: string;
@@ -84,7 +99,12 @@ export class EnvioService {
     texto: string,
     opcoes: OpcoesEnvio = {},
   ): Promise<ResultadoEnvio> {
-    const destino = await this.destino(clinicaId, conversaId, false);
+    const destino = await this.destino(
+      clinicaId,
+      conversaId,
+      false,
+      opcoes.remetente,
+    );
 
     return this.registrarEEnviar(
       clinicaId,
@@ -107,7 +127,12 @@ export class EnvioService {
     legenda: string | undefined,
     opcoes: OpcoesEnvio = {},
   ): Promise<ResultadoEnvio> {
-    const destino = await this.destino(clinicaId, conversaId, false);
+    const destino = await this.destino(
+      clinicaId,
+      conversaId,
+      false,
+      opcoes.remetente,
+    );
 
     return this.registrarEEnviar(
       clinicaId,
@@ -144,7 +169,12 @@ export class EnvioService {
     botoes: BotaoResposta[],
     opcoes: OpcoesEnvio = {},
   ): Promise<ResultadoEnvio> {
-    const destino = await this.destino(clinicaId, conversaId, false);
+    const destino = await this.destino(
+      clinicaId,
+      conversaId,
+      false,
+      opcoes.remetente,
+    );
 
     return this.registrarEEnviar(
       clinicaId,
@@ -163,7 +193,12 @@ export class EnvioService {
     itens: ItemLista[],
     opcoes: OpcoesEnvio = {},
   ): Promise<ResultadoEnvio> {
-    const destino = await this.destino(clinicaId, conversaId, false);
+    const destino = await this.destino(
+      clinicaId,
+      conversaId,
+      false,
+      opcoes.remetente,
+    );
 
     return this.registrarEEnviar(
       clinicaId,
@@ -188,7 +223,12 @@ export class EnvioService {
     template: { nome: string; idioma?: string; parametros?: string[] },
     opcoes: OpcoesEnvio = {},
   ): Promise<ResultadoEnvio> {
-    const destino = await this.destino(clinicaId, conversaId, true);
+    const destino = await this.destino(
+      clinicaId,
+      conversaId,
+      true,
+      opcoes.remetente,
+    );
     const parametros = template.parametros ?? [];
     const idioma = template.idioma ?? 'pt_BR';
 
@@ -215,6 +255,7 @@ export class EnvioService {
     clinicaId: string,
     conversaId: string,
     ehTemplate: boolean,
+    remetente: RemetenteMensagem = RemetenteMensagem.BOT,
   ): Promise<Destino> {
     const prisma = this.prisma.paraClinica(clinicaId);
     const conversa = await prisma.conversa.findUnique({
@@ -223,11 +264,20 @@ export class EnvioService {
         id: true,
         ultimaMensagemClienteEm: true,
         cliente: { select: { telefone: true } },
+        clinica: { select: { ladoALadoDesde: true } },
       },
     });
 
     if (!conversa) {
       throw new Error(`Conversa ${conversaId} nao encontrada`);
+    }
+
+    // Antes de gravar: o que nao vai sair nao aparece como falha no painel.
+    if (
+      conversa.clinica.ladoALadoDesde &&
+      remetente !== RemetenteMensagem.ATENDENTE
+    ) {
+      throw new LadoALadoError(conversaId);
     }
 
     const limite = Date.now() - JANELA_HORAS * 60 * 60 * 1000;

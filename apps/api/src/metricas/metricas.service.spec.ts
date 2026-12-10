@@ -94,7 +94,10 @@ describe('MetricasService (ETP12)', () => {
       const metricas = await service.painel(supervisora, periodo);
 
       expect(cliente.count).toHaveBeenCalledWith({
-        where: { criadoEm: { gte: periodo.de, lte: periodo.ate } },
+        where: {
+          criadoEm: { gte: periodo.de, lte: periodo.ate },
+          importacaoId: null,
+        },
       });
       expect(metricas.leads.recebidos).toBe(12);
       expect(metricas.leads.porCampanha).toEqual([

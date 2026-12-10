@@ -45,6 +45,11 @@ export interface ConfiguracaoDaClinica {
   metaWabaId: string | null;
 }
 
+export interface SituacaoDaEmpresa {
+  /** Lado a lado com a plataforma anterior desde quando (Lote 10); nulo = nao. */
+  ladoALadoDesde: Date | null;
+}
+
 export interface AlteracaoDaClinica {
   nome?: string;
   fusoHorario?: string;
@@ -75,6 +80,15 @@ export class ClinicaService {
   private readonly logger = new Logger(ClinicaService.name);
 
   constructor(private readonly prisma: PrismaService) {}
+
+  async situacao(clinicaId: string): Promise<SituacaoDaEmpresa> {
+    const clinica = await this.prisma.clinica.findUniqueOrThrow({
+      where: { id: clinicaId },
+      select: { ladoALadoDesde: true },
+    });
+
+    return { ladoALadoDesde: clinica.ladoALadoDesde };
+  }
 
   async configuracao(
     clinicaId: string,

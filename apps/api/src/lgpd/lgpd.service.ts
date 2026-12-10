@@ -151,6 +151,12 @@ export class LgpdService {
             criadoEm: { lt: cortes.lead },
             agendamentos: { none: { status: StatusAgendamento.ATENDIDO } },
             conversas: { none: { ultimaMensagemEm: { gt: cortes.lead } } },
+            // Importado de outra plataforma (Lote 10): o ultimo contato de la
+            // tambem e interacao.
+            OR: [
+              { contatoAnteriorEm: null },
+              { contatoAnteriorEm: { lte: cortes.lead } },
+            ],
           },
         },
         {
@@ -160,6 +166,10 @@ export class LgpdService {
             criadoEm: { lt: cortes.paciente },
             agendamentos: { some: { status: StatusAgendamento.ATENDIDO } },
             conversas: { none: { ultimaMensagemEm: { gt: cortes.paciente } } },
+            OR: [
+              { contatoAnteriorEm: null },
+              { contatoAnteriorEm: { lte: cortes.paciente } },
+            ],
           },
         },
       ];
@@ -255,6 +265,9 @@ export class LgpdService {
       prisma.sugestaoDoAssistente.deleteMany({
         where: { conversa: { clienteId } },
       }),
+      // Historico trazido de outra plataforma (Lote 10): so tem valor como
+      // conversa, entao sai inteiro.
+      prisma.mensagemImportada.deleteMany({ where: { clienteId } }),
       prisma.mensagem.updateMany({
         where: { conversa: { clienteId } },
         data: {

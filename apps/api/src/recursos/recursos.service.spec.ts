@@ -29,4 +29,27 @@ describe('RecursosService (Lote 2)', () => {
       'desativada',
     ]);
   });
+  it('empresa lado a lado com outra plataforma fica fora das varreduras (Lote 10)', async () => {
+    clinica.findMany.mockResolvedValue([
+      { id: 'sozinha', recursos: null, ativa: true, ladoALadoDesde: null },
+      {
+        id: 'lado-a-lado',
+        recursos: null,
+        ativa: true,
+        ladoALadoDesde: new Date('2026-12-01T12:00:00Z'),
+      },
+    ]);
+
+    await expect(servico.clinicasSem('automacoes')).resolves.toEqual([
+      'lado-a-lado',
+    ]);
+  });
+
+  it('diz se a empresa esta lado a lado (Lote 10)', async () => {
+    clinica.findUnique.mockResolvedValue({ ladoALadoDesde: new Date() });
+    await expect(servico.ladoALado('c1')).resolves.toBe(true);
+
+    clinica.findUnique.mockResolvedValue({ ladoALadoDesde: null });
+    await expect(servico.ladoALado('c1')).resolves.toBe(false);
+  });
 });

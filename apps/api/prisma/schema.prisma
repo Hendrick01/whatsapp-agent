@@ -216,6 +216,11 @@ model Clinica {
   /// Nulo = vale o META_ALERTA_CUSTO_MES da plataforma; 0 = sem aviso para
   /// esta empresa. So avisa: nada deixa de sair quando passa.
   tetoCustoMetaMes Decimal? @map("teto_custo_meta_mes") @db.Decimal(10, 2)
+  /// Lado a lado com a plataforma anterior (Lote 10): desde quando a outra
+  /// ainda responde no mesmo numero. Enquanto preenchido, tudo o que chega e
+  /// recebido e guardado, mas bot, IA, automacoes e avisos nao mandam nada;
+  /// so a equipe envia. Nulo = atende sozinho.
+  ladoALadoDesde DateTime? @map("lado_a_lado_desde")
 
   /// Fuso usado para decidir o que e "horario comercial" (ETP11). Sem isso o
   /// servidor em UTC atenderia a clinica tres horas adiantado.
@@ -259,6 +264,8 @@ model Clinica {
   ensinamentos       Ensinamento[]
   roteiroVersoes     RoteiroVersao[]
   sugestoesDoAssistente SugestaoDoAssistente[]
+  importacoes        Importacao[]
+  mensagensImportadas MensagemImportada[]
 
   @@map("clinicas")
 }
@@ -479,6 +486,15 @@ model Cliente {
   /// Anotacoes livres do atendente, exibidas na coluna direita do painel (ETP6).
   observacoes String?
 
+  /// Importacao que criou o cliente (Lote 10). Nulo para quem chegou pelo
+  /// WhatsApp. E o que tira o importado das metricas de leads e, enquanto ele
+  /// nao conversa aqui, da coluna "novo lead" do quadro.
+  importacaoId String? @map("importacao_id") @db.Uuid
+  /// Ultimo contato na plataforma anterior (Lote 10). Conta como interacao
+  /// para a retencao da LGPD: sem ele, quem falou com a empresa ha um mes
+  /// seria anonimizado so porque o cadastro e antigo.
+  contatoAnteriorEm DateTime? @map("contato_anterior_em")
+
   /// Consentimento LGPD (ETP15), pedido pelo bot antes de coletar qualquer dado.
   /// A data fica registrada porque a LGPD exige provar quando o aceite ocorreu.
   consentimentoEm DateTime? @map("consentimento_em")
@@ -503,6 +519,8 @@ model Cliente {
   conversas    Conversa[]
   agendamentos Agendamento[]
   tags         ClienteTag[]
+  importacao   Importacao?   @relation(fields: [importacaoId], references: [id], onDelete: SetNull)
+  mensagensImportadas MensagemImportada[]
 
   @@unique([clinicaId, telefone])
   // Uma consulta por coluna do Kanban (ETP7): filtra por status e ordena pelo
@@ -517,6 +535,7 @@ model Cliente {
   // cadastro na retencao (ETP15) — os dois filtram faixa de `criadoEm`.
   @@index([clinicaId, criadoEm])
   @@index([clinicaId, campanhaId])
+  @@index([importacaoId])
   // Lembrete do orcamento (Lote 2): a varredura procura, em todas as clinicas,
   // quem esta em ORCAMENTO com data vencida.
   @@index([statusFunil, retomarEm])
@@ -623,6 +642,66 @@ model SugestaoDoAssistente {
   @@index([conversaId, criadoEm])
   @@index([clinicaId, criadoEm])
   @@map("sugestoes_do_assistente")
+}
+
+/// Importacao de outra plataforma (Lote 10, item 24 do comparativo). Uma por
+/// envio de planilhas; guarda o resumo que a simulacao mostrou e o necessario
+/// para desfazer, sem nenhum dado pessoal.
+model Importacao {
+  id        String @id @default(uuid()) @db.Uuid
+  clinicaId String @map("clinica_id") @db.Uuid
+
+  /// De qual plataforma os dados vieram, como o operador escreveu.
+  origem String
+  /// Operador que importou pela Plataforma; nulo quando veio do comando.
+  autorEmail String? @map("autor_email")
+  /// Contagens e as primeiras ocorrencias por linha.
+  resumo Json
+  /// Clientes que ja existiam: campos preenchidos e etiquetas ligadas, so os
+  /// nomes e os ids, para o desfazer.
+  completados Json @default("[]")
+  /// Etiquetas que a importacao criou.
+  etiquetasCriadas String[] @default([]) @map("etiquetas_criadas") @db.Uuid
+  /// Fim da gravacao: cliente com `atualizadoEm` depois disto foi mexido
+  /// depois, e o desfazer o preserva.
+  concluidaEm DateTime  @map("concluida_em")
+  desfeitaEm  DateTime? @map("desfeita_em")
+  criadoEm    DateTime  @default(now()) @map("criado_em")
+
+  clinica  Clinica   @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  clientes Cliente[]
+  mensagens MensagemImportada[]
+
+  @@index([clinicaId, criadoEm])
+  @@map("importacoes")
+}
+
+/// Mensagem do historico trazido de outra plataforma (Lote 10). Fica fora de
+/// `mensagens` de proposito: e so leitura, nao tem status de entrega nem
+/// cobranca da Meta, e assim nao entra em metrica nenhuma nem no uso e custo
+/// do Lote 9. O painel mostra como "Antes da troca".
+model MensagemImportada {
+  id           String @id @default(uuid()) @db.Uuid
+  clinicaId    String @map("clinica_id") @db.Uuid
+  clienteId    String @map("cliente_id") @db.Uuid
+  importacaoId String @map("importacao_id") @db.Uuid
+
+  /// Quem escreveu foi o cliente; senao, a empresa.
+  doCliente Boolean @map("do_cliente")
+  /// Quem respondeu pela empresa, quando a planilha diz. Cifrado como o texto.
+  autor     String?
+  texto     String
+  enviadaEm DateTime @map("enviada_em")
+  criadoEm  DateTime @default(now()) @map("criado_em")
+
+  clinica    Clinica    @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+  cliente    Cliente    @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  importacao Importacao @relation(fields: [importacaoId], references: [id], onDelete: Cascade)
+
+  @@index([clienteId, enviadaEm])
+  @@index([importacaoId])
+  @@index([clinicaId])
+  @@map("mensagens_importadas")
 }
 
 model ClienteTag {

@@ -8,6 +8,7 @@ import { Lgpd } from './components/lgpd/Lgpd';
 import { Plataforma } from './components/plataforma/Plataforma';
 import { LoginForm } from './components/LoginForm';
 import { Avisos } from './components/painel/Avisos';
+import { AvisoLadoALado } from './components/painel/AvisoLadoALado';
 import { FaixaDeAviso } from './components/painel/FaixaDeAviso';
 import { PainelConversas } from './components/painel/PainelConversas';
 import { Presenca } from './components/painel/Presenca';
@@ -184,6 +185,8 @@ function Painel() {
           </button>
         </nav>
       </header>
+
+      <AvisoLadoALado />
 
       {atende && (
         <FaixaDeAviso

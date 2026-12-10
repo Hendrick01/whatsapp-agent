@@ -2166,3 +2166,66 @@ audio.anexo {
 .uso-teto input {
   max-width: 12rem;
 }
+
+/* Historico da plataforma anterior (Lote 10): so leitura, por isso a borda
+   tracejada e a cor apagada — nao se confunde com o que saiu daqui. */
+.antes-da-troca {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px dashed var(--border);
+}
+
+.antes-da-troca > button {
+  align-self: center;
+}
+
+.antes-da-troca-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mensagem.importada {
+  opacity: 0.75;
+  background: transparent;
+  border: 1px dashed var(--border);
+  box-shadow: none;
+  animation: none;
+}
+
+.antes-da-troca-nota {
+  align-self: center;
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Importacao de outra plataforma (Lote 10). */
+.importacao-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.importacao-acoes {
+  margin-top: 0.75rem;
+}
+
+.importacao-resumo h3 {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+}
+
+.importacao-ocorrencias {
+  margin: 0.5rem 0 0.75rem;
+  font-size: 0.85rem;
+}
+
+.importacao-ocorrencias summary {
+  cursor: pointer;
+  color: var(--atencao);
+}

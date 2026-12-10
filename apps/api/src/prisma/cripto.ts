@@ -21,6 +21,8 @@ import { cifrar, decifrar, ehCifrado } from '../cripto/cripto';
 export const CAMPOS_CIFRADOS: Record<string, readonly string[]> = {
   cliente: ['nome', 'email', 'tratamento', 'observacoes'],
   mensagem: ['texto'],
+  // Historico de outra plataforma (Lote 10).
+  mensagemImportada: ['texto', 'autor'],
   agendamento: ['procedimento', 'observacao'],
   // Token da Meta de cada empresa (Lote 8): credencial, nao dado pessoal, mas
   // quem le um dump do banco nao deve poder falar pelo numero do cliente.

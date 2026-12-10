@@ -89,7 +89,19 @@ describe('ConversasService', () => {
   const cliente = { update: jest.fn() };
   const agendamento = { findFirst: jest.fn() };
   const usuario = { findUnique: jest.fn() };
-  const escopado = { conversa, mensagem, cliente, agendamento, usuario };
+  const mensagemImportada = {
+    count: jest.fn(),
+    findMany: jest.fn(),
+    findFirst: jest.fn(),
+  };
+  const escopado = {
+    conversa,
+    mensagem,
+    cliente,
+    agendamento,
+    usuario,
+    mensagemImportada,
+  };
   const prisma = { paraClinica: jest.fn(() => escopado) };
   const envio = {
     enviarTexto: jest.fn(),
@@ -115,6 +127,7 @@ describe('ConversasService', () => {
     mensagem.findUnique.mockResolvedValue({ id: 'mensagem-1' });
     cliente.update.mockResolvedValue({});
     agendamento.findFirst.mockResolvedValue(null);
+    mensagemImportada.count.mockResolvedValue(0);
     // Sem unidade marcada: ve todas, como antes do Lote 5.
     unidades.filtroDeConversas.mockResolvedValue(null);
     envio.enviarTexto.mockResolvedValue({
@@ -231,6 +244,41 @@ describe('ConversasService', () => {
     });
   });
 
+  describe('antes da troca (Lote 10)', () => {
+    it('devolve as mais recentes em ordem de leitura', async () => {
+      mensagemImportada.count.mockResolvedValue(2);
+      mensagemImportada.findMany.mockResolvedValue([
+        { id: 'm2', doCliente: false, autor: 'Carla', texto: 'Claro!', enviadaEm: new Date('2026-11-05T13:02:00Z') },
+        { id: 'm1', doCliente: true, autor: null, texto: 'Oi', enviadaEm: new Date('2026-11-05T13:00:00Z') },
+      ]);
+      mensagemImportada.findFirst.mockResolvedValue({
+        importacao: { origem: 'Kommo' },
+      });
+
+      const antes = await service.antesDaTroca(ana, CONVERSA);
+
+      expect(mensagemImportada.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { clienteId: 'cliente-1' },
+          orderBy: { enviadaEm: 'desc' },
+          take: 500,
+        }),
+      );
+      expect(antes.total).toBe(2);
+      expect(antes.origem).toBe('Kommo');
+      expect(antes.mensagens.map((m) => m.id)).toEqual(['m1', 'm2']);
+    });
+
+    it('conversa de outra unidade da 404, sem mostrar o historico', async () => {
+      conversa.findFirst.mockResolvedValue(null);
+
+      await expect(service.antesDaTroca(ana, CONVERSA)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(mensagemImportada.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('detalhe (coluna da direita)', () => {
     it('traz os dados que a ETP6 pede', async () => {
       const detalhe = await service.detalhar(ana, CONVERSA);
@@ -277,6 +325,24 @@ describe('ConversasService', () => {
       );
 
       expect((await service.detalhar(ana, CONVERSA)).dentroDaJanela).toBe(false);
+    });
+
+    it('sem historico de outra plataforma, antesDaTroca e nulo', async () => {
+      expect((await service.detalhar(ana, CONVERSA)).antesDaTroca).toBeNull();
+    });
+
+    it('conta o historico de outra plataforma e diz de onde veio (Lote 10)', async () => {
+      mensagemImportada.count.mockResolvedValue(42);
+      mensagemImportada.findFirst.mockResolvedValue({
+        importacao: { origem: 'Kommo' },
+      });
+
+      const detalhe = await service.detalhar(ana, CONVERSA);
+
+      expect(mensagemImportada.count).toHaveBeenCalledWith({
+        where: { clienteId: 'cliente-1' },
+      });
+      expect(detalhe.antesDaTroca).toEqual({ mensagens: 42, origem: 'Kommo' });
     });
 
     it('conversa inexistente devolve 404', async () => {

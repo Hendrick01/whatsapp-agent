@@ -6,6 +6,7 @@ import {
   StatusConversa,
   StatusFunil,
 } from '@prisma/client';
+import { variantesDeTelefone } from '../cripto/busca';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaEscopado } from '../prisma/tenant';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -157,9 +158,10 @@ export class IdentificacaoService {
   ): Promise<ResultadoIdentificacao> {
     const campanhaId = await this.resolverCampanha(tx, clinicaId, origem);
 
-    const existente = await tx.cliente.findUnique({
-      where: { clinicaId_telefone: { clinicaId, telefone: evento.telefone } },
-    });
+    const existente =
+      (await tx.cliente.findUnique({
+        where: { clinicaId_telefone: { clinicaId, telefone: evento.telefone } },
+      })) ?? (await this.pelaOutraForma(tx, evento.telefone));
 
     const cliente =
       existente ??
@@ -282,6 +284,40 @@ export class IdentificacaoService {
   }
 
   /** Unidade ativa da conversa mais recente do paciente que tinha uma. */
+  /**
+   * O mesmo celular com o nono, ou sem ele (Lote 10). A Meta entrega o
+   * `wa_id` sem o nono para varios DDDs, e o cadastro importado de outra
+   * plataforma pode estar com ele. Achando, o telefone do cadastro passa a ser
+   * o da Meta: e para ele que a resposta vai, e a proxima mensagem ja casa de
+   * primeira.
+   */
+  private async pelaOutraForma(tx: Tx, telefone: string) {
+    const outras = variantesDeTelefone(telefone).filter(
+      (forma) => forma !== telefone,
+    );
+
+    if (outras.length === 0) {
+      return null;
+    }
+
+    const cliente = await tx.cliente.findFirst({
+      where: { telefone: { in: outras }, anonimizadoEm: null },
+    });
+
+    if (!cliente) {
+      return null;
+    }
+
+    this.logger.log(
+      `Cliente ${cliente.id} reconhecido pelo telefone com outra forma do nono digito`,
+    );
+
+    return tx.cliente.update({
+      where: { id: cliente.id },
+      data: { telefone },
+    });
+  }
+
   private async unidadeAnterior(
     tx: Tx,
     clienteId: string,

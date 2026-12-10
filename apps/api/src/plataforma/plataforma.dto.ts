@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsEmail,
   IsEnum,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -72,6 +73,25 @@ export class WhatsappDaEmpresaDto {
   @IsOptional()
   @IsBoolean()
   removerToken?: boolean;
+}
+
+/** Lado a lado com a plataforma anterior (Lote 10). */
+export class LadoALadoDto {
+  @IsBoolean()
+  ligado!: boolean;
+}
+
+/** Campos do formulario que leva as planilhas (Lote 10). */
+export class ImportacaoDto {
+  @IsString()
+  @MinLength(1, { message: 'Diga de qual plataforma os dados vieram' })
+  @MaxLength(60)
+  origem!: string;
+
+  /** Campo de formulario: so "false" grava; sem ele, simula. */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  simular?: string;
 }
 
 export class NovaEmpresaDto {

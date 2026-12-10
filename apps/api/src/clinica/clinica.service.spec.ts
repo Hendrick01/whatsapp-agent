@@ -259,4 +259,16 @@ describe('ClinicaService (Fase 14.5)', () => {
       }
     });
   });
+  it('situacao diz a todos se a empresa esta lado a lado (Lote 10)', async () => {
+    const desde = new Date('2026-12-01T12:00:00Z');
+    clinica.findUniqueOrThrow.mockResolvedValue({ ladoALadoDesde: desde });
+
+    await expect(criar().situacao(CLINICA)).resolves.toEqual({
+      ladoALadoDesde: desde,
+    });
+    expect(clinica.findUniqueOrThrow).toHaveBeenCalledWith({
+      where: { id: CLINICA },
+      select: { ladoALadoDesde: true },
+    });
+  });
 });
