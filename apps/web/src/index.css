@@ -28,6 +28,18 @@
   --tinta-perigo: rgba(239, 68, 68, 0.08);
   --tinta-hover: rgba(148, 163, 184, 0.06);
 
+  /* Cores que antes moravam soltas nas regras; viraram token para o tema
+     claro poder trocar. No escuro os valores sao os mesmos de antes. */
+  --acento-texto: var(--accent);
+  --borda-bom: #14532d;
+  --borda-atencao: #78350f;
+  --borda-perigo: #7f1d1d;
+  --bolha-enviada: #14532d;
+  --bolha-bot: #1e3a5f;
+  --ia: #7c5cbf;
+  --ia-texto: #b9a3f0;
+  --tinta-ia: rgb(124 92 191 / 10%);
+
   --raio-s: 6px;
   --raio-m: 10px;
   --raio-g: 14px;
@@ -48,6 +60,39 @@
     sans-serif;
   /* Checkbox, radio e date picker nativos herdam o verde do painel. */
   accent-color: var(--accent);
+}
+
+/* Tema claro (Lote 13): a pessoa escolhe no botao do topo e o navegador
+   lembra (public/tema.js aplica antes da primeira pintura). So troca os
+   tokens; o escuro acima continua sendo o padrao. Texto de status em tons
+   mais fechados para passar de 4,5:1 sobre o branco. */
+:root[data-tema='claro'] {
+  --bg: #eef2f6;
+  --card: #ffffff;
+  --border: #d3dbe5;
+  --text: #0f172a;
+  --muted: #556377;
+  --up: #157a3d;
+  --down: #c62828;
+  --atencao: #a34a08;
+
+  --tinta-acento: rgba(37, 211, 102, 0.14);
+  --tinta-atencao: rgba(245, 158, 11, 0.12);
+  --tinta-perigo: rgba(239, 68, 68, 0.08);
+  --tinta-hover: rgba(15, 23, 42, 0.04);
+
+  --acento-texto: #0f7a3d;
+  --borda-bom: #86efac;
+  --borda-atencao: #fcd34d;
+  --borda-perigo: #fca5a5;
+  --bolha-enviada: #d9fdd3;
+  --bolha-bot: #dbeafe;
+  --ia-texto: #5b3fa0;
+
+  --sombra-1: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --sombra-2: 0 8px 24px rgba(15, 23, 42, 0.12);
+
+  color-scheme: light;
 }
 
 * {
@@ -89,7 +134,7 @@ body {
 /* Um único anel de foco para tudo que é interativo. `:where` zera a
    especificidade, então qualquer regra local ainda pode sobrescrever. */
 :where(button, a, input, select, textarea, summary, [role='button']):focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--acento-texto);
   outline-offset: 2px;
 }
 
@@ -265,6 +310,23 @@ button.secundario:hover:not(:disabled) {
   filter: none;
   color: var(--text);
   border-color: var(--muted);
+}
+
+/* Botao de tema (Lote 13): so o icone, do tamanho dos outros do topo. */
+.botao-tema {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.45rem 0.6rem;
+  line-height: 0;
+}
+
+/* Na tela de login, que nao tem topo, fica no canto. */
+.tema-canto {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1;
 }
 
 /* Campos herdam a fonte do painel (o padrão do browser é outra família). */
@@ -603,19 +665,19 @@ textarea:hover {
 
 .etiqueta.aguardando {
   color: var(--atencao);
-  border-color: #78350f;
+  border-color: var(--borda-atencao);
   background: var(--tinta-atencao);
 }
 
 .etiqueta.em_atendimento {
   color: var(--up);
-  border-color: #14532d;
+  border-color: var(--borda-bom);
   background: var(--tinta-acento);
 }
 
 .etiqueta.sugerida {
-  color: var(--accent);
-  border-color: #14532d;
+  color: var(--acento-texto);
+  border-color: var(--borda-bom);
 }
 
 /* Lote 5: em clinica com mais de uma unidade, de qual e a conversa. */
@@ -698,12 +760,12 @@ textarea:hover {
 
 .mensagem.enviada {
   align-self: flex-end;
-  background: #14532d;
+  background: var(--bolha-enviada);
   border-bottom-right-radius: var(--raio-s);
 }
 
 .mensagem.enviada.bot {
-  background: #1e3a5f;
+  background: var(--bolha-bot);
 }
 
 .mensagem.sistema {
@@ -833,7 +895,7 @@ audio.anexo {
   margin: 0;
   padding: 0.5rem 0.75rem;
   background: var(--tinta-atencao);
-  border-top: 1px solid #78350f;
+  border-top: 1px solid var(--borda-atencao);
   color: var(--atencao);
   font-size: 0.8rem;
 }
@@ -1186,13 +1248,13 @@ audio.anexo {
 
 .etiqueta.atendido {
   color: var(--up);
-  border-color: #14532d;
+  border-color: var(--borda-bom);
   background: var(--tinta-acento);
 }
 
 .etiqueta.faltou {
   color: var(--down);
-  border-color: #7f1d1d;
+  border-color: var(--borda-perigo);
   background: var(--tinta-perigo);
 }
 
@@ -2024,8 +2086,8 @@ audio.anexo {
   max-width: 85%;
   text-align: left;
   color: var(--text);
-  border-color: #7c5cbf;
-  background: rgb(124 92 191 / 10%);
+  border-color: var(--ia);
+  background: var(--tinta-ia);
   font-size: 0.82rem;
 }
 
@@ -2036,7 +2098,7 @@ audio.anexo {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #b9a3f0;
+  color: var(--ia-texto);
 }
 
 .sugestao-ia button {
@@ -2083,8 +2145,8 @@ audio.anexo {
 .mensagem .transcricao {
   margin-top: 0.35rem;
   padding: 0.35rem 0.5rem;
-  border-left: 2px solid #7c5cbf;
-  background: rgb(124 92 191 / 10%);
+  border-left: 2px solid var(--ia);
+  background: var(--tinta-ia);
   border-radius: var(--raio-s);
   font-size: 0.8rem;
 }

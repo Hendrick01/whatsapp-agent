@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Agenda } from './components/agenda/Agenda';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { AutomacoesCard } from './components/AutomacoesCard';
+import { BotaoTema } from './components/BotaoTema';
 import { HealthCard } from './components/HealthCard';
 import { Kanban } from './components/kanban/Kanban';
 import { Lgpd } from './components/lgpd/Lgpd';
@@ -52,7 +53,12 @@ export function App() {
   }
 
   if (!usuario) {
-    return <LoginForm />;
+    return (
+      <>
+        <BotaoTema className="tema-canto" />
+        <LoginForm />
+      </>
+    );
   }
 
   // Sessao restrita: o token existe, mas so abre a rota que resolve a pendencia
@@ -68,6 +74,7 @@ export function App() {
               {usuario.nome} · {ROTULO_DO_PAPEL[usuario.papel]}
             </p>
           </div>
+          <BotaoTema />
         </header>
         <div className="container">
           {usuario.deveTrocarSenha ? (
@@ -180,6 +187,7 @@ function Painel() {
           </button>
           {atende && <Avisos />}
           {atende && <Presenca />}
+          <BotaoTema />
           <button className="secundario" onClick={() => void sair()}>
             Sair
           </button>
