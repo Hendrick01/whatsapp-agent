@@ -86,5 +86,14 @@ describe('leitor de CSV da importacao (Lote 10)', () => {
 
       expect(decodificar(bytes)).toBe('João;€');
     });
+
+    it('le aspas curvas, travessao e reticencias do Excel em qualquer Node', () => {
+      // O TextDecoder do Node 20 le 0x80 a 0x9F como Latin-1 (controles).
+      const bytes = new Uint8Array([
+        0x93, 0x4f, 0x69, 0x94, 0x20, 0x96, 0x20, 0x85, 0x20, 0x99, 0x81, 0xff,
+      ]);
+
+      expect(decodificar(bytes)).toBe('\u201cOi\u201d \u2013 \u2026 \u2122\u0081\u00ff');
+    });
   });
 });

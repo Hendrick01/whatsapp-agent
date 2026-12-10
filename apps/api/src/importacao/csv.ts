@@ -31,6 +31,30 @@ export interface CsvLido {
 
 const SEPARADORES = [';', ',', '\t'] as const;
 
+/**
+ * O que o Windows-1252 poe nos bytes 0x80 a 0x9F, onde o Latin-1 tem
+ * controles: euro, aspas curvas, travessao, reticencias... Os cinco bytes sem
+ * caractere ficam como o proprio byte, como manda o WHATWG.
+ */
+const WINDOWS_1252_80_A_9F = [
+  0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030,
+  0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f, 0x90, 0x2018, 0x2019, 0x201c,
+  0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d,
+  0x17e, 0x178,
+];
+
+/**
+ * Windows-1252 sem o `TextDecoder`: no Node 20, o da imagem de producao, ele
+ * decodifica esses bytes como Latin-1 e o "€" vira um caractere de controle.
+ */
+function deWindows1252(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    .toString('latin1')
+    .replace(/[\u0080-\u009f]/g, (c) =>
+      String.fromCharCode(WINDOWS_1252_80_A_9F[c.charCodeAt(0) - 0x80]),
+    );
+}
+
 /** UTF-8 quando os bytes permitem; senao Windows-1252, o "CSV" do Excel. */
 export function decodificar(bytes: Uint8Array): string {
   let texto: string;
@@ -38,7 +62,7 @@ export function decodificar(bytes: Uint8Array): string {
   try {
     texto = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    texto = new TextDecoder('windows-1252').decode(bytes);
+    texto = deWindows1252(bytes);
   }
 
   return texto.charCodeAt(0) === 0xfeff ? texto.slice(1) : texto;
