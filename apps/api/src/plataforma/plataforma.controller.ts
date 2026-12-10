@@ -10,15 +10,29 @@ import {
   Put,
   Query,
   StreamableFile,
+  UploadedFiles,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { Auditar } from '../auditoria/auditoria.decorators';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { UsuarioAtual } from '../auth/decorators';
+import {
+  TAMANHO_MAXIMO_DA_PLANILHA,
+  textoDaPlanilha,
+} from '../importacao/arquivo';
+import {
+  ImportacaoDaEmpresa,
+  ImportacaoDesfeita,
+  ImportacaoService,
+  ResultadoDaImportacao,
+} from '../importacao/importacao.service';
 import { ItemDaConferencia } from '../whatsapp/conferencia-meta';
 import { OperadorGuard } from './operador.guard';
 import { planilhaDoUso } from './planilha-do-uso';
 import {
+  ImportacaoDto,
   NovaEmpresaDto,
   SituacaoDaEmpresaDto,
   TetoDaEmpresaDto,
@@ -46,6 +60,7 @@ export class PlataformaController {
     private readonly plataforma: PlataformaService,
     private readonly whatsapp: WhatsappDaEmpresaService,
     private readonly uso: UsoDaPlataformaService,
+    private readonly importacao: ImportacaoService,
   ) {}
 
   /** Uso e custo de todas as empresas no mes (Lote 9). */
@@ -106,6 +121,65 @@ export class PlataformaController {
     @Body() dto: WhatsappDaEmpresaDto,
   ): Promise<EmpresaDaPlataforma> {
     return this.whatsapp.ligar(autor, id, dto);
+  }
+
+  /** Importacoes de outra plataforma da empresa (Lote 10). */
+  @Get('empresas/:id/importacoes')
+  importacoes(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ImportacaoDaEmpresa[]> {
+    return this.importacao.listar(id);
+  }
+
+  /**
+   * Recebe as planilhas (uma ou as duas) e simula, ou grava com
+   * `simular=false`. A trilha da requisicao guarda so os nomes dos campos; o
+   * servico registra os numeros da importacao gravada.
+   */
+  @Post('empresas/:id/importacoes')
+  @HttpCode(200)
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'clientes', maxCount: 1 },
+        { name: 'historico', maxCount: 1 },
+      ],
+      { limits: { fileSize: TAMANHO_MAXIMO_DA_PLANILHA, files: 2, fields: 2 } },
+    ),
+  )
+  importar(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFiles()
+    arquivos: { clientes?: { buffer: Buffer }[]; historico?: { buffer: Buffer }[] },
+    @Body() dto: ImportacaoDto,
+  ): Promise<ResultadoDaImportacao> {
+    return this.importacao.importar(
+      id,
+      {
+        clientes: textoDaPlanilha(arquivos?.clientes?.[0]?.buffer, 'clientes'),
+        historico: textoDaPlanilha(arquivos?.historico?.[0]?.buffer, 'historico'),
+      },
+      {
+        simular: dto.simular !== 'false',
+        origem: dto.origem,
+        autor: { id: autor.id, email: autor.email, papel: autor.papel },
+      },
+    );
+  }
+
+  @Post('empresas/:id/importacoes/:importacaoId/desfazer')
+  @HttpCode(200)
+  desfazerImportacao(
+    @UsuarioAtual() autor: UsuarioAutenticado,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('importacaoId', ParseUUIDPipe) importacaoId: string,
+  ): Promise<ImportacaoDesfeita> {
+    return this.importacao.desfazer(id, importacaoId, {
+      id: autor.id,
+      email: autor.email,
+      papel: autor.papel,
+    });
   }
 
   @Post('empresas/:id/whatsapp/conferir')

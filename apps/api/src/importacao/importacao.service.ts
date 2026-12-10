@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -118,6 +119,36 @@ export interface CompletadoNaImportacao {
   campos: string[];
   tagIds: string[];
 }
+
+/** Uma importacao na lista da Plataforma. */
+export interface ImportacaoDaEmpresa {
+  id: string;
+  origem: string;
+  autorEmail: string | null;
+  criadoEm: Date;
+  concluidaEm: Date | null;
+  desfeitaEm: Date | null;
+  /** Os numeros da importacao (sem as ocorrencias, que nao ficam guardadas). */
+  resumo: ResumoDaImportacao;
+  /**
+   * So a mais recente ainda de pe pode ser desfeita. Nulo nas outras; na
+   * mais recente, diz se da e, se nao, por que.
+   */
+  desfazer: { pode: boolean; motivo: string | null } | null;
+}
+
+export interface ImportacaoDesfeita {
+  clientesRemovidos: number;
+  mensagensRemovidas: number;
+  /** Ja existiam: voltaram a ter so o que tinham antes. */
+  clientesRevertidos: number;
+  /** Ja existiam e mudaram depois da importacao: ficam como estao. */
+  clientesMantidos: number;
+  etiquetasRemovidas: number;
+}
+
+/** Quantas importacoes a lista da Plataforma mostra. */
+export const IMPORTACOES_NA_LISTA = 20;
 
 function semPlanilha<T>(): Leitura<T> {
   return { itens: [], erros: [], avisos: [], colunasIgnoradas: [] };
@@ -387,6 +418,212 @@ export class ImportacaoService {
     );
 
     return { importacaoId, simulada: false, resumo };
+  }
+
+  /** As importacoes da empresa, da mais nova para a mais antiga. */
+  async listar(empresaId: string): Promise<ImportacaoDaEmpresa[]> {
+    await this.empresa(empresaId);
+    const prisma = this.prisma.paraClinica(empresaId);
+
+    const importacoes = await prisma.importacao.findMany({
+      orderBy: { criadoEm: 'desc' },
+      take: IMPORTACOES_NA_LISTA,
+      select: {
+        id: true,
+        origem: true,
+        autorEmail: true,
+        criadoEm: true,
+        concluidaEm: true,
+        desfeitaEm: true,
+        resumo: true,
+      },
+    });
+    const vigente = importacoes.find((importacao) => !importacao.desfeitaEm);
+    const motivo = vigente ? await this.porQueNaoDesfaz(prisma, vigente) : null;
+
+    return importacoes.map((importacao) => ({
+      ...importacao,
+      resumo: importacao.resumo as unknown as ResumoDaImportacao,
+      desfazer:
+        importacao === vigente ? { pode: motivo === null, motivo } : null,
+    }));
+  }
+
+  /**
+   * Desfaz a importacao mais recente da empresa, enquanto os clientes que ela
+   * trouxe nao conversaram, agendaram nem foram mexidos por aqui.
+   *
+   * Tira os clientes criados (com o historico e as etiquetas deles), o
+   * historico que ela pos em quem ja existia, os campos que ela preencheu e
+   * as etiquetas que ela ligou, e as etiquetas que ela criou e ficaram sem
+   * ninguem. Quem ja existia e mudou depois fica como esta: nao da para
+   * saber o que foi a importacao e o que foi a equipe.
+   */
+  async desfazer(
+    empresaId: string,
+    importacaoId: string,
+    autor: AutorDaImportacao,
+  ): Promise<ImportacaoDesfeita> {
+    await this.empresa(empresaId);
+    const prisma = this.prisma.paraClinica(empresaId);
+
+    const desfeita = await prisma.$transaction(
+      async (tx) => {
+        const importacao = await tx.importacao.findFirst({
+          where: { id: importacaoId },
+          select: {
+            id: true,
+            criadoEm: true,
+            concluidaEm: true,
+            desfeitaEm: true,
+            completados: true,
+            etiquetasCriadas: true,
+          },
+        });
+
+        if (!importacao) {
+          throw new NotFoundException('Importação não encontrada');
+        }
+        if (importacao.desfeitaEm) {
+          throw new ConflictException('Essa importação já foi desfeita');
+        }
+
+        const motivo = await this.porQueNaoDesfaz(tx, importacao);
+        if (motivo) throw new ConflictException(motivo);
+
+        const concluidaEm = importacao.concluidaEm ?? importacao.criadoEm;
+        const mensagens = await tx.mensagemImportada.deleteMany({
+          where: { importacaoId },
+        });
+        // O filtro repete a regra: se alguem escreveu no meio do caminho, o
+        // cadastro dele fica.
+        const clientes = await tx.cliente.deleteMany({
+          where: {
+            importacaoId,
+            conversas: { none: {} },
+            agendamentos: { none: {} },
+          },
+        });
+
+        let revertidos = 0;
+        let mantidos = 0;
+
+        for (const completado of importacao.completados as unknown as CompletadoNaImportacao[]) {
+          const intocado = await tx.cliente.updateMany({
+            where: {
+              id: completado.clienteId,
+              atualizadoEm: { lte: concluidaEm },
+              anonimizadoEm: null,
+            },
+            data: Object.fromEntries(
+              completado.campos.map((campo) => [campo, null]),
+            ),
+          });
+
+          if (intocado.count === 0) {
+            mantidos += 1;
+            continue;
+          }
+
+          if (completado.tagIds.length > 0) {
+            await tx.clienteTag.deleteMany({
+              where: {
+                clienteId: completado.clienteId,
+                tagId: { in: completado.tagIds },
+              },
+            });
+          }
+          revertidos += 1;
+        }
+
+        const etiquetas =
+          importacao.etiquetasCriadas.length > 0
+            ? await tx.tag.deleteMany({
+                where: {
+                  id: { in: importacao.etiquetasCriadas },
+                  clientes: { none: {} },
+                },
+              })
+            : { count: 0 };
+
+        await tx.importacao.update({
+          where: { id: importacaoId },
+          data: { desfeitaEm: new Date() },
+        });
+
+        return {
+          clientesRemovidos: clientes.count,
+          mensagensRemovidas: mensagens.count,
+          clientesRevertidos: revertidos,
+          clientesMantidos: mantidos,
+          etiquetasRemovidas: etiquetas.count,
+        };
+      },
+      { timeout: TEMPO_MAXIMO_MS, maxWait: 10_000 },
+    );
+
+    await this.auditoria.registrar({
+      clinicaId: empresaId,
+      usuarioId: autor.id,
+      usuarioEmail: autor.email,
+      usuarioPapel: autor.papel,
+      acao: 'Importação desfeita',
+      recurso: 'importacao',
+      recursoId: importacaoId,
+      statusHttp: 200,
+      detalhes: { ...desfeita },
+    });
+
+    this.logger.log(
+      `Importacao ${importacaoId} desfeita na empresa ${empresaId}: ${desfeita.clientesRemovidos} cliente(s) e ${desfeita.mensagensRemovidas} mensagem(ns) removidos`,
+    );
+
+    return desfeita;
+  }
+
+  private async empresa(empresaId: string): Promise<void> {
+    const empresa = await this.prisma.clinica.findUnique({
+      where: { id: empresaId },
+      select: { id: true },
+    });
+
+    if (!empresa) {
+      throw new NotFoundException('Empresa não encontrada');
+    }
+  }
+
+  /** Nulo quando a importacao pode ser desfeita; senao, o motivo. */
+  private async porQueNaoDesfaz(
+    prisma: Tx,
+    importacao: { id: string; criadoEm: Date; concluidaEm: Date | null },
+  ): Promise<string | null> {
+    const maisNova = await prisma.importacao.findFirst({
+      where: { desfeitaEm: null, criadoEm: { gt: importacao.criadoEm } },
+      select: { id: true },
+    });
+
+    if (maisNova) {
+      return 'Desfaça antes a importação mais recente';
+    }
+
+    const usados = await prisma.cliente.count({
+      where: {
+        importacaoId: importacao.id,
+        OR: [
+          { conversas: { some: {} } },
+          { agendamentos: { some: {} } },
+          { atualizadoEm: { gt: importacao.concluidaEm ?? importacao.criadoEm } },
+        ],
+      },
+    });
+
+    if (usados > 0) {
+      return usados === 1
+        ? '1 cliente desta importação já conversou, agendou ou foi alterado por aqui'
+        : `${usados} clientes desta importação já conversaram, agendaram ou foram alterados por aqui`;
+    }
+
+    return null;
   }
 
   /**

@@ -2202,3 +2202,30 @@ audio.anexo {
   color: var(--muted);
   text-align: center;
 }
+
+/* Importacao de outra plataforma (Lote 10). */
+.importacao-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.importacao-acoes {
+  margin-top: 0.75rem;
+}
+
+.importacao-resumo h3 {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+}
+
+.importacao-ocorrencias {
+  margin: 0.5rem 0 0.75rem;
+  font-size: 0.85rem;
+}
+
+.importacao-ocorrencias summary {
+  cursor: pointer;
+  color: var(--atencao);
+}

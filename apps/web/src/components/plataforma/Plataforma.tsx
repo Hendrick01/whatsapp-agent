@@ -7,6 +7,7 @@ import type {
   ModeloDoRoteiro,
 } from '../../types';
 import { UsoECusto } from './UsoECusto';
+import { ImportacaoDaEmpresa } from './ImportacaoDaEmpresa';
 import { WhatsappDaEmpresa } from './WhatsappDaEmpresa';
 
 const ROTULO_DO_MODELO: Record<ModeloDoRoteiro, string> = {
@@ -52,6 +53,10 @@ export function Plataforma({
   const [form, setForm] = useState(VAZIO);
   const [criada, setCriada] = useState<EmpresaCriada | null>(null);
   const [selecionada, setSelecionada] = useState<EmpresaDaPlataforma | null>(
+    null,
+  );
+  // Lote 10: importacao de outra plataforma.
+  const [importando, setImportando] = useState<EmpresaDaPlataforma | null>(
     null,
   );
   const [erro, setErro] = useState<string | null>(null);
@@ -172,6 +177,13 @@ export function Plataforma({
                       >
                         WhatsApp
                       </button>{' '}
+                      <button
+                        className="secundario"
+                        aria-label={`Importar para ${empresa.nome}`}
+                        onClick={() => setImportando(empresa)}
+                      >
+                        Importar
+                      </button>{' '}
                       {!empresa.ativa ? (
                         <button
                           className="secundario"
@@ -239,6 +251,14 @@ export function Plataforma({
             );
           }}
           aoFechar={() => setSelecionada(null)}
+        />
+      )}
+
+      {importando && (
+        <ImportacaoDaEmpresa
+          key={importando.id}
+          empresa={importando}
+          aoFechar={() => setImportando(null)}
         />
       )}
 

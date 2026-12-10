@@ -5,6 +5,8 @@ import type {
   CadastroDeSegundoFator,
   CampanhaPublica,
   ConfiguracaoDaClinica,
+  ImportacaoDaEmpresa,
+  ImportacaoDesfeita,
   FeriadosDaClinica,
   RecursosDaClinica,
   RespostaRapida,
@@ -20,6 +22,7 @@ import type {
   DadosDoConhecimento,
   Ensinamento,
   RascunhoDeConhecimento,
+  ResultadoDaImportacao,
   ResultadoDoTeste,
   VersaoDoRoteiro,
   HorarioAtendimento,
@@ -325,6 +328,44 @@ export const encerrarManutencao = (id: string): Promise<void> =>
 
 // ---------------------------------------------------------------------------
 // Plataforma (Lote 8): so o operador
+
+/** Importacoes de outra plataforma da empresa (Lote 10). */
+export const listarImportacoes = (
+  empresaId: string,
+): Promise<ImportacaoDaEmpresa[]> =>
+  apiFetch<ImportacaoDaEmpresa[]>(
+    `/api/plataforma/empresas/${empresaId}/importacoes`,
+  );
+
+/** Envia as planilhas; sem `gravar`, so simula. */
+export const importarPlanilhas = (
+  empresaId: string,
+  envio: { origem: string; gravar: boolean; clientes?: File; historico?: File },
+): Promise<ResultadoDaImportacao> => {
+  const formulario = new FormData();
+  formulario.append('origem', envio.origem);
+  formulario.append('simular', envio.gravar ? 'false' : 'true');
+  if (envio.clientes) {
+    formulario.append('clientes', envio.clientes, envio.clientes.name);
+  }
+  if (envio.historico) {
+    formulario.append('historico', envio.historico, envio.historico.name);
+  }
+
+  return apiFetch<ResultadoDaImportacao>(
+    `/api/plataforma/empresas/${empresaId}/importacoes`,
+    { method: 'POST', body: formulario },
+  );
+};
+
+export const desfazerImportacao = (
+  empresaId: string,
+  importacaoId: string,
+): Promise<ImportacaoDesfeita> =>
+  apiFetch<ImportacaoDesfeita>(
+    `/api/plataforma/empresas/${empresaId}/importacoes/${importacaoId}/desfazer`,
+    { method: 'POST' },
+  );
 
 export const listarEmpresas = (): Promise<EmpresaDaPlataforma[]> =>
   apiFetch<EmpresaDaPlataforma[]>('/api/plataforma/empresas');

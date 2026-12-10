@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PapelUsuario, StatusFunil } from '@prisma/client';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -20,14 +24,26 @@ describe('ImportacaoService (Lote 10)', () => {
     importacao: {
       create: jest.fn(),
       update: jest.fn(),
+      findFirst: jest.fn(),
     },
-    mensagemImportada: { createMany: jest.fn() },
-    tag: { findMany: jest.fn(), createManyAndReturn: jest.fn() },
-    cliente: { createManyAndReturn: jest.fn(), update: jest.fn() },
-    clienteTag: { createMany: jest.fn() },
+    mensagemImportada: { createMany: jest.fn(), deleteMany: jest.fn() },
+    tag: {
+      findMany: jest.fn(),
+      createManyAndReturn: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    cliente: {
+      createManyAndReturn: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      deleteMany: jest.fn(),
+      count: jest.fn(),
+    },
+    clienteTag: { createMany: jest.fn(), deleteMany: jest.fn() },
   };
   const escopado = {
-    cliente: { findMany: jest.fn() },
+    cliente: { findMany: jest.fn(), count: jest.fn() },
+    importacao: { findMany: jest.fn(), findFirst: jest.fn() },
     mensagemImportada: { findMany: jest.fn() },
     tag: { findMany: jest.fn() },
     $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -352,5 +368,173 @@ describe('ImportacaoService (Lote 10)', () => {
     await expect(
       service.importar(EMPRESA, { clientes: PLANILHA }, { simular: true, origem: ' ' }),
     ).rejects.toThrow(BadRequestException);
+  });
+  describe('lista e desfazer (Plataforma)', () => {
+    const CONCLUIDA = new Date('2026-12-09T15:00:05Z');
+    const importacao = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      origem: 'Kommo',
+      autorEmail: operador.email,
+      criadoEm: new Date('2026-12-09T15:00:00Z'),
+      concluidaEm: CONCLUIDA,
+      desfeitaEm: null,
+      resumo: { origem: 'Kommo' },
+      ...extra,
+    });
+
+    beforeEach(() => {
+      escopado.importacao.findFirst.mockResolvedValue(null);
+      escopado.cliente.count.mockResolvedValue(0);
+      tx.importacao.findFirst.mockReset();
+      tx.cliente.count.mockResolvedValue(0);
+      tx.mensagemImportada.deleteMany.mockResolvedValue({ count: 12 });
+      tx.cliente.deleteMany.mockResolvedValue({ count: 4 });
+      tx.cliente.updateMany.mockResolvedValue({ count: 1 });
+      tx.tag.deleteMany.mockResolvedValue({ count: 1 });
+    });
+
+    it('so a mais recente ainda de pe oferece desfazer', async () => {
+      escopado.importacao.findMany.mockResolvedValue([
+        importacao('i3', { desfeitaEm: new Date('2026-12-09T16:00:00Z') }),
+        importacao('i2'),
+        importacao('i1'),
+      ]);
+
+      const lista = await service.listar(EMPRESA);
+
+      expect(lista.map((item) => [item.id, item.desfazer])).toEqual([
+        ['i3', null],
+        ['i2', { pode: true, motivo: null }],
+        ['i1', null],
+      ]);
+    });
+
+    it('quem ja conversou, agendou ou foi mexido trava o desfazer', async () => {
+      escopado.importacao.findMany.mockResolvedValue([importacao('i1')]);
+      escopado.cliente.count.mockResolvedValue(3);
+
+      const [item] = await service.listar(EMPRESA);
+
+      expect(escopado.cliente.count).toHaveBeenCalledWith({
+        where: {
+          importacaoId: 'i1',
+          OR: [
+            { conversas: { some: {} } },
+            { agendamentos: { some: {} } },
+            { atualizadoEm: { gt: CONCLUIDA } },
+          ],
+        },
+      });
+      expect(item.desfazer).toEqual({
+        pode: false,
+        motivo:
+          '3 clientes desta importação já conversaram, agendaram ou foram alterados por aqui',
+      });
+    });
+
+    it('desfaz: tira criados e historico, devolve so quem nao mudou depois', async () => {
+      tx.importacao.findFirst
+        .mockResolvedValueOnce({
+          ...importacao('i1'),
+          completados: [
+            { clienteId: 'cliente-bia', campos: ['email'], tagIds: ['tag-retorno'] },
+            { clienteId: 'cliente-carla', campos: ['cidade'], tagIds: ['tag-vip'] },
+          ],
+          etiquetasCriadas: ['tag-retorno'],
+        })
+        .mockResolvedValueOnce(null);
+      tx.cliente.updateMany
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ count: 0 });
+
+      const desfeita = await service.desfazer(EMPRESA, 'i1', operador);
+
+      expect(desfeita).toEqual({
+        clientesRemovidos: 4,
+        mensagensRemovidas: 12,
+        clientesRevertidos: 1,
+        clientesMantidos: 1,
+        etiquetasRemovidas: 1,
+      });
+      expect(tx.mensagemImportada.deleteMany).toHaveBeenCalledWith({
+        where: { importacaoId: 'i1' },
+      });
+      expect(tx.cliente.deleteMany).toHaveBeenCalledWith({
+        where: {
+          importacaoId: 'i1',
+          conversas: { none: {} },
+          agendamentos: { none: {} },
+        },
+      });
+      expect(tx.cliente.updateMany).toHaveBeenNthCalledWith(1, {
+        where: {
+          id: 'cliente-bia',
+          atualizadoEm: { lte: CONCLUIDA },
+          anonimizadoEm: null,
+        },
+        data: { email: null },
+      });
+      // A Carla mudou depois: nem o campo nem a etiqueta saem.
+      expect(tx.clienteTag.deleteMany).toHaveBeenCalledTimes(1);
+      expect(tx.clienteTag.deleteMany).toHaveBeenCalledWith({
+        where: { clienteId: 'cliente-bia', tagId: { in: ['tag-retorno'] } },
+      });
+      expect(tx.tag.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['tag-retorno'] }, clientes: { none: {} } },
+      });
+      expect(tx.importacao.update).toHaveBeenCalledWith({
+        where: { id: 'i1' },
+        data: { desfeitaEm: expect.any(Date) },
+      });
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clinicaId: EMPRESA,
+          usuarioEmail: operador.email,
+          acao: 'Importação desfeita',
+          recursoId: 'i1',
+        }),
+      );
+    });
+
+    it('com importacao mais nova de pe, recusa sem apagar nada', async () => {
+      tx.importacao.findFirst
+        .mockResolvedValueOnce({ ...importacao('i1'), completados: [], etiquetasCriadas: [] })
+        .mockResolvedValueOnce({ id: 'i2' });
+
+      await expect(service.desfazer(EMPRESA, 'i1', operador)).rejects.toThrow(
+        new ConflictException('Desfaça antes a importação mais recente'),
+      );
+      expect(tx.cliente.deleteMany).not.toHaveBeenCalled();
+      expect(tx.mensagemImportada.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('cliente importado que ja conversou trava o desfazer', async () => {
+      tx.importacao.findFirst
+        .mockResolvedValueOnce({ ...importacao('i1'), completados: [], etiquetasCriadas: [] })
+        .mockResolvedValueOnce(null);
+      tx.cliente.count.mockResolvedValue(1);
+
+      await expect(service.desfazer(EMPRESA, 'i1', operador)).rejects.toThrow(
+        '1 cliente desta importação já conversou, agendou ou foi alterado por aqui',
+      );
+      expect(tx.cliente.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('ja desfeita da conflito; inexistente da 404', async () => {
+      tx.importacao.findFirst.mockResolvedValueOnce({
+        ...importacao('i1', { desfeitaEm: new Date() }),
+        completados: [],
+        etiquetasCriadas: [],
+      });
+      await expect(service.desfazer(EMPRESA, 'i1', operador)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+
+      tx.importacao.findFirst.mockResolvedValueOnce(null);
+      await expect(service.desfazer(EMPRESA, 'i9', operador)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(auditoria.registrar).not.toHaveBeenCalled();
+    });
   });
 });

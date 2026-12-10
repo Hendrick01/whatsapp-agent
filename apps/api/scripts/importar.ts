@@ -18,7 +18,7 @@
 import { NestFactory } from '@nestjs/core';
 import { readFileSync } from 'node:fs';
 import { AppModule } from '../src/app.module';
-import { decodificar } from '../src/importacao/csv';
+import { textoDaPlanilha } from '../src/importacao/arquivo';
 import {
   ImportacaoService,
   ResumoDaImportacao,
@@ -112,7 +112,7 @@ async function main(): Promise<number> {
     if (!caminho) continue;
 
     try {
-      arquivos[campo] = decodificar(readFileSync(caminho));
+      arquivos[campo] = textoDaPlanilha(readFileSync(caminho), campo);
     } catch (erro) {
       console.error(
         `Não deu para ler ${caminho}: ${erro instanceof Error ? erro.message : String(erro)}`,
