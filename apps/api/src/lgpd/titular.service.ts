@@ -3,14 +3,25 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   RemetenteMensagem,
+  StatusAgendamento,
   StatusEntrega,
   TipoMensagem,
 } from '@prisma/client';
+import { configGuardada } from '../assistente/assistente';
 import { CONSENTIMENTOS } from '../atendimento/triagem.mensagens';
+import { controladorDa } from '../clinica/controlador';
+import {
+  IaConfig,
+  LgpdConfig,
+  PrivacidadeConfig,
+  TranscricaoConfig,
+} from '../config/configuration';
 import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { recursosDaClinica } from '../recursos/recursos';
 
 /**
  * Quem escreveu a mensagem, sem o nome de quem e da equipe: o titular tem
@@ -58,9 +69,42 @@ export interface MensagemAnteriorDoTitular {
   texto: string;
 }
 
+/** Quem trata os dados: a empresa decide, a plataforma opera (LGPD, art. 5). */
+export interface ResponsaveisPelosDados {
+  controlador: {
+    nome: string;
+    razaoSocial: string | null;
+    documento: string | null;
+    encarregado: string | null;
+    contato: string | null;
+  };
+  operador: {
+    nome: string | null;
+    documento: string | null;
+    encarregado: string | null;
+    contato: string | null;
+  };
+}
+
+/** Com quem os dados desta pessoa foram compartilhados (art. 18, VII). */
+export interface Compartilhamento {
+  com: string;
+  para: string;
+}
+
+/** Por quanto tempo a empresa guarda (art. 9, II), e qual regra vale aqui. */
+export interface GuardaDosDados {
+  regra: 'lead' | 'paciente' | 'recusa';
+  descricao: string;
+  prazos: { leadMeses: number; pacienteMeses: number; recusaDias: number };
+}
+
 export interface DadosDoTitular {
   geradoEm: string;
   empresa: { nome: string; fusoHorario: string };
+  responsaveis: ResponsaveisPelosDados;
+  compartilhamento: Compartilhamento[];
+  guarda: GuardaDosDados;
   cadastro: {
     nome: string | null;
     telefone: string;
@@ -173,6 +217,7 @@ export class TitularService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly midia: MidiaService,
+    private readonly config: ConfigService,
   ) {}
 
   async exportacao(
@@ -207,7 +252,16 @@ export class TitularService {
     const [empresa, conversas, agendamentos, anteriores] = await Promise.all([
       this.prisma.clinica.findUniqueOrThrow({
         where: { id: clinicaId },
-        select: { nome: true, fusoHorario: true },
+        select: {
+          nome: true,
+          fusoHorario: true,
+          razaoSocial: true,
+          documento: true,
+          encarregadoNome: true,
+          privacidadeContato: true,
+          assistente: true,
+          recursos: true,
+        },
       }),
       prisma.conversa.findMany({
         where: { clienteId },
@@ -266,9 +320,31 @@ export class TitularService {
         ? CONSENTIMENTOS[versao](empresa.nome)
         : null;
 
+    // O assistente leu as conversas desta pessoa se deixou sugestao nelas.
+    const sugestoes = await prisma.sugestaoDoAssistente.count({
+      where: { conversa: { clienteId } },
+    });
+    const transcritos = conversas.some((conversa) =>
+      conversa.mensagens.some((mensagem) => mensagem.transcricao),
+    );
+    const atendido = agendamentos.some(
+      (agendamento) => agendamento.status === StatusAgendamento.ATENDIDO,
+    );
+
     const dados: DadosDoTitular = {
       geradoEm: agora.toISOString(),
-      empresa,
+      empresa: { nome: empresa.nome, fusoHorario: empresa.fusoHorario },
+      responsaveis: this.responsaveis(empresa),
+      compartilhamento: this.compartilhamento({
+        assistenteLigado: configGuardada(empresa.assistente).modo !== 'DESLIGADO',
+        assistenteUsado: sugestoes > 0,
+        transcricaoLigada: recursosDaClinica(empresa.recursos).transcricaoDeAudio,
+        transcricaoUsada: transcritos,
+      }),
+      guarda: this.guarda({
+        recusou: !cliente.consentimentoEm && Boolean(cliente.consentimentoRecusadoEm),
+        atendido,
+      }),
       cadastro: {
         nome: cliente.nome,
         telefone: cliente.telefone,
@@ -344,6 +420,125 @@ export class TitularService {
     };
 
     return { dados, arquivos };
+  }
+
+  private responsaveis(empresa: {
+    nome: string;
+    razaoSocial: string | null;
+    documento: string | null;
+    encarregadoNome: string | null;
+    privacidadeContato: string | null;
+  }): ResponsaveisPelosDados {
+    const controlador = controladorDa(empresa);
+    const operador = this.config.getOrThrow<PrivacidadeConfig>('privacidade');
+    const ou = (texto: string): string | null => texto.trim() || null;
+
+    return {
+      controlador: {
+        nome: empresa.nome,
+        razaoSocial: controlador.razaoSocial,
+        documento: controlador.documento,
+        encarregado: controlador.encarregadoNome,
+        contato: controlador.contato,
+      },
+      operador: {
+        nome: ou(operador.operador),
+        documento: ou(operador.documento),
+        encarregado: ou(operador.encarregado),
+        contato: ou(operador.contato),
+      },
+    };
+  }
+
+  /**
+   * So o que vale para esta pessoa: o servidor de IA entra se o assistente
+   * leu as conversas dela ou esta ligado agora; o de transcricao, se algum
+   * audio dela foi transcrito ou a transcricao esta ligada. Os dois so com o
+   * servidor configurado, como na politica de privacidade publica.
+   */
+  private compartilhamento(uso: {
+    assistenteLigado: boolean;
+    assistenteUsado: boolean;
+    transcricaoLigada: boolean;
+    transcricaoUsada: boolean;
+  }): Compartilhamento[] {
+    const lista: Compartilhamento[] = [
+      {
+        com: 'Meta (WhatsApp)',
+        para: 'levar as mensagens, fotos, áudios e documentos entre você e a empresa',
+      },
+      {
+        com: 'Provedor do servidor onde o sistema roda',
+        para: 'guardar os dados, sempre cifrados onde o texto da conversa aparece',
+      },
+    ];
+
+    const ia = servidor(this.config.getOrThrow<IaConfig>('ia').url);
+
+    if (ia && (uso.assistenteUsado || uso.assistenteLigado)) {
+      lista.push({
+        com: `Servidor de inteligência artificial (${ia})`,
+        para:
+          'ler as últimas mensagens da conversa e sugerir respostas à equipe, ou responder perguntas simples; nome e telefone não são enviados, e números e e-mails escritos na conversa são mascarados',
+      });
+    }
+
+    const transcricao = servidor(
+      this.config.getOrThrow<TranscricaoConfig>('transcricao').url,
+    );
+
+    if (transcricao && (uso.transcricaoUsada || uso.transcricaoLigada)) {
+      lista.push({
+        com: `Servidor de transcrição (${transcricao})`,
+        para: 'converter os seus áudios em texto para a equipe ler',
+      });
+    }
+
+    return lista;
+  }
+
+  private guarda(situacao: { recusou: boolean; atendido: boolean }): GuardaDosDados {
+    const lgpd = this.config.getOrThrow<LgpdConfig>('lgpd');
+    const prazos = {
+      leadMeses: lgpd.retencaoLeadMeses,
+      pacienteMeses: lgpd.retencaoPacienteMeses,
+      recusaDias: lgpd.retencaoRecusaDias,
+    };
+
+    if (situacao.recusou) {
+      return {
+        regra: 'recusa',
+        descricao: `Você não aceitou o pedido de consentimento: os seus dados são anonimizados ${prazos.recusaDias} dias depois da recusa.`,
+        prazos,
+      };
+    }
+
+    if (situacao.atendido) {
+      return {
+        regra: 'paciente',
+        descricao: `Você já foi atendido pela empresa: os dados ficam até ${prazos.pacienteMeses} meses depois do último contato.`,
+        prazos,
+      };
+    }
+
+    return {
+      regra: 'lead',
+      descricao: `Você ainda não foi atendido: os dados ficam até ${prazos.leadMeses} meses depois do último contato.`,
+      prazos,
+    };
+  }
+}
+
+/** So o nome do servidor de uma URL configurada; vazio quando nao ha. */
+function servidor(url: string): string | null {
+  if (!url) {
+    return null;
+  }
+
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
   }
 }
 

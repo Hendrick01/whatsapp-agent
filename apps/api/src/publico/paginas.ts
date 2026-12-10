@@ -27,7 +27,7 @@ export interface DadosDasPaginas {
   transcricao: boolean;
 }
 
-const escapar = (texto: string): string =>
+export const escapar = (texto: string): string =>
   texto
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -46,7 +46,8 @@ export function pendencias(dados: DadosDasPaginas): string[] {
   return faltando;
 }
 
-const ESTILO = `
+/** Tambem usado pela declaracao ao titular (Lote 11). */
+export const ESTILO = `
   body { margin: 0; background: #f6f7f9; color: #1b2330;
     font: 16px/1.55 'Segoe UI', Arial, sans-serif; }
   main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px;

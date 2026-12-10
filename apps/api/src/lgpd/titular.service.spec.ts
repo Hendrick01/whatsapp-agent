@@ -5,6 +5,7 @@ import {
   StatusEntrega,
   TipoMensagem,
 } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
 import { CONSENTIMENTOS } from '../atendimento/triagem.mensagens';
 import { MidiaService } from '../midia/midia.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -18,7 +19,14 @@ describe('TitularService (Lote 11)', () => {
   const conversa = { findMany: jest.fn() };
   const agendamento = { findMany: jest.fn() };
   const mensagemImportada = { findMany: jest.fn() };
-  const escopado = { cliente, conversa, agendamento, mensagemImportada };
+  const sugestaoDoAssistente = { count: jest.fn() };
+  const escopado = {
+    cliente,
+    conversa,
+    agendamento,
+    mensagemImportada,
+    sugestaoDoAssistente,
+  };
   const prisma = {
     paraClinica: jest.fn(() => escopado),
     clinica: { findUniqueOrThrow: jest.fn() },
@@ -33,9 +41,13 @@ describe('TitularService (Lote 11)', () => {
     ),
   };
 
+  const configuracoes: Record<string, unknown> = {};
+  const config = { getOrThrow: jest.fn((chave: string) => configuracoes[chave]) };
+
   const servico = new TitularService(
     prisma as unknown as PrismaService,
     midia as unknown as MidiaService,
+    config as unknown as ConfigService,
   );
 
   const cadastro = {
@@ -83,7 +95,25 @@ describe('TitularService (Lote 11)', () => {
     prisma.clinica.findUniqueOrThrow.mockResolvedValue({
       nome: 'Sorriso Centro',
       fusoHorario: 'America/Sao_Paulo',
+      razaoSocial: 'Sorriso Centro Odontologia Ltda',
+      documento: '12ABC34501DE35',
+      encarregadoNome: 'Ana Souza',
+      privacidadeContato: 'privacidade@sorriso.com.br',
+      assistente: null,
+      recursos: null,
     });
+    Object.assign(configuracoes, {
+      privacidade: {
+        operador: 'Plataforma Exemplo',
+        documento: '11.222.333/0001-81',
+        contato: 'dpo@plataforma.test',
+        encarregado: '',
+      },
+      lgpd: { retencaoLeadMeses: 24, retencaoPacienteMeses: 60, retencaoRecusaDias: 30 },
+      ia: { url: '' },
+      transcricao: { url: '' },
+    });
+    sugestaoDoAssistente.count.mockResolvedValue(0);
     cliente.findUnique.mockResolvedValue(cadastro);
     conversa.findMany.mockResolvedValue([]);
     agendamento.findMany.mockResolvedValue([]);
@@ -312,6 +342,125 @@ describe('TitularService (Lote 11)', () => {
       { enviadaEm: '2026-11-28T10:00:00.000Z', de: 'empresa', texto: 'Olá' },
     ]);
     expect(JSON.stringify(dados)).not.toContain('Carla');
+  });
+
+  describe('o que a declaracao precisa dizer (art. 9 e art. 19, II)', () => {
+    it('quem controla e quem opera; o que a empresa nao preencheu fica nulo', async () => {
+      prisma.clinica.findUniqueOrThrow.mockResolvedValue({
+        nome: 'Sorriso Centro',
+        fusoHorario: 'America/Sao_Paulo',
+        razaoSocial: 'Sorriso Centro Odontologia Ltda',
+        documento: '12ABC34501DE35',
+        encarregadoNome: null,
+        privacidadeContato: null,
+        assistente: null,
+        recursos: null,
+      });
+
+      const { dados } = await servico.exportacao(CLINICA, 'cliente-1', AGORA);
+
+      expect(dados.responsaveis).toEqual({
+        controlador: {
+          nome: 'Sorriso Centro',
+          razaoSocial: 'Sorriso Centro Odontologia Ltda',
+          documento: '12.ABC.345/01DE-35',
+          encarregado: null,
+          contato: null,
+        },
+        operador: {
+          nome: 'Plataforma Exemplo',
+          documento: '11.222.333/0001-81',
+          encarregado: null,
+          contato: 'dpo@plataforma.test',
+        },
+      });
+    });
+
+    it('sem servidor de IA nem de transcricao, so a Meta e o provedor', async () => {
+      const { dados } = await servico.exportacao(CLINICA, 'cliente-1', AGORA);
+
+      expect(dados.compartilhamento.map((item) => item.com)).toEqual([
+        'Meta (WhatsApp)',
+        'Provedor do servidor onde o sistema roda',
+      ]);
+    });
+
+    it('o servidor de IA entra se o assistente leu as conversas desta pessoa', async () => {
+      configuracoes.ia = { url: 'https://ia.exemplo.com/v1/chat/completions' };
+      sugestaoDoAssistente.count.mockResolvedValue(2);
+
+      const { dados } = await servico.exportacao(CLINICA, 'cliente-1', AGORA);
+
+      expect(dados.compartilhamento[2].com).toBe(
+        'Servidor de inteligência artificial (ia.exemplo.com)',
+      );
+      expect(dados.compartilhamento[2].para).toMatch(/nome e telefone não são enviados/);
+      expect(sugestaoDoAssistente.count).toHaveBeenCalledWith({
+        where: { conversa: { clienteId: 'cliente-1' } },
+      });
+    });
+
+    it('servidor configurado, mas sem uso e com tudo desligado, nao entra', async () => {
+      configuracoes.ia = { url: 'https://ia.exemplo.com/v1' };
+      configuracoes.transcricao = { url: 'https://stt.exemplo.com/v1' };
+
+      const { dados } = await servico.exportacao(CLINICA, 'cliente-1', AGORA);
+
+      expect(dados.compartilhamento).toHaveLength(2);
+    });
+
+    it('a transcricao entra quando esta ligada na empresa', async () => {
+      configuracoes.transcricao = { url: 'https://stt.exemplo.com/v1/audio' };
+      prisma.clinica.findUniqueOrThrow.mockResolvedValue({
+        nome: 'Sorriso Centro',
+        fusoHorario: 'America/Sao_Paulo',
+        razaoSocial: null,
+        documento: null,
+        encarregadoNome: null,
+        privacidadeContato: null,
+        assistente: null,
+        recursos: { transcricaoDeAudio: true },
+      });
+
+      const { dados } = await servico.exportacao(CLINICA, 'cliente-1', AGORA);
+
+      expect(dados.compartilhamento[2]).toEqual({
+        com: 'Servidor de transcrição (stt.exemplo.com)',
+        para: 'converter os seus áudios em texto para a equipe ler',
+      });
+    });
+
+    it('o prazo de guarda e o da situacao da pessoa', async () => {
+      const lead = (await servico.exportacao(CLINICA, 'cliente-1', AGORA)).dados.guarda;
+      expect(lead.regra).toBe('lead');
+      expect(lead.descricao).toMatch(/até 24 meses depois do último contato/);
+
+      agendamento.findMany.mockResolvedValue([
+        {
+          inicioEm: new Date('2026-11-10T13:00:00Z'),
+          duracaoMinutos: 30,
+          status: 'ATENDIDO',
+          dentista: { nome: 'Dra. Lia' },
+          procedimento: 'Limpeza',
+          observacao: null,
+          valor: null,
+          lembreteEnviadoEm: null,
+        },
+      ]);
+      const paciente = (await servico.exportacao(CLINICA, 'cliente-1', AGORA)).dados
+        .guarda;
+      expect(paciente.regra).toBe('paciente');
+      expect(paciente.descricao).toMatch(/até 60 meses/);
+
+      cliente.findUnique.mockResolvedValue({
+        ...cadastro,
+        consentimentoEm: null,
+        consentimentoRecusadoEm: new Date('2026-12-01T10:00:00Z'),
+      });
+      const recusa = (await servico.exportacao(CLINICA, 'cliente-1', AGORA)).dados.guarda;
+      expect(recusa).toMatchObject({ regra: 'recusa' });
+      expect(recusa.descricao).toMatch(/30 dias depois da recusa/);
+    });
   });
 
   it('o titulo do anuncio vem do headline ou, sem ele, do link', () => {
