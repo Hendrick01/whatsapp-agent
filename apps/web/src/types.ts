@@ -228,6 +228,22 @@ export interface ConfiguracaoDaClinica {
   recursos: RecursosDaClinica;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
+  /** Quem responde pelos dados dos clientes (Lote 11). */
+  controlador: ControladorDaEmpresa;
+}
+
+/**
+ * A empresa como controladora dos dados dos clientes (LGPD): vai na resposta
+ * a quem pede os próprios dados (Lote 11).
+ */
+export interface ControladorDaEmpresa {
+  razaoSocial: string | null;
+  /** CPF ou CNPJ já formatado. */
+  documento: string | null;
+  encarregadoNome: string | null;
+  contato: string | null;
+  /** O que falta, em palavras: "razão social", "encarregado"... */
+  faltando: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -293,6 +309,21 @@ export interface LogDeAuditoria {
   detalhes: { campos?: string[]; filtros?: string[] } | null;
   ip: string | null;
   criadoEm: string;
+}
+
+/** Quem pode ser o titular de um pedido (Lote 11). */
+export interface ClienteDoPedido {
+  id: string;
+  nome: string | null;
+  telefone: string;
+  cadastradoEm: string;
+  etapa: string;
+}
+
+export interface BuscaDeTitular {
+  clientes: ClienteDoPedido[];
+  /** A busca por nome não olhou todos os cadastros: o telefone acha. */
+  buscaPorNomeLimitada: boolean;
 }
 
 export interface SituacaoLgpd {

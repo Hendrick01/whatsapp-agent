@@ -19,6 +19,22 @@ export class EsquecerClienteDto {
   motivo!: string;
 }
 
+/** Telefone com DDD ou parte do nome de quem fez o pedido (Lote 11). */
+export class BuscarTitularDto {
+  @IsString()
+  @MinLength(3, { message: 'Digite ao menos 3 letras do nome ou o telefone com DDD' })
+  @MaxLength(80)
+  busca!: string;
+}
+
+/** Copia dos dados a pedido do titular (Lote 11): auditada com o motivo. */
+export class ExportarDadosDto {
+  @IsString()
+  @MinLength(5, { message: 'Descreva o pedido: quem pediu, por onde e quando' })
+  @MaxLength(300)
+  motivo!: string;
+}
+
 export class ConcederManutencaoDto {
   @IsString()
   @MinLength(5, { message: 'Descreva o motivo do acesso' })

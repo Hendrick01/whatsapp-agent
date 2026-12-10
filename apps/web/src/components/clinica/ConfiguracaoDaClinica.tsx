@@ -36,6 +36,29 @@ const DIAS: Array<{ chave: string; nome: string }> = [
 
 const JANELA_PADRAO: JanelaAtendimento = { inicio: '08:00', fim: '18:00' };
 
+/** Os campos de quem responde pelos dados (Lote 11), como a tela edita. */
+interface FormularioDoControlador {
+  razaoSocial: string;
+  documento: string;
+  encarregadoNome: string;
+  privacidadeContato: string;
+}
+
+const CAMPOS_DO_CONTROLADOR: Array<{
+  campo: keyof FormularioDoControlador;
+  rotulo: string;
+  dica?: string;
+}> = [
+  { campo: 'razaoSocial', rotulo: 'Razão social' },
+  { campo: 'documento', rotulo: 'CPF ou CNPJ', dica: 'CNPJ com letras também vale' },
+  { campo: 'encarregadoNome', rotulo: 'Encarregado de dados (nome)' },
+  {
+    campo: 'privacidadeContato',
+    rotulo: 'Contato para pedidos de dados',
+    dica: 'e-mail ou telefone com DDD',
+  },
+];
+
 /**
  * Configuração da clínica (Fase 14.5).
  *
@@ -57,6 +80,12 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
   const [abre, setAbre] = useState('');
   const [fuso, setFuso] = useState('');
   const [recursos, setRecursos] = useState<Record<string, boolean>>({});
+  const [controlador, setControlador] = useState<FormularioDoControlador>({
+    razaoSocial: '',
+    documento: '',
+    encarregadoNome: '',
+    privacidadeContato: '',
+  });
   const [erro, setErro] = useState<string | null>(null);
   const [salvo, setSalvo] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -72,6 +101,12 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
       setAbre(datasParaTela(atual.feriados.abre));
       setFuso(atual.fusoHorario);
       setRecursos(atual.recursos);
+      setControlador({
+        razaoSocial: atual.controlador.razaoSocial ?? '',
+        documento: atual.controlador.documento ?? '',
+        encarregadoNome: atual.controlador.encarregadoNome ?? '',
+        privacidadeContato: atual.controlador.contato ?? '',
+      });
     } catch (causa) {
       setErro(causa instanceof ApiError ? causa.message : 'Falha ao carregar');
     }
@@ -148,10 +183,16 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
               },
             }
           : {}),
-        ...(ehAdmin ? { recursos } : {}),
+        ...(ehAdmin ? { recursos, ...controlador } : {}),
       });
 
       setConfiguracao(atualizada);
+      setControlador({
+        razaoSocial: atualizada.controlador.razaoSocial ?? '',
+        documento: atualizada.controlador.documento ?? '',
+        encarregadoNome: atualizada.controlador.encarregadoNome ?? '',
+        privacidadeContato: atualizada.controlador.contato ?? '',
+      });
       setSalvo(true);
     } catch (causa) {
       setErro(causa instanceof ApiError ? causa.message : 'Falha ao salvar');
@@ -373,6 +414,41 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
               />
               {RECURSOS[nome] ?? nome}
             </label>
+          ))}
+        </>
+      )}
+
+      {ehAdmin && (
+        <>
+          <h3>Quem responde pelos dados (LGPD)</h3>
+          <p className="subtitle">
+            A empresa é a controladora dos dados dos seus clientes. Estes dados
+            vão na resposta a quem pedir os próprios dados.
+          </p>
+          {configuracao.controlador.faltando.length > 0 && (
+            <p className="aviso" role="note">
+              Falta: {configuracao.controlador.faltando.join(', ')}. Sem isso, a
+              resposta a quem pede os próprios dados sai incompleta.
+            </p>
+          )}
+          {CAMPOS_DO_CONTROLADOR.map(({ campo, rotulo, dica }) => (
+            <div key={campo}>
+              <label htmlFor={`controlador-${campo}`}>
+                {rotulo}
+                {dica && <span className="muted"> ({dica})</span>}
+              </label>
+              <input
+                id={`controlador-${campo}`}
+                value={controlador[campo]}
+                onChange={(evento) => {
+                  setControlador((atual) => ({
+                    ...atual,
+                    [campo]: evento.target.value,
+                  }));
+                  setSalvo(false);
+                }}
+              />
+            </div>
           ))}
         </>
       )}

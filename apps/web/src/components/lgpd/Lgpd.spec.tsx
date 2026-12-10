@@ -20,6 +20,9 @@ vi.mock('../../lib/api', async () => {
   };
 });
 
+// A secao de pedidos do titular tem o proprio teste (Lote 11).
+vi.mock('./PedidosDoTitular', () => ({ PedidosDoTitular: () => null }));
+
 const api = await import('../../lib/api');
 
 const situacao: SituacaoLgpd = {

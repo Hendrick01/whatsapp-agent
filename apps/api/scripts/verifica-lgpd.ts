@@ -8,15 +8,24 @@
  *   2. a trilha de auditoria registra a escrita e nunca o valor do dado;
  *   3. o 2FA barra o login antes do codigo e passa depois dele;
  *   4. a politica de retencao anonimiza quem passou do prazo e poupa quem nao;
- *   5. o acesso de manutencao nasce com prazo, e vencido nao loga mais.
+ *   5. o acesso de manutencao nasce com prazo, e vencido nao loga mais;
+ *   6. a copia dos dados a pedido do titular (Lote 11): a busca acha a
+ *      pessoa so na propria empresa, o .zip sai com tudo decifrado e a foto,
+ *      a entrega fica na trilha com o motivo, e depois da exclusao nao ha
+ *      mais copia a entregar.
  *
  *   docker compose exec api npm run verifica:lgpd -w @whatsapp-agent/api
  */
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { inflateRawSync } from 'node:zlib';
 import {
   PapelUsuario,
   PrismaClient,
+  RemetenteMensagem,
   StatusAgendamento,
   StatusConversa,
+  TipoMensagem,
 } from '@prisma/client';
 import { gerarHashSenha } from '../src/auth/senha';
 import { codigoTotp, gerarSegredoTotp } from '../src/auth/totp';
@@ -84,6 +93,28 @@ async function login(email: string, senha: string): Promise<Login> {
     corpo,
     status: resposta.status,
   };
+}
+
+/** Le um .zip pelo diretorio central, como os descompactadores (Lote 11). */
+function lerZip(zip: Buffer): Record<string, Buffer> {
+  const fim = zip.length - 22;
+  const arquivos: Record<string, Buffer> = {};
+  let central = zip.readUInt32LE(fim + 16);
+
+  for (let i = 0; i < zip.readUInt16LE(fim + 10); i++) {
+    const metodo = zip.readUInt16LE(central + 10);
+    const tamanho = zip.readUInt32LE(central + 20);
+    const tamanhoDoNome = zip.readUInt16LE(central + 28);
+    const nome = zip.toString('utf8', central + 46, central + 46 + tamanhoDoNome);
+    const local = zip.readUInt32LE(central + 42);
+    const inicio = local + 30 + zip.readUInt16LE(local + 26);
+    const dados = zip.subarray(inicio, inicio + tamanho);
+
+    arquivos[nome] = metodo === 8 ? inflateRawSync(dados) : Buffer.from(dados);
+    central += 46 + tamanhoDoNome;
+  }
+
+  return arquivos;
 }
 
 const comToken = (token: string) => ({
@@ -341,6 +372,168 @@ async function main(): Promise<void> {
     'cadastro recente nao e tocado pela varredura',
   );
 
+  // --- copia dos dados a pedido do titular (Lote 11) ----------------------
+  console.log('\ncopia dos dados a pedido do titular:');
+  const pastaDeMidia = process.env.MIDIA_DIR ?? '/var/lib/whatsapp-agent/midia';
+  const foto = `${clinica.id}/verifica-lgpd-${EXECUCAO}.jpg`;
+  const bytesDaFoto = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x4c, 0x31, 0x31, 0xff, 0xd9]);
+  const enviadaEm = new Date();
+  mkdirSync(join(pastaDeMidia, clinica.id), { recursive: true });
+  writeFileSync(join(pastaDeMidia, foto), bytesDaFoto);
+  await prisma.mensagem.createMany({
+    data: [
+      {
+        clinicaId: clinica.id,
+        conversaId: conversa.id,
+        remetente: RemetenteMensagem.CLIENTE,
+        texto: fechar(`Quero meus dados ${EXECUCAO}`),
+        enviadaEm: new Date(enviadaEm.getTime() - 60_000),
+      },
+      {
+        clinicaId: clinica.id,
+        conversaId: conversa.id,
+        remetente: RemetenteMensagem.CLIENTE,
+        tipo: TipoMensagem.IMAGEM,
+        arquivoUrl: foto,
+        arquivoNome: 'foto.jpg',
+        arquivoMime: 'image/jpeg',
+        enviadaEm,
+      },
+    ],
+  });
+  const importacao = await prisma.importacao.create({
+    data: {
+      clinicaId: clinica.id,
+      origem: 'Planilha de teste',
+      resumo: {},
+      concluidaEm: new Date(),
+    },
+  });
+  await prisma.cliente.update({
+    where: { id: cliente.id },
+    data: { importacaoId: importacao.id },
+  });
+  await prisma.mensagemImportada.create({
+    data: {
+      clinicaId: clinica.id,
+      clienteId: cliente.id,
+      importacaoId: importacao.id,
+      doCliente: true,
+      texto: fechar(`Mensagem antiga ${EXECUCAO}`),
+      autor: fechar(`Funcionario Antigo ${EXECUCAO}`),
+      enviadaEm: new Date('2026-01-10T12:00:00Z'),
+    },
+  });
+
+  // Mesma pessoa, mesmo nome, em outra empresa: nao pode aparecer nem sair.
+  const outraEmpresa = await prisma.clinica.create({
+    data: {
+      nome: `Outra LGPD ${EXECUCAO}`,
+      slug: `verifica-lgpd-${EXECUCAO}`,
+      ativa: false,
+    },
+  });
+  const deOutraEmpresa = await prisma.cliente.create({
+    data: {
+      clinicaId: outraEmpresa.id,
+      telefone: `5511${DIGITOS}`,
+      nome: fechar(`Paciente LGPD ${EXECUCAO}`),
+    },
+  });
+
+  type Busca = { clientes: Array<{ id: string; nome: string | null }> };
+  const buscar = async (termo: string): Promise<Busca> =>
+    (await (
+      await fetch(`${BASE_URL}/api/lgpd/clientes?busca=${encodeURIComponent(termo)}`, {
+        headers: comToken(sessao.token),
+      })
+    ).json()) as Busca;
+
+  const porTelefone = await buscar(`(11) ${DIGITOS.slice(0, 5)}-${DIGITOS.slice(5)}`);
+  conferir(
+    porTelefone.clientes.length === 1 &&
+      porTelefone.clientes[0].id === cliente.id &&
+      porTelefone.clientes[0].nome === `Paciente LGPD ${EXECUCAO}`,
+    'a busca pelo telefone com mascara acha so o cadastro desta empresa, com o nome decifrado',
+  );
+  const porNome = await buscar(`paciente lgpd ${EXECUCAO}`);
+  conferir(
+    porNome.clientes.map((item) => item.id).join() === cliente.id,
+    'a busca pelo nome decifra e nao enxerga o homonimo da outra empresa',
+  );
+
+  const exportar = (id: string, corpo: object) =>
+    fetch(`${BASE_URL}/api/lgpd/clientes/${id}/exportacao`, {
+      method: 'POST',
+      headers: comToken(sessao.token),
+      body: JSON.stringify(corpo),
+    });
+
+  conferir(
+    (await exportar(cliente.id, {})).status === 400,
+    'copia sem motivo escrito e recusada',
+  );
+  conferir(
+    (await exportar(deOutraEmpresa.id, { motivo: `Pedido do titular ${EXECUCAO}` })).status ===
+      404,
+    'cliente de outra empresa e 404',
+  );
+
+  const copia = await exportar(cliente.id, { motivo: `Pedido do titular ${EXECUCAO}` });
+  conferir(
+    copia.status === 200 && copia.headers.get('content-type') === 'application/zip',
+    'a copia sai em .zip',
+  );
+  const noZip = lerZip(Buffer.from(await copia.arrayBuffer()));
+  const nomeDaFoto = `arquivos/${enviadaEm.toISOString().slice(0, 10)}-foto.jpg`;
+  conferir(
+    Object.keys(noZip).join() === ['declaracao.html', 'dados.json', nomeDaFoto].join(),
+    'o .zip traz a declaracao, o dados.json e a foto',
+  );
+  const dados = JSON.parse(noZip['dados.json']?.toString('utf8') ?? '{}') as {
+    cadastro?: { nome: string };
+    conversas?: Array<{ mensagens: Array<{ texto: string | null }> }>;
+    historicoAnterior?: Array<{ texto: string }>;
+  };
+  const textoDosDados = JSON.stringify(dados);
+  conferir(
+    dados.cadastro?.nome === `Paciente LGPD ${EXECUCAO}` &&
+      dados.conversas?.[0]?.mensagens.some(
+        (mensagem) => mensagem.texto === `Quero meus dados ${EXECUCAO}`,
+      ) === true,
+    'nome e mensagens saem decifrados',
+  );
+  conferir(
+    dados.historicoAnterior?.[0]?.texto === `Mensagem antiga ${EXECUCAO}` &&
+      !textoDosDados.includes('Funcionario Antigo'),
+    'o historico da outra plataforma sai decifrado, sem o nome do funcionario de la',
+  );
+  conferir(
+    !textoDosDados.includes('enc:') && !textoDosDados.includes(foto),
+    'nada cifrado nem caminho do servidor no dados.json',
+  );
+  conferir(
+    noZip[nomeDaFoto]?.equals(bytesDaFoto) === true,
+    'a foto vai byte a byte',
+  );
+  conferir(
+    noZip['declaracao.html']?.toString('utf8').includes(`Paciente LGPD ${EXECUCAO}`) ===
+      true,
+    'a declaracao legivel traz os dados da pessoa',
+  );
+  const entrega = await prisma.logAuditoria.findFirst({
+    where: {
+      clinicaId: clinica.id,
+      acao: 'LGPD copia dos dados a pedido do titular',
+      recursoId: cliente.id,
+    },
+  });
+  conferir(
+    JSON.stringify(entrega?.detalhes) ===
+      JSON.stringify({ motivo: `Pedido do titular ${EXECUCAO}`, arquivos: 1 }),
+    'a entrega fica na trilha com o motivo e quantos arquivos foram',
+  );
+
   // --- direito ao esquecimento --------------------------------------------
   console.log('\ndireito ao esquecimento:');
   const semMotivo = await fetch(`${BASE_URL}/api/lgpd/clientes/${cliente.id}`, {
@@ -360,6 +553,15 @@ async function main(): Promise<void> {
     (await prisma.cliente.findUniqueOrThrow({ where: { id: cliente.id } }))
       .anonimizadoEm !== null,
     'o cadastro foi anonimizado a pedido',
+  );
+  conferir(
+    (await exportar(cliente.id, { motivo: `Pedido do titular ${EXECUCAO}` })).status ===
+      409,
+    'depois da exclusao nao ha mais copia a entregar (409)',
+  );
+  conferir(
+    !existsSync(join(pastaDeMidia, foto)),
+    'a foto saiu do disco junto com a anonimizacao',
   );
 
   // --- acesso de manutencao ------------------------------------------------
@@ -448,6 +650,7 @@ async function main(): Promise<void> {
   for (const [rota, rotulo] of [
     ['/api/lgpd', 'painel de LGPD'],
     ['/api/auditoria', 'trilha de auditoria'],
+    ['/api/lgpd/clientes?busca=paciente', 'busca de titular'],
   ] as const) {
     const resposta = await fetch(`${BASE_URL}${rota}`, {
       headers: comToken(sessaoAtendente.token),
@@ -468,10 +671,13 @@ async function main(): Promise<void> {
     'o acesso negado pelo guard tambem entra na trilha',
   );
 
-  await limpar([cliente.id, leadAntigo.id, pacienteAntigo.id], [
+  await limpar([cliente.id, leadAntigo.id, pacienteAntigo.id, deOutraEmpresa.id], [
     gestor.id,
     atendente.id,
   ], concessao.email);
+  await prisma.importacao.delete({ where: { id: importacao.id } });
+  await prisma.clinica.delete({ where: { id: outraEmpresa.id } });
+  rmSync(join(pastaDeMidia, foto), { force: true });
 }
 
 async function limpar(

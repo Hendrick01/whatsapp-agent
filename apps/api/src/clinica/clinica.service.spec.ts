@@ -43,6 +43,10 @@ function clinicaFake(sobrescreve: Record<string, unknown> = {}) {
     horarioAtendimento: HORARIO_VALIDO,
     metaPhoneNumberId: '000000000000000',
     metaWabaId: '111111111111111',
+    razaoSocial: null,
+    documento: null,
+    encarregadoNome: null,
+    privacidadeContato: null,
     ...sobrescreve,
   };
 }
@@ -259,6 +263,81 @@ describe('ClinicaService (Fase 14.5)', () => {
       }
     });
   });
+  describe('quem responde pelos dados (Lote 11)', () => {
+    it('empresa que nunca preencheu ve o que falta', async () => {
+      const { controlador } = await criar().configuracao(CLINICA);
+
+      expect(controlador).toEqual({
+        razaoSocial: null,
+        documento: null,
+        encarregadoNome: null,
+        contato: null,
+        faltando: [
+          'razão social',
+          'CPF ou CNPJ',
+          'encarregado',
+          'contato para pedidos de dados',
+        ],
+      });
+    });
+
+    it('admin grava com o documento sem pontuacao e o contato aparado', async () => {
+      await criar().atualizar(admin, {
+        razaoSocial: ' Sorriso Centro Ltda ',
+        documento: '12.abc.345/01de-35',
+        encarregadoNome: 'Ana Souza',
+        privacidadeContato: ' privacidade@sorriso.com.br ',
+      });
+
+      expect(clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            razaoSocial: 'Sorriso Centro Ltda',
+            documento: '12ABC34501DE35',
+            encarregadoNome: 'Ana Souza',
+            privacidadeContato: 'privacidade@sorriso.com.br',
+          },
+        }),
+      );
+    });
+
+    it('texto vazio apaga o campo', async () => {
+      await criar().atualizar(admin, { documento: '', encarregadoNome: '  ' });
+
+      expect(clinica.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { documento: null, encarregadoNome: null },
+        }),
+      );
+    });
+
+    it('recusa CPF/CNPJ com digito errado e contato que nao e e-mail nem telefone', async () => {
+      await expect(
+        criar().atualizar(admin, { documento: '11.222.333/0001-82' }),
+      ).rejects.toThrow('CPF ou CNPJ invalido: confira os digitos');
+      await expect(
+        criar().atualizar(admin, { privacidadeContato: 'fale com a Ana' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(clinica.update).not.toHaveBeenCalled();
+    });
+
+    it('supervisor nao muda quem responde pelos dados', async () => {
+      await expect(
+        criar().atualizar(supervisor, { razaoSocial: 'Outra Ltda' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(clinica.update).not.toHaveBeenCalled();
+    });
+
+    it('o DTO recusa texto longo demais', async () => {
+      await expect(
+        new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }).transform(
+          { razaoSocial: 'x'.repeat(161) },
+          { type: 'body', metatype: AtualizarClinicaDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
   it('situacao diz a todos se a empresa esta lado a lado (Lote 10)', async () => {
     const desde = new Date('2026-12-01T12:00:00Z');
     clinica.findUniqueOrThrow.mockResolvedValue({ ladoALadoDesde: desde });

@@ -27,6 +27,14 @@ import {
 } from '../recursos/recursos';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  ColunasDoControlador,
+  ControladorDaEmpresa,
+  contatoValido,
+  controladorDa,
+  documentoValido,
+  normalizarDocumento,
+} from './controlador';
 
 export interface ConfiguracaoDaClinica {
   id: string;
@@ -43,6 +51,8 @@ export interface ConfiguracaoDaClinica {
   recursos: RecursosDaClinica;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
+  /** Quem responde pelos dados dos clientes (Lote 11). */
+  controlador: ControladorDaEmpresa;
 }
 
 export interface SituacaoDaEmpresa {
@@ -57,7 +67,21 @@ export interface AlteracaoDaClinica {
   feriados?: unknown;
   /** Parcial: so as chaves que mudam. */
   recursos?: unknown;
+  razaoSocial?: string;
+  documento?: string;
+  encarregadoNome?: string;
+  privacidadeContato?: string;
 }
+
+const CAMPOS_DO_CONTROLADOR = [
+  'razaoSocial',
+  'documento',
+  'encarregadoNome',
+  'privacidadeContato',
+] as const;
+
+/** Texto vazio (ou so espacos) apaga o campo. */
+const ouNulo = (valor: string): string | null => valor.trim() || null;
 
 /**
  * Configuracao da clinica (Fase 14.5).
@@ -120,6 +144,7 @@ export class ClinicaService {
       recursos: recursosDaClinica(clinica.recursos),
       metaPhoneNumberId: clinica.metaPhoneNumberId,
       metaWabaId: clinica.metaWabaId,
+      controlador: controladorDa(clinica),
     };
   }
 
@@ -137,6 +162,51 @@ export class ClinicaService {
       throw new ForbiddenException(
         'Somente o administrador liga ou desliga recursos da empresa',
       );
+    }
+
+    // Quem responde pelos dados e decisao de quem responde pela empresa, como
+    // os recursos (Lote 11).
+    if (
+      CAMPOS_DO_CONTROLADOR.some((campo) => dados[campo] !== undefined) &&
+      autor.papel !== PapelUsuario.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Somente o administrador muda quem responde pelos dados da empresa',
+      );
+    }
+
+    const controlador: Partial<ColunasDoControlador> = {};
+
+    if (dados.razaoSocial !== undefined) {
+      controlador.razaoSocial = ouNulo(dados.razaoSocial);
+    }
+
+    if (dados.encarregadoNome !== undefined) {
+      controlador.encarregadoNome = ouNulo(dados.encarregadoNome);
+    }
+
+    if (dados.documento !== undefined) {
+      const documento = ouNulo(dados.documento);
+
+      if (documento && !documentoValido(documento)) {
+        throw new BadRequestException(
+          'CPF ou CNPJ invalido: confira os digitos',
+        );
+      }
+
+      controlador.documento = documento ? normalizarDocumento(documento) : null;
+    }
+
+    if (dados.privacidadeContato !== undefined) {
+      const contato = ouNulo(dados.privacidadeContato);
+
+      if (contato && !contatoValido(contato)) {
+        throw new BadRequestException(
+          'Contato para pedidos de dados: use um e-mail ou um telefone com DDD',
+        );
+      }
+
+      controlador.privacidadeContato = contato;
     }
 
     let recursos: RecursosDaClinica | undefined;
@@ -206,6 +276,7 @@ export class ClinicaService {
         ...(recursos !== undefined
           ? { recursos: recursos as unknown as Prisma.InputJsonValue }
           : {}),
+        ...controlador,
       },
     });
 

@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { MidiaConfig } from '../config/configuration';
@@ -209,6 +210,29 @@ export class MidiaService {
         mensagem.id,
       ),
     };
+  }
+
+  /**
+   * Caminho no disco de um arquivo gravado, so se ele ainda existe e esta
+   * dentro da pasta de midia. Usado pela exportacao do titular (Lote 11).
+   */
+  caminhoNoDisco(relativo: string | null): string | null {
+    if (!relativo || !dentroDaPasta(this.config.pasta, relativo)) {
+      return null;
+    }
+
+    const caminho = join(this.config.pasta, relativo);
+
+    return existsSync(caminho) ? caminho : null;
+  }
+
+  /** O nome com que o arquivo de uma mensagem e entregue. */
+  nomeDoArquivo(mensagem: {
+    id: string;
+    arquivoNome: string | null;
+    arquivoMime: string | null;
+  }): string {
+    return nomeParaDownload(mensagem.arquivoNome, mensagem.arquivoMime, mensagem.id);
   }
 
   /**

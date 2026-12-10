@@ -145,6 +145,8 @@ h1 {
    clínica) — sem isso tudo escorre como texto corrido numa linha só.
    `.checkbox` fica de fora: é label-abraça-input e precisa continuar em linha. */
 .card > label:not(.checkbox),
+.busca-titular > label,
+.pedido-do-titular > label,
 .cadastro-2fa > label,
 .acoes-2fa > label,
 .template-edicao label {
@@ -157,6 +159,8 @@ h1 {
 .card > input,
 .card > textarea,
 .card > select,
+.busca-titular > input,
+.pedido-do-titular > input,
 .cadastro-2fa > input,
 .acoes-2fa > input {
   display: block;
@@ -1581,6 +1585,44 @@ audio.anexo {
   font-size: 1.35rem;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+}
+
+/* Pedidos do titular (Lote 11): busca, a pessoa escolhida e as duas acoes. */
+.busca-titular > input {
+  margin-bottom: 0.5rem;
+}
+
+.lista-de-titulares {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+}
+
+.lista-de-titulares .checkbox {
+  align-items: flex-start;
+  color: var(--text);
+  margin: 0.35rem 0;
+}
+
+.lista-de-titulares .checkbox input {
+  margin-top: 0.2rem;
+}
+
+.pedido-do-titular {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+/* Duas classes: precisa vencer a .concessao, que vem depois neste arquivo. */
+.concessao.confirmacao-perigosa {
+  border-color: var(--down);
+  background: var(--tinta-perigo);
+}
+
+.pedido-do-titular h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
 }
 
 .concessao {

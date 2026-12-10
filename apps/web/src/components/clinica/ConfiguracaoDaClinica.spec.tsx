@@ -42,6 +42,13 @@ function configuracao(parcial: Partial<Configuracao> = {}): Configuracao {
     ],
     metaPhoneNumberId: '000000000000000',
     metaWabaId: '111111111111111',
+    controlador: {
+      razaoSocial: null,
+      documento: null,
+      encarregadoNome: null,
+      contato: null,
+      faltando: ['razão social', 'CPF ou CNPJ', 'encarregado', 'contato para pedidos de dados'],
+    },
     ...parcial,
   };
 }
@@ -137,6 +144,58 @@ describe('ConfiguracaoDaClinica (Fase 14.5)', () => {
       const enviado = vi.mocked(api.salvarConfiguracaoDaClinica).mock.calls[0][0];
       expect(enviado.recursos).toBeUndefined();
       expect(enviado.fusoHorario).toBe('America/Sao_Paulo');
+      expect(enviado).not.toHaveProperty('razaoSocial');
+      expect(enviado).not.toHaveProperty('documento');
+    });
+    expect(screen.queryByText('Quem responde pelos dados (LGPD)')).not.toBeInTheDocument();
+  });
+
+  describe('quem responde pelos dados (Lote 11)', () => {
+    it('admin vê o que falta e preenche', async () => {
+      render(<ConfiguracaoDaClinica ehAdmin />);
+
+      expect(
+        await screen.findByText(/Falta: razão social, CPF ou CNPJ, encarregado/),
+      ).toBeInTheDocument();
+
+      await userEvent.type(screen.getByLabelText('Razão social'), 'Sorriso Centro Ltda');
+      await userEvent.type(screen.getByLabelText(/CPF ou CNPJ/), '12.ABC.345/01DE-35');
+      await userEvent.type(screen.getByLabelText(/Encarregado/), 'Ana Souza');
+      await userEvent.type(
+        screen.getByLabelText(/Contato para pedidos/),
+        'privacidade@sorriso.com.br',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+      await waitFor(() => {
+        const enviado = vi.mocked(api.salvarConfiguracaoDaClinica).mock.calls[0][0];
+        expect(enviado).toMatchObject({
+          razaoSocial: 'Sorriso Centro Ltda',
+          documento: '12.ABC.345/01DE-35',
+          encarregadoNome: 'Ana Souza',
+          privacidadeContato: 'privacidade@sorriso.com.br',
+        });
+      });
+    });
+
+    it('com tudo preenchido, não há aviso e os campos vêm do servidor', async () => {
+      vi.mocked(api.obterConfiguracaoDaClinica).mockResolvedValue(
+        configuracao({
+          controlador: {
+            razaoSocial: 'Sorriso Centro Ltda',
+            documento: '11.222.333/0001-81',
+            encarregadoNome: 'Ana Souza',
+            contato: '(11) 3333-4444',
+            faltando: [],
+          },
+        }),
+      );
+
+      render(<ConfiguracaoDaClinica ehAdmin />);
+
+      expect(await screen.findByLabelText(/CPF ou CNPJ/)).toHaveValue('11.222.333/0001-81');
+      expect(screen.getByLabelText(/Contato para pedidos/)).toHaveValue('(11) 3333-4444');
+      expect(screen.queryByText(/^Falta:/)).not.toBeInTheDocument();
     });
   });
 

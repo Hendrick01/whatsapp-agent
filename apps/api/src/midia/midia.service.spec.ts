@@ -334,4 +334,29 @@ describe('MidiaService (Fase 15)', () => {
       ).resolves.toBe(0);
     });
   });
+
+  describe('arquivos para a exportacao do titular (Lote 11)', () => {
+    it('devolve o caminho so do arquivo que existe dentro da pasta', async () => {
+      const relativo = 'clinica-1/2026-11/existe.jpg';
+      await mkdir(dirname(join(pasta, relativo)), { recursive: true });
+      await writeFile(join(pasta, relativo), 'x');
+
+      const servico = criar();
+
+      expect(servico.caminhoNoDisco(relativo)).toBe(join(pasta, relativo));
+      expect(servico.caminhoNoDisco('clinica-1/2026-11/sumiu.jpg')).toBeNull();
+      expect(servico.caminhoNoDisco('../../etc/passwd')).toBeNull();
+      expect(servico.caminhoNoDisco(null)).toBeNull();
+    });
+
+    it('usa o mesmo nome do download', () => {
+      expect(
+        criar().nomeDoArquivo({
+          id: 'abcdef123456',
+          arquivoNome: null,
+          arquivoMime: 'image/jpeg',
+        }),
+      ).toBe('arquivo-abcdef12.jpg');
+    });
+  });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as api from '../../lib/api';
 import { ApiError } from '../../lib/api';
+import { PedidosDoTitular } from './PedidosDoTitular';
 import type {
   AcessoDeManutencao,
   ConcessaoDeManutencao,
@@ -85,6 +86,8 @@ export function Lgpd() {
 
   return (
     <div className="container">
+      <PedidosDoTitular onAlterou={() => void carregar()} />
+
       <section className="card">
         <h2>Política de retenção</h2>
 
