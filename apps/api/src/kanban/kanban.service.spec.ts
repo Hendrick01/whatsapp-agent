@@ -113,6 +113,29 @@ describe('KanbanService', () => {
       });
     });
 
+    it('base importada sem etapa e sem conversa fica fora do quadro (Lote 10)', async () => {
+      await service.quadro(ana);
+
+      const parada = {
+        NOT: {
+          importacaoId: { not: null },
+          statusFunil: StatusFunil.NOVO_LEAD,
+          conversas: { none: {} },
+        },
+      };
+
+      expect(cliente.groupBy.mock.calls[0][0].where.AND).toContainEqual(parada);
+      for (const [consulta] of cliente.findMany.mock.calls) {
+        expect(consulta.where.AND).toContainEqual(parada);
+      }
+    });
+
+    it('a busca continua achando o contato importado', async () => {
+      await service.quadro(ana, { busca: 'marina' });
+
+      expect(cliente.findMany.mock.calls[0][0].where).toBeUndefined();
+    });
+
     it('coluna vazia vem com lista vazia, e nao ausente', async () => {
       const quadro = await service.quadro(ana);
       const perdido = quadro.find((c) => c.status === StatusFunil.PERDIDO);
@@ -401,22 +424,16 @@ describe('KanbanService', () => {
       await service.quadro(ana);
 
       const consulta = cliente.findMany.mock.calls[0][0];
-      expect(consulta.where).toEqual(
-        expect.objectContaining({
-          OR: [{ conversas: { none: {} } }, { conversas: { some: SO_SUL } }],
-        }),
-      );
+      expect(consulta.where.AND[0]).toEqual({
+        OR: [{ conversas: { none: {} } }, { conversas: { some: SO_SUL } }],
+      });
       expect(consulta.include.conversas.where).toEqual({
         status: { not: StatusConversa.ENCERRADA },
         AND: [SO_SUL],
       });
-      expect(cliente.groupBy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            OR: [{ conversas: { none: {} } }, { conversas: { some: SO_SUL } }],
-          },
-        }),
-      );
+      expect(cliente.groupBy.mock.calls[0][0].where.AND[0]).toEqual({
+        OR: [{ conversas: { none: {} } }, { conversas: { some: SO_SUL } }],
+      });
     });
 
     it('nao move paciente que so tem conversa de outra unidade', async () => {

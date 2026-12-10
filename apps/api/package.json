@@ -27,6 +27,7 @@
     "verifica:midia": "ts-node scripts/verifica-midia.ts",
     "meta:conferir": "ts-node scripts/meta-conferir.ts",
     "operador": "ts-node scripts/operador.ts",
+    "importar": "ts-node scripts/importar.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },

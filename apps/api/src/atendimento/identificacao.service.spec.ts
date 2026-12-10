@@ -30,7 +30,12 @@ function evento(
 }
 
 describe('IdentificacaoService', () => {
-  const cliente = { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() };
+  const cliente = {
+    findUnique: jest.fn(),
+    findFirst: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+  };
   const conversa = { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() };
   const mensagem = { findUnique: jest.fn(), create: jest.fn() };
   const campanha = { findUnique: jest.fn(), upsert: jest.fn() };
@@ -58,6 +63,7 @@ describe('IdentificacaoService', () => {
     mensagem.findUnique.mockResolvedValue(null);
     mensagem.create.mockResolvedValue({ id: 'mensagem-1' });
     cliente.findUnique.mockResolvedValue(null);
+    cliente.findFirst.mockResolvedValue(null);
     cliente.create.mockResolvedValue({
       id: 'cliente-1',
       nome: 'Maria Souza',
@@ -270,6 +276,41 @@ describe('IdentificacaoService', () => {
           data: expect.objectContaining({ status: StatusConversa.AGUARDANDO }),
         }),
       );
+    });
+
+    it('acha o cadastro guardado sem o nono quando a Meta entrega com ele (Lote 10)', async () => {
+      const semNono = '551187654321';
+      cliente.findFirst.mockResolvedValue({
+        ...cadastrado,
+        telefone: semNono,
+        statusFunil: StatusFunil.ORCAMENTO,
+      });
+      cliente.update.mockImplementation(async ({ data }) => ({
+        ...cadastrado,
+        ...data,
+        statusFunil: StatusFunil.ORCAMENTO,
+      }));
+
+      const resultado = await service.processarMensagem(CLINICA, evento());
+
+      expect(cliente.findFirst).toHaveBeenCalledWith({
+        where: { telefone: { in: [semNono] }, anonimizadoEm: null },
+      });
+      // O cadastro passa a ter o telefone que a Meta usa.
+      expect(cliente.update).toHaveBeenCalledWith({
+        where: { id: 'cliente-9' },
+        data: { telefone: TELEFONE },
+      });
+      expect(cliente.create).not.toHaveBeenCalled();
+      expect(resultado).toMatchObject({ clienteId: 'cliente-9', recorrente: true });
+    });
+
+    it('telefone que nao existe em forma nenhuma cria o cadastro', async () => {
+      await service.processarMensagem(CLINICA, evento());
+
+      expect(cliente.findFirst).toHaveBeenCalled();
+      expect(cliente.update).not.toHaveBeenCalled();
+      expect(cliente.create).toHaveBeenCalled();
     });
 
     it('tira do estado terminal do kanban quem volta a falar', async () => {

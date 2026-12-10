@@ -161,12 +161,18 @@ export class MetricasService {
    * Lead e o cliente criado no periodo — a mesma unidade que a ETP5 cria quando
    * um telefone novo fala com a clinica. A campanha e a de primeiro contato
    * (first touch), guardada no cliente desde a Fase 5.
+   *
+   * Quem veio de outra plataforma (Lote 10) nao entra: nao chegou por aqui, e
+   * a importacao de uma base de 3 mil contatos viraria 3 mil leads no mes.
    */
   private async leads(
     prisma: PrismaEscopado,
     periodo: Periodo,
   ): Promise<Metricas['leads']> {
-    const where = { criadoEm: { gte: periodo.de, lte: periodo.ate } };
+    const where = {
+      criadoEm: { gte: periodo.de, lte: periodo.ate },
+      importacaoId: null,
+    };
 
     const [recebidos, porCampanhaId, clientes, campanhas] = await Promise.all([
       prisma.cliente.count({ where }),

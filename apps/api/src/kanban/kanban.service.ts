@@ -64,6 +64,20 @@ function clientesVisiveis(porUnidade: PorUnidade): Prisma.ClienteWhereInput {
     : {};
 }
 
+/**
+ * Contato importado de outra plataforma (Lote 10) sem etapa e que ainda nao
+ * conversou aqui nao e lead novo: e a base antiga. Fica fora do quadro ate
+ * escrever, senao a coluna "novo lead" viraria a lista inteira importada. A
+ * busca continua achando.
+ */
+const BASE_IMPORTADA_PARADA: Prisma.ClienteWhereInput = {
+  NOT: {
+    importacaoId: { not: null },
+    statusFunil: StatusFunil.NOVO_LEAD,
+    conversas: { none: {} },
+  },
+};
+
 function conversaAberta(porUnidade: PorUnidade) {
   return porUnidade
     ? {
@@ -172,12 +186,15 @@ export class KanbanService {
     const [totais, ...colunas] = await Promise.all([
       prisma.cliente.groupBy({
         by: ['statusFunil'],
-        ...(porUnidade ? { where: clientesVisiveis(porUnidade) } : {}),
+        where: { AND: [clientesVisiveis(porUnidade), BASE_IMPORTADA_PARADA] },
         _count: { _all: true },
       }),
       ...COLUNAS.map((status) =>
         prisma.cliente.findMany({
-          where: { statusFunil: status, ...clientesVisiveis(porUnidade) },
+          where: {
+            statusFunil: status,
+            AND: [clientesVisiveis(porUnidade), BASE_IMPORTADA_PARADA],
+          },
           orderBy: { atualizadoEm: 'desc' },
           take: CARTOES_POR_COLUNA,
           include: conversaAberta(porUnidade),
