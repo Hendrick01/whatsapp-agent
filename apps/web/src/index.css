@@ -104,8 +104,12 @@ body {
   }
 }
 
+/* Centralizado com margem automatica num .app em coluna, o .container nunca
+   ficaria mais estreito que o conteudo: um texto cortado com reticencias ou
+   uma tabela larga empurravam a pagina para o lado no celular. O `100%`
+   segura na largura da tela; no computador continua 900px. */
 .container {
-  max-width: 900px;
+  max-width: min(900px, 100%);
   margin: 0 auto;
   padding: 2rem 1.25rem 4rem;
 }
@@ -281,6 +285,12 @@ textarea {
   border-radius: var(--raio-s);
   color: var(--text);
   padding: 0.45rem 0.6rem;
+}
+
+/* Opção de texto comprido não alarga a tela no celular: o select encolhe
+   até o espaço que tem. */
+:where(select) {
+  max-width: 100%;
 }
 
 input:not([type='checkbox']):not([type='radio']):hover,
@@ -2182,6 +2192,12 @@ audio.anexo {
   min-width: 100%;
   overflow-x: auto;
   margin-top: 1rem;
+}
+
+/* A mesma rolagem para tabela que ja vinha colada no titulo: sem a margem,
+   nada muda no computador. */
+.tabela-rolagem.junto {
+  margin-top: 0;
 }
 
 /* Quem passou do teto fica marcado; o texto "passou do teto" vai junto. */

@@ -88,30 +88,32 @@ export function CustoMetaCard({ de, ate }: { de: string; ate: string }) {
           {custo.porCategoria.length === 0 ? (
             <p className="vazio">Nenhuma mensagem cobrada no período.</p>
           ) : (
-            <table className="tabela">
-              <thead>
-                <tr>
-                  <th>Categoria</th>
-                  <th>Mensagens</th>
-                  <th>Preço</th>
-                  <th>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {custo.porCategoria.map((linha) => (
-                  <tr key={linha.categoria}>
-                    <td>{rotulo(linha.categoria)}</td>
-                    <td>{linha.mensagens}</td>
-                    <td>
-                      {linha.precoUnitario === null
-                        ? 'sem preço'
-                        : preco(linha.precoUnitario)}
-                    </td>
-                    <td>{linha.total === null ? '—' : moeda(linha.total)}</td>
+            <div className="tabela-rolagem junto">
+              <table className="tabela">
+                <thead>
+                  <tr>
+                    <th>Categoria</th>
+                    <th>Mensagens</th>
+                    <th>Preço</th>
+                    <th>Total</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {custo.porCategoria.map((linha) => (
+                    <tr key={linha.categoria}>
+                      <td>{rotulo(linha.categoria)}</td>
+                      <td>{linha.mensagens}</td>
+                      <td>
+                        {linha.precoUnitario === null
+                          ? 'sem preço'
+                          : preco(linha.precoUnitario)}
+                      </td>
+                      <td>{linha.total === null ? '—' : moeda(linha.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
 
           {custo.incompleto && (

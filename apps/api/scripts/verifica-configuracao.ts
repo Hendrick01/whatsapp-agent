@@ -201,9 +201,11 @@ async function main(): Promise<void> {
   const supervisorNaMeta = await chamar(supervisor, 'PATCH', '/clinica', {
     metaPhoneNumberId: '999999999999999',
   });
+  // Desde o Lote 8 o numero da Meta e ligado pelo operador, na area
+  // Plataforma; a configuracao da empresa nem aceita mais esses campos.
   conferir(
-    supervisorNaMeta.status === 403,
-    'supervisor nao mexe nos ids da Meta (403)',
+    supervisorNaMeta.status === 400,
+    'supervisor nao mexe nos ids da Meta (400: o campo nao existe aqui)',
   );
 
   const atendenteNaConfiguracao = await chamar(atendente, 'GET', '/clinica');
@@ -212,7 +214,8 @@ async function main(): Promise<void> {
     'atendente nao ve a configuracao (403)',
   );
 
-  // Numero ja usado por outra clinica precisa dar 409, e nao erro cru.
+  // Nem o admin troca o numero por aqui, nem para o de outra empresa. O 409
+  // de numero repetido mora na area Plataforma (whatsapp-da-empresa.service).
   const outra = await prisma.clinica.create({
     data: {
       nome: `Clinica Vizinha ${EXECUCAO}`,
@@ -220,12 +223,17 @@ async function main(): Promise<void> {
       metaPhoneNumberId: `999${EXECUCAO}`,
     },
   });
-  const numeroRepetido = await chamar(admin, 'PATCH', '/clinica', {
+  const numeroDaVizinha = await chamar(admin, 'PATCH', '/clinica', {
     metaPhoneNumberId: outra.metaPhoneNumberId,
   });
+  const depois = await prisma.clinica.findUniqueOrThrow({
+    where: { id: clinica.id },
+    select: { metaPhoneNumberId: true },
+  });
   conferir(
-    numeroRepetido.status === 409,
-    'numero da Meta ja vinculado a outra clinica devolve 409',
+    numeroDaVizinha.status === 400 &&
+      depois.metaPhoneNumberId === original.metaPhoneNumberId,
+    'admin nao troca o numero da Meta pela configuracao (400, nada gravado)',
   );
 
   // --- reset de senha -------------------------------------------------------

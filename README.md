@@ -688,6 +688,11 @@ os ids da Meta são **integração** (só ADMIN). Trocar o `phone_number_id` dec
 de qual clínica o webhook acha que a mensagem é — não é campo para mexer junto
 com o expediente. Número já vinculado a outra clínica devolve 409.
 
+Desde o Lote 8 os ids da Meta saíram daqui: quem liga o número é o operador,
+na área Plataforma (`PUT /api/plataforma/empresas/:id/whatsapp`, onde fica o
+409). `PATCH /api/clinica` recusa esses campos com 400, para qualquer papel, e
+o `verifica:configuracao` confere isso.
+
 ### Reset de senha
 
 O 2FA da Fase 14 resolveu o caso do celular perdido (códigos de recuperação);
