@@ -170,24 +170,26 @@ export function ResumoDoDiaCard() {
               Ninguém da equipe respondeu clientes no dia.
             </p>
           ) : (
-            <table className="tabela">
-              <thead>
-                <tr>
-                  <th>Equipe</th>
-                  <th>Respostas</th>
-                  <th>Conversas</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resumo.equipe.map((linha) => (
-                  <tr key={linha.usuarioId}>
-                    <td>{linha.nome}</td>
-                    <td>{linha.respostas}</td>
-                    <td>{linha.conversas}</td>
+            <div className="tabela-rolagem junto">
+              <table className="tabela">
+                <thead>
+                  <tr>
+                    <th>Equipe</th>
+                    <th>Respostas</th>
+                    <th>Conversas</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {resumo.equipe.map((linha) => (
+                    <tr key={linha.usuarioId}>
+                      <td>{linha.nome}</td>
+                      <td>{linha.respostas}</td>
+                      <td>{linha.conversas}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </>
       )}

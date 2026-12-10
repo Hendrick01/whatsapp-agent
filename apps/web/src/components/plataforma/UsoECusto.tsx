@@ -384,30 +384,32 @@ function DetalheDaEmpresa({ empresa }: { empresa: UsoDaEmpresa }) {
       {empresa.custo.porCategoria.length === 0 ? (
         <p className="vazio">Nenhuma mensagem cobrada no mês.</p>
       ) : (
-        <table className="tabela">
-          <thead>
-            <tr>
-              <th>Categoria</th>
-              <th>Mensagens</th>
-              <th>Preço</th>
-              <th>Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {empresa.custo.porCategoria.map((linha) => (
-              <tr key={linha.categoria}>
-                <td>{rotuloDaCategoria(linha.categoria)}</td>
-                <td>{linha.mensagens}</td>
-                <td>
-                  {linha.precoUnitario === null
-                    ? 'sem preço'
-                    : precoPorMensagem(linha.precoUnitario)}
-                </td>
-                <td>{linha.total === null ? '—' : moeda(linha.total)}</td>
+        <div className="tabela-rolagem junto">
+          <table className="tabela">
+            <thead>
+              <tr>
+                <th>Categoria</th>
+                <th>Mensagens</th>
+                <th>Preço</th>
+                <th>Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {empresa.custo.porCategoria.map((linha) => (
+                <tr key={linha.categoria}>
+                  <td>{rotuloDaCategoria(linha.categoria)}</td>
+                  <td>{linha.mensagens}</td>
+                  <td>
+                    {linha.precoUnitario === null
+                      ? 'sem preço'
+                      : precoPorMensagem(linha.precoUnitario)}
+                  </td>
+                  <td>{linha.total === null ? '—' : moeda(linha.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

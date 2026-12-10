@@ -187,26 +187,28 @@ export function Dashboard() {
             {metricas.conversoes.porAtendente.length === 0 ? (
               <p className="vazio">Nenhum horário marcado no período.</p>
             ) : (
-              <table className="tabela">
-                <thead>
-                  <tr>
-                    <th>Atendente</th>
-                    <th>Marcadas</th>
-                    <th>Compareceram</th>
-                    <th>Faltaram</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {metricas.conversoes.porAtendente.map((linha) => (
-                    <tr key={linha.usuarioId ?? 'sem-atendente'}>
-                      <td>{linha.nome}</td>
-                      <td>{linha.marcadas}</td>
-                      <td>{linha.compareceram}</td>
-                      <td>{linha.faltaram}</td>
+              <div className="tabela-rolagem junto">
+                <table className="tabela">
+                  <thead>
+                    <tr>
+                      <th>Atendente</th>
+                      <th>Marcadas</th>
+                      <th>Compareceram</th>
+                      <th>Faltaram</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {metricas.conversoes.porAtendente.map((linha) => (
+                      <tr key={linha.usuarioId ?? 'sem-atendente'}>
+                        <td>{linha.nome}</td>
+                        <td>{linha.marcadas}</td>
+                        <td>{linha.compareceram}</td>
+                        <td>{linha.faltaram}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
 
@@ -215,24 +217,26 @@ export function Dashboard() {
             {metricas.conversoes.porDentista.length === 0 ? (
               <p className="vazio">Nenhum horário com profissional no período.</p>
             ) : (
-              <table className="tabela">
-                <thead>
-                  <tr>
-                    <th>Profissional</th>
-                    <th>Atendidas</th>
-                    <th>Faltas</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {metricas.conversoes.porDentista.map((linha) => (
-                    <tr key={linha.dentistaId ?? 'sem-dentista'}>
-                      <td>{linha.nome}</td>
-                      <td>{linha.atendidas}</td>
-                      <td>{linha.faltas}</td>
+              <div className="tabela-rolagem junto">
+                <table className="tabela">
+                  <thead>
+                    <tr>
+                      <th>Profissional</th>
+                      <th>Atendidas</th>
+                      <th>Faltas</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {metricas.conversoes.porDentista.map((linha) => (
+                      <tr key={linha.dentistaId ?? 'sem-dentista'}>
+                        <td>{linha.nome}</td>
+                        <td>{linha.atendidas}</td>
+                        <td>{linha.faltas}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
 
@@ -359,61 +363,63 @@ function Campanhas({
       {campanhas.length === 0 ? (
         <p className="vazio">Nenhuma campanha cadastrada.</p>
       ) : (
-        <table className="tabela">
-          <thead>
-            <tr>
-              <th>Campanha</th>
-              <th>Leads</th>
-              <th>Receita</th>
-              <th>Investimento</th>
-              <th>ROI</th>
-            </tr>
-          </thead>
-          <tbody>
-            {campanhas.map((campanha) => {
-              const emEdicao = editando[campanha.campanhaId];
+        <div className="tabela-rolagem junto">
+          <table className="tabela">
+            <thead>
+              <tr>
+                <th>Campanha</th>
+                <th>Leads</th>
+                <th>Receita</th>
+                <th>Investimento</th>
+                <th>ROI</th>
+              </tr>
+            </thead>
+            <tbody>
+              {campanhas.map((campanha) => {
+                const emEdicao = editando[campanha.campanhaId];
 
-              return (
-                <tr key={campanha.campanhaId}>
-                  <td>{campanha.nome}</td>
-                  <td>{campanha.leads}</td>
-                  <td>{moeda(campanha.receita)}</td>
-                  <td className="celula-investimento">
-                    <input
-                      aria-label={`Investimento em ${campanha.nome}`}
-                      inputMode="decimal"
-                      placeholder="—"
-                      value={
-                        emEdicao ??
-                        (campanha.investimento === null
-                          ? ''
-                          : String(campanha.investimento))
-                      }
-                      onChange={(evento) =>
-                        setEditando((atual) => ({
-                          ...atual,
-                          [campanha.campanhaId]: evento.target.value,
-                        }))
-                      }
-                    />
-                    {emEdicao !== undefined && (
-                      <button
-                        className="primario pequeno"
-                        disabled={salvando === campanha.campanhaId}
-                        onClick={() => void salvar(campanha.campanhaId)}
-                      >
-                        Salvar
-                      </button>
-                    )}
-                  </td>
-                  <td className={campanha.roi !== null && campanha.roi < 0 ? 'ruim' : ''}>
-                    {campanha.roi === null ? '—' : percentual(campanha.roi)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                return (
+                  <tr key={campanha.campanhaId}>
+                    <td>{campanha.nome}</td>
+                    <td>{campanha.leads}</td>
+                    <td>{moeda(campanha.receita)}</td>
+                    <td className="celula-investimento">
+                      <input
+                        aria-label={`Investimento em ${campanha.nome}`}
+                        inputMode="decimal"
+                        placeholder="—"
+                        value={
+                          emEdicao ??
+                          (campanha.investimento === null
+                            ? ''
+                            : String(campanha.investimento))
+                        }
+                        onChange={(evento) =>
+                          setEditando((atual) => ({
+                            ...atual,
+                            [campanha.campanhaId]: evento.target.value,
+                          }))
+                        }
+                      />
+                      {emEdicao !== undefined && (
+                        <button
+                          className="primario pequeno"
+                          disabled={salvando === campanha.campanhaId}
+                          onClick={() => void salvar(campanha.campanhaId)}
+                        >
+                          Salvar
+                        </button>
+                      )}
+                    </td>
+                    <td className={campanha.roi !== null && campanha.roi < 0 ? 'ruim' : ''}>
+                      {campanha.roi === null ? '—' : percentual(campanha.roi)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

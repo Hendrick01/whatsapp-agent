@@ -184,44 +184,46 @@ export function Lgpd() {
         {acessos.length === 0 ? (
           <p className="vazio">Nenhum acesso de manutenção concedido.</p>
         ) : (
-          <table className="tabela">
-            <thead>
-              <tr>
-                <th>Motivo</th>
-                <th>Concedido por</th>
-                <th>Expira</th>
-                <th>Requisições</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {acessos.map((acesso) => (
-                <tr key={acesso.id} className={acesso.ativo ? 'ativo' : ''}>
-                  <td>{acesso.motivo}</td>
-                  <td>{acesso.concedidoPor}</td>
-                  <td>
-                    {acesso.encerradoEm
-                      ? `encerrado em ${formatarData(acesso.encerradoEm)}`
-                      : formatarData(acesso.expiraEm)}
-                  </td>
-                  <td>{acesso.requisicoes}</td>
-                  <td>
-                    {acesso.ativo && (
-                      <button
-                        className="secundario"
-                        disabled={ocupado}
-                        onClick={() =>
-                          void executar(() => api.encerrarManutencao(acesso.id))
-                        }
-                      >
-                        Encerrar
-                      </button>
-                    )}
-                  </td>
+          <div className="tabela-rolagem junto">
+            <table className="tabela">
+              <thead>
+                <tr>
+                  <th>Motivo</th>
+                  <th>Concedido por</th>
+                  <th>Expira</th>
+                  <th>Requisições</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {acessos.map((acesso) => (
+                  <tr key={acesso.id} className={acesso.ativo ? 'ativo' : ''}>
+                    <td>{acesso.motivo}</td>
+                    <td>{acesso.concedidoPor}</td>
+                    <td>
+                      {acesso.encerradoEm
+                        ? `encerrado em ${formatarData(acesso.encerradoEm)}`
+                        : formatarData(acesso.expiraEm)}
+                    </td>
+                    <td>{acesso.requisicoes}</td>
+                    <td>
+                      {acesso.ativo && (
+                        <button
+                          className="secundario"
+                          disabled={ocupado}
+                          onClick={() =>
+                            void executar(() => api.encerrarManutencao(acesso.id))
+                          }
+                        >
+                          Encerrar
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
@@ -244,36 +246,38 @@ export function Lgpd() {
         {trilha.length === 0 ? (
           <p className="vazio">Nada registrado ainda.</p>
         ) : (
-          <table className="tabela">
-            <thead>
-              <tr>
-                <th>Quando</th>
-                <th>Quem</th>
-                <th>Ação</th>
-                <th>Recurso</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {trilha.map((log) => (
-                <tr key={log.id} className={log.manutencao ? 'manutencao' : ''}>
-                  <td>{formatarData(log.criadoEm)}</td>
-                  <td>{log.usuarioEmail ?? 'sistema'}</td>
-                  <td>{log.acao}</td>
-                  <td>
-                    {log.recurso}
-                    {log.detalhes?.campos && (
-                      <span className="subtitle">
-                        {' '}
-                        ({log.detalhes.campos.join(', ')})
-                      </span>
-                    )}
-                  </td>
-                  <td>{log.statusHttp}</td>
+          <div className="tabela-rolagem junto">
+            <table className="tabela">
+              <thead>
+                <tr>
+                  <th>Quando</th>
+                  <th>Quem</th>
+                  <th>Ação</th>
+                  <th>Recurso</th>
+                  <th>Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {trilha.map((log) => (
+                  <tr key={log.id} className={log.manutencao ? 'manutencao' : ''}>
+                    <td>{formatarData(log.criadoEm)}</td>
+                    <td>{log.usuarioEmail ?? 'sistema'}</td>
+                    <td>{log.acao}</td>
+                    <td>
+                      {log.recurso}
+                      {log.detalhes?.campos && (
+                        <span className="subtitle">
+                          {' '}
+                          ({log.detalhes.campos.join(', ')})
+                        </span>
+                      )}
+                    </td>
+                    <td>{log.statusHttp}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>
