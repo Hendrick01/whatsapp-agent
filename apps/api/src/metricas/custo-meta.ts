@@ -109,7 +109,7 @@ export function tetoDaEmpresa(
 }
 
 /** Diferenca entre o relogio do fuso e o UTC naquele instante, em ms. */
-function deslocamentoDoFuso(instante: Date, fuso: string): number {
+export function deslocamentoDoFuso(instante: Date, fuso: string): number {
   const partes = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
       timeZone: fuso,

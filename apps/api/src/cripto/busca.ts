@@ -39,7 +39,7 @@ function apenasDigitos(texto: string): string {
  * numero como ele aparece no celular, com o nove. Sem gerar as duas formas o
  * paciente esta cadastrado e a busca jura que nao.
  */
-function variantesDeTelefone(digitos: string): string[] {
+export function variantesDeTelefone(digitos: string): string[] {
   const formas = new Set([digitos]);
 
   const comNono = /^55(\d{2})9(\d{8})$/.exec(digitos);
