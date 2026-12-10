@@ -10,17 +10,22 @@
  * envia pelo proprio numero e com o proprio token (ou o da plataforma), com
  * o `MetaApiClient` de verdade e uma Graph de mentira: nada sai para a Meta.
  * Desde o Lote 9 confere o uso e custo de cada empresa no mes, contado no
- * fuso dela, sem uma empresa somar o que e da outra.
+ * fuso dela, sem uma empresa somar o que e da outra. Desde o Lote 10 confere
+ * a importacao de outra plataforma (clientes e historico) e o lado a lado.
  * Uso:
  *
  *   docker compose exec api npm run verifica:tenant -w @whatsapp-agent/api
  */
+import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, PrismaClient, StatusFunil } from '@prisma/client';
+import { AuditoriaService } from '../src/auditoria/auditoria.service';
 import { cifrar, lerChave } from '../src/cripto/cripto';
+import { ImportacaoService } from '../src/importacao/importacao.service';
 import { planilhaDoUso } from '../src/plataforma/planilha-do-uso';
 import { UsoDaPlataformaService } from '../src/plataforma/uso.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { RecursosService } from '../src/recursos/recursos.service';
 import {
   ErroDeEscopoDeClinica,
   escoparPorClinica,
@@ -298,6 +303,7 @@ async function main(): Promise<void> {
   conferir(enviados.length === 2, 'a recusa veio antes de chamar a Graph');
 
   await verificarUsoPorEmpresa(clinicaA.id, clinicaB.id);
+  await verificarImportacao(clinicaA.id, clinicaB.id);
 
   // Limpeza: o cascade das FKs leva clientes, conversas e mensagens junto.
   await prisma.clinica.deleteMany({
@@ -458,6 +464,138 @@ async function verificarUsoPorEmpresa(
           l.includes(';Desativada;America/Manaus;'),
       ),
     'a planilha de marco traz uma linha para cada empresa',
+  );
+}
+
+/**
+ * Importacao de outra plataforma e lado a lado (Lote 10), com o servico de
+ * verdade sobre o banco de verdade: cada empresa importa e desfaz so o que e
+ * dela, e o que veio da planilha fica cifrado no banco.
+ */
+async function verificarImportacao(idA: string, idB: string): Promise<void> {
+  console.log('\nImportacao de outra plataforma e lado a lado (Lote 10):');
+
+  const escopado = {
+    clinica: prisma.clinica,
+    paraClinica: (id: string) => escoparPorClinica(prisma, id, CHAVE),
+  } as unknown as PrismaService;
+  // A trilha de verdade exige um usuario de verdade: aqui ela so anota.
+  const trilha: string[] = [];
+  const importacao = new ImportacaoService(
+    escopado,
+    {
+      registrar: async ({ acao }: { acao: string }) => {
+        trilha.push(acao);
+      },
+    } as unknown as AuditoriaService,
+    {
+      getOrThrow: () => ({
+        retencaoLeadMeses: 24,
+        retencaoPacienteMeses: 60,
+        retencaoRecusaDias: 30,
+      }),
+    } as unknown as ConfigService,
+  );
+  const telefone = '5598991234567';
+  const clientes = [
+    'Nome;Celular;Etiquetas',
+    `Cliente Importada;(98) 99123-4567;Veio-${SUFIXO}`,
+  ].join('\r\n');
+  const historico = [
+    'Telefone;Data;De;Texto',
+    '(98) 99123-4567;01/12/2026 10:00;Cliente;Mensagem da outra plataforma',
+    '(98) 99123-4567;01/12/2026 10:05;Carla;Resposta de la',
+  ].join('\r\n');
+  const opcoes = { origem: 'Verificacao', agora: new Date('2026-12-09T12:00:00Z') };
+
+  const deA = await importacao.importar(
+    idA,
+    { clientes, historico },
+    { ...opcoes, simular: false },
+  );
+  conferir(
+    deA.resumo.clientes.novos === 1 && deA.resumo.historico.importadas === 2,
+    'a empresa A importa 1 cliente e 2 mensagens do historico',
+  );
+
+  const [bruto] = await prisma.$queryRaw<Array<{ nome: string; texto: string }>>`
+    SELECT c.nome, m.texto FROM clientes c
+    JOIN mensagens_importadas m ON m.cliente_id = c.id
+    WHERE c.clinica_id = ${idA}::uuid LIMIT 1`;
+  conferir(
+    bruto?.nome.startsWith('enc:') && bruto.texto.startsWith('enc:'),
+    'nome e texto do historico ficam cifrados no banco',
+  );
+
+  const b = escoparPorClinica(prisma, idB, CHAVE);
+  conferir(
+    (await b.cliente.count({ where: { telefone } })) === 0 &&
+      (await b.mensagemImportada.count()) === 0,
+    'a empresa B nao ve o cliente nem o historico importados pela A',
+  );
+
+  const deB = await importacao.importar(
+    idB,
+    { clientes },
+    { ...opcoes, simular: false },
+  );
+  conferir(
+    deB.resumo.clientes.novos === 1,
+    'o mesmo telefone vira um cliente novo na B, sem achar o da A',
+  );
+
+  try {
+    await importacao.desfazer(idB, deA.importacaoId!, {
+      id: 'verificacao',
+      email: 'verificacao@local',
+      papel: 'ADMIN',
+    });
+    falha('a B desfez a importacao da A');
+  } catch (erro) {
+    conferir(
+      erro instanceof NotFoundException,
+      'a B nao acha (nem desfaz) a importacao da A',
+    );
+  }
+
+  const desfeita = await importacao.desfazer(idA, deA.importacaoId!, {
+    id: 'verificacao',
+    email: 'verificacao@local',
+    papel: 'ADMIN',
+  });
+  const a = escoparPorClinica(prisma, idA, CHAVE);
+  conferir(
+    desfeita.clientesRemovidos === 1 &&
+      desfeita.mensagensRemovidas === 2 &&
+      desfeita.etiquetasRemovidas === 1 &&
+      (await a.cliente.count({ where: { telefone } })) === 0,
+    'desfazer na A tira o cliente, o historico e a etiqueta que ela criou',
+  );
+  conferir(
+    (await b.cliente.count({ where: { telefone } })) === 1,
+    'o cliente importado pela B continua la',
+  );
+  conferir(
+    trilha.join(' | ') ===
+      'Importação de outra plataforma | Importação de outra plataforma | Importação desfeita',
+    'as duas importacoes e o desfazer entram na trilha',
+  );
+
+  // A B ja esta desativada (e desativada ja sai das varreduras): o lado a
+  // lado e conferido na A, que segue ativa.
+  const recursos = new RecursosService(prisma as unknown as PrismaService);
+  const antes = await recursos.clinicasSem('automacoes');
+  await prisma.clinica.update({
+    where: { id: idA },
+    data: { ladoALadoDesde: new Date() },
+  });
+  const depois = await recursos.clinicasSem('automacoes');
+  conferir(
+    !antes.includes(idA) &&
+      depois.includes(idA) &&
+      (await recursos.ladoALado(idA)) &&
+      !(await recursos.ladoALado(idB)),
+    'ligar o lado a lado tira a empresa das automacoes',
   );
 }
 

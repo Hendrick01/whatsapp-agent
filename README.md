@@ -833,6 +833,34 @@ decidir quem paga a conta da Meta.
 mensagens dos dois lados da virada do mês e confere que cada uma conta o mês
 no próprio fuso e contra o próprio teto, sem somar o que é da outra.
 
+## Vindo de outra plataforma (Lote 10)
+
+Para a empresa que já atende por outro sistema. O passo a passo da troca,
+conferido com a documentação da Meta, está em
+[docs/troca-de-plataforma.md](docs/troca-de-plataforma.md); os modelos das
+planilhas, em [docs/importacao/](docs/importacao/).
+
+- **Importação.** Na Plataforma, botão Importar na linha da empresa (ou
+  `npm run importar -w @whatsapp-agent/api`): planilha de clientes e/ou do
+  histórico de conversas, em CSV do Excel. Simula antes e só grava quando
+  confirmam. Cliente novo entra com origem "Importado"; quem já existe só
+  ganha o que está em branco e as etiquetas que faltam. O consentimento não
+  vem junto (o bot pede no primeiro contato), e quem passou do prazo de
+  guarda da LGPD fica de fora.
+- **Histórico.** Fica em `mensagens_importadas`, cifrado e só para leitura, e
+  aparece na conversa como "Ver antes da troca". Não entra em métrica nem no
+  uso e custo; a anonimização o apaga. Importar de novo não duplica.
+- **Desfazer** a importação mais recente, enquanto ninguém que ela criou
+  conversou, agendou ou foi alterado aqui.
+- **Lado a lado.** Ligado pelo operador no WhatsApp da empresa, enquanto a
+  plataforma anterior ainda responde no mesmo número: tudo o que chega é
+  guardado e aparece no painel, mas bot, IA, automações e avisos não mandam
+  nada; só a equipe envia. O painel da empresa mostra um aviso no topo.
+
+`verifica:tenant` importa em duas empresas e confere que cada uma só vê e só
+desfaz o que é dela, que nome e histórico ficam cifrados no banco e que o
+lado a lado tira a empresa das automações.
+
 ## Testes do painel
 
 O frontend usa **vitest + testing-library** (`apps/web`), com jsdom. `npm test`
