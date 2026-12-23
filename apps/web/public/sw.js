@@ -8,12 +8,19 @@
  *
  *   - pagina: rede primeiro, para cada deploy valer na hora; sem rede, a
  *     ultima casca guardada;
+ *   - /tema.js: rede primeiro tambem (nao tem hash no nome); sem rede, o
+ *     guardado, para o painel abrir no tema que a pessoa escolheu;
  *   - /assets/: cache primeiro, porque o nome muda quando o conteudo muda.
  *
  * Trocar VERSAO apaga o que a versao anterior guardou.
  */
-const VERSAO = 'painel-v1';
-const CASCA = ['/', '/manifest.webmanifest', '/icons/icone-192.png'];
+const VERSAO = 'painel-v2';
+const CASCA = [
+  '/',
+  '/tema.js',
+  '/manifest.webmanifest',
+  '/icons/icone-192.png',
+];
 
 self.addEventListener('install', (evento) => {
   evento.waitUntil(
@@ -69,6 +76,18 @@ self.addEventListener('fetch', (evento) => {
           return resposta;
         })
         .catch(() => caches.match('/')),
+    );
+    return;
+  }
+
+  if (url.pathname === '/tema.js') {
+    evento.respondWith(
+      fetch(pedido)
+        .then((resposta) => {
+          guardar(evento, '/tema.js', resposta);
+          return resposta;
+        })
+        .catch(() => caches.match('/tema.js')),
     );
     return;
   }

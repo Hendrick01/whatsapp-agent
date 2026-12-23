@@ -471,7 +471,8 @@ login) troca entre o escuro, que continua sendo o padrão, e o claro. A escolha
 fica no navegador de cada pessoa (`localStorage`, chave `tema`), não na conta.
 O CSS só troca os tokens do topo de `index.css` quando o `<html>` tem
 `data-tema="claro"`; `public/tema.js` aplica a escolha antes da primeira pintura,
-num arquivo à parte porque a CSP de produção bloqueia script inline. O
+num arquivo à parte porque a CSP de produção bloqueia script inline, e o service
+worker guarda esse arquivo para o painel instalado abrir no tema certo sem rede. O
 `tema.spec.ts` confere que todo texto do claro passa de 4,5:1 de contraste.
 
 **Tempo real**: uma única conexão Socket.io para o painel inteiro
