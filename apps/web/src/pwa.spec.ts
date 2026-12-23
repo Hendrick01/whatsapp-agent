@@ -142,6 +142,40 @@ describe('service worker', () => {
     expect(caches.match).toHaveBeenCalledWith('/');
   });
 
+  it('ao instalar, guarda o tema.js junto com a casca', async () => {
+    const e = evento('/');
+
+    ouvintes.install(e);
+    await Promise.all(e.pendentes);
+
+    expect(cache.addAll).toHaveBeenCalledWith(
+      expect.arrayContaining(['/', '/tema.js']),
+    );
+  });
+
+  it('tema.js vem da rede e fica guardado', async () => {
+    const daRede = resposta();
+    buscar.mockResolvedValue(daRede);
+    const e = evento('/tema.js', { mode: 'no-cors' });
+
+    ouvintes.fetch(e);
+
+    await expect(e.pendentes[0]).resolves.toBe(daRede);
+    await Promise.all(e.pendentes);
+    expect(cache.put).toHaveBeenCalledWith('/tema.js', { copia: true });
+  });
+
+  it('sem rede, o tema.js e o guardado', async () => {
+    buscar.mockRejectedValue(new TypeError('offline'));
+    caches.match.mockResolvedValue('tema guardado');
+    const e = evento('/tema.js', { mode: 'no-cors' });
+
+    ouvintes.fetch(e);
+
+    await expect(e.pendentes[0]).resolves.toBe('tema guardado');
+    expect(caches.match).toHaveBeenCalledWith('/tema.js');
+  });
+
   it('arquivo de /assets/ ja guardado nem vai a rede', async () => {
     caches.match.mockResolvedValue('guardado');
     const e = evento('/assets/index-abc123.js');
@@ -153,14 +187,14 @@ describe('service worker', () => {
   });
 
   it('ao ativar, apaga o que versoes anteriores guardaram', async () => {
-    caches.keys.mockResolvedValue(['painel-v0', 'painel-v1']);
+    caches.keys.mockResolvedValue(['painel-v1', 'painel-v2']);
     const e = evento('/');
 
     ouvintes.activate(e);
     await Promise.all(e.pendentes);
 
-    expect(caches.delete).toHaveBeenCalledWith('painel-v0');
-    expect(caches.delete).not.toHaveBeenCalledWith('painel-v1');
+    expect(caches.delete).toHaveBeenCalledWith('painel-v1');
+    expect(caches.delete).not.toHaveBeenCalledWith('painel-v2');
   });
 });
 

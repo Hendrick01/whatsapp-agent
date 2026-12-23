@@ -198,6 +198,7 @@ h1 {
 .pedido-do-titular > label,
 .cadastro-2fa > label,
 .acoes-2fa > label,
+.campo-do-controlador > label,
 .template-edicao label {
   display: block;
   font-size: 0.78rem;
@@ -211,7 +212,8 @@ h1 {
 .busca-titular > input,
 .pedido-do-titular > input,
 .cadastro-2fa > input,
-.acoes-2fa > input {
+.acoes-2fa > input,
+.campo-do-controlador > input {
   display: block;
   width: 100%;
   max-width: 26rem;
@@ -1906,9 +1908,11 @@ audio.anexo {
 }
 
 .roteiro-texto > .muted {
+  display: block;
   margin: 0.15rem 0 0.35rem;
 }
 
+.roteiro-texto input[type='text'],
 .roteiro-texto textarea {
   display: block;
   width: 100%;
