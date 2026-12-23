@@ -233,6 +233,18 @@ h1 {
   border-bottom: none;
 }
 
+/* Linha do card Equipe: nome, função e botões. No celular os botões descem em
+   vez de empurrar a página para o lado (Lote 15). */
+.check.pessoa {
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+}
+
+.check.pessoa > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

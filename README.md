@@ -157,7 +157,7 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | POST   | `/api/auth/2fa/desativar`| autenticado       | Desliga o 2FA (exige a senha)                    |
 | POST   | `/api/auth/2fa/codigos`  | autenticado       | Gera novos códigos de recuperação                |
 | GET    | `/api/usuarios`          | ADMIN, SUPERVISOR | Usuários da clínica                              |
-| POST   | `/api/usuarios`          | ADMIN             | Cria usuário                                     |
+| POST   | `/api/usuarios`          | ADMIN             | Cria usuário (devolve uma senha temporária)      |
 | PATCH  | `/api/usuarios/:id`      | ADMIN             | Altera nome, papel ou situação                   |
 | POST   | `/api/usuarios/:id/senha` | ADMIN            | Reseta a senha (devolve uma temporária)          |
 | GET    | `/api/clinica`           | ADMIN, SUPERVISOR | Horário de atendimento, fuso e ids da Meta (só leitura) |
@@ -719,6 +719,14 @@ Sessão restrita é o mesmo mecanismo do 2FA obrigatório, generalizado nesta fa
 que o restringe. Resetar a própria senha é recusado — para isso existe a troca,
 que exige a senha atual; permitir daria a um token roubado o poder de trocar a
 senha sem conhecer a antiga.
+
+### Cadastro da equipe (Lote 15)
+
+O card Equipe, na aba Diagnóstico, cadastra quem vai usar o painel: nome,
+e-mail, função e, com duas ou mais unidades, quais a pessoa atende. Só ADMIN. A
+senha segue o reset: `POST /api/usuarios` a gera, mostra uma única vez e obriga
+a troca no primeiro acesso; o corpo não aceita senha. O e-mail é único na
+instalação inteira, porque o login não pergunta a empresa.
 
 Verificação: `npm run verifica:configuracao -w @whatsapp-agent/api`.
 

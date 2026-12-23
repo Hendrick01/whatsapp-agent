@@ -1,23 +1,44 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import {
+  type FormEvent,
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   ApiError,
+  cadastrarNaEquipe,
   definirUnidadesDoUsuario,
   liberarBloqueioDeUsuario,
   listarEquipe,
   listarUnidades,
   resetarSenhaDeUsuario,
 } from '../lib/api';
-import type { Unidade, UsuarioDaEquipe } from '../types';
-import { ROTULO_DO_PAPEL } from '../lib/papeis';
+import type { PapelUsuario, Unidade, UsuarioDaEquipe } from '../types';
+import { O_QUE_O_PAPEL_FAZ, ROTULO_DO_PAPEL } from '../lib/papeis';
+
+interface SenhaEntregue {
+  email: string;
+  senha: string;
+}
+
+const PESSOA_EM_BRANCO = {
+  nome: '',
+  email: '',
+  papel: 'ATENDENTE' as PapelUsuario,
+  unidadeIds: [] as string[],
+};
 
 /** Visivel para ADMIN e SUPERVISOR — a lista completa vira tela propria na Fase 7. */
 export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
   const [usuarios, setUsuarios] = useState<UsuarioDaEquipe[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [resetado, setResetado] = useState<{
-    email: string;
-    senha: string;
-  } | null>(null);
+  const [resetado, setResetado] = useState<SenhaEntregue | null>(null);
+  const [nova, setNova] = useState(PESSOA_EM_BRANCO);
+  const [cadastrada, setCadastrada] = useState<SenhaEntregue | null>(null);
+  const [cadastrando, setCadastrando] = useState(false);
+  const [erroDoCadastro, setErroDoCadastro] = useState<string | null>(null);
   const [unidades, setUnidades] = useState<Unidade[]>([]);
   const [unidadesEmEdicao, setUnidadesEmEdicao] = useState<{
     usuarioId: string;
@@ -49,6 +70,36 @@ export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
       setResetado({ email: usuario.email, senha: senhaTemporaria });
     } catch (causa) {
       traduzir(causa, 'Falha ao resetar');
+    }
+  };
+
+  /**
+   * Cadastro de quem vai usar o painel (Lote 15). A senha segue o reset: o
+   * servidor gera, a tela mostra uma vez e a pessoa troca no primeiro acesso.
+   */
+  const cadastrar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    setErroDoCadastro(null);
+    setCadastrando(true);
+
+    try {
+      const { usuario, senhaTemporaria } = await cadastrarNaEquipe({
+        nome: nova.nome.trim(),
+        email: nova.email.trim(),
+        papel: nova.papel,
+        // Admin vê todas as unidades: marcação feita antes de trocar o papel
+        // não vai junto.
+        unidadeIds: nova.papel === 'ADMIN' ? [] : nova.unidadeIds,
+      });
+      setCadastrada({ email: usuario.email, senha: senhaTemporaria });
+      setNova(PESSOA_EM_BRANCO);
+      await carregar();
+    } catch (causa) {
+      setErroDoCadastro(
+        causa instanceof ApiError ? causa.message : 'Falha ao cadastrar',
+      );
+    } finally {
+      setCadastrando(false);
     }
   };
 
@@ -133,23 +184,12 @@ export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
       {!usuarios && !erro && <p className="muted">Carregando…</p>}
 
       {resetado && (
-        <div className="concessao">
-          <p>
-            <strong>Senha temporária de {resetado.email}.</strong> Ela aparece
-            uma única vez e vale só até a pessoa trocá-la no próximo acesso.
-          </p>
-          <p>
-            <code>{resetado.senha}</code>
-          </p>
-          <button className="secundario" onClick={() => setResetado(null)}>
-            Já anotei
-          </button>
-        </div>
+        <SenhaTemporaria {...resetado} aoAnotar={() => setResetado(null)} />
       )}
 
       {usuarios?.map((usuario) => (
         <Fragment key={usuario.id}>
-          <div className="check">
+          <div className="check pessoa">
             <span>
               {usuario.nome} <span className="muted">· {usuario.email}</span>
               {comUnidades && (
@@ -234,7 +274,130 @@ export function UsuariosCard({ ehAdmin = false }: { ehAdmin?: boolean }) {
           )}
         </Fragment>
       ))}
+
+      {ehAdmin && (
+        <form className="template-edicao" onSubmit={(e) => void cadastrar(e)}>
+          <h3>Nova pessoa</h3>
+
+          <label htmlFor="equipe-nome">Nome</label>
+          <input
+            id="equipe-nome"
+            type="text"
+            value={nova.nome}
+            maxLength={120}
+            autoComplete="off"
+            onChange={(e) => setNova({ ...nova, nome: e.target.value })}
+          />
+
+          <label htmlFor="equipe-email">E-mail (é com ele que a pessoa entra)</label>
+          <input
+            id="equipe-email"
+            type="email"
+            value={nova.email}
+            autoComplete="off"
+            onChange={(e) => setNova({ ...nova, email: e.target.value })}
+          />
+
+          <label htmlFor="equipe-papel">Função</label>
+          <select
+            id="equipe-papel"
+            value={nova.papel}
+            aria-describedby="equipe-papel-dica"
+            onChange={(e) =>
+              setNova({ ...nova, papel: e.target.value as PapelUsuario })
+            }
+          >
+            {O_QUE_O_PAPEL_FAZ.map(({ papel }) => (
+              <option key={papel} value={papel}>
+                {ROTULO_DO_PAPEL[papel]}
+              </option>
+            ))}
+          </select>
+          <p className="subtitle" id="equipe-papel-dica">
+            {O_QUE_O_PAPEL_FAZ.find(({ papel }) => papel === nova.papel)?.faz}
+          </p>
+
+          {comUnidades && nova.papel !== 'ADMIN' && (
+            <fieldset className="template-edicao">
+              <legend>Unidades que a pessoa atende</legend>
+              <p className="subtitle">Nenhuma marcada = todas.</p>
+              {unidades.map((unidade) => (
+                <label className="checkbox" key={unidade.id}>
+                  <input
+                    type="checkbox"
+                    checked={nova.unidadeIds.includes(unidade.id)}
+                    onChange={() =>
+                      setNova({
+                        ...nova,
+                        unidadeIds: nova.unidadeIds.includes(unidade.id)
+                          ? nova.unidadeIds.filter((id) => id !== unidade.id)
+                          : [...nova.unidadeIds, unidade.id],
+                      })
+                    }
+                  />
+                  {unidade.nome}
+                  {!unidade.ativa && ' (desativada)'}
+                </label>
+              ))}
+            </fieldset>
+          )}
+
+          {erroDoCadastro && <p className="erro">{erroDoCadastro}</p>}
+
+          <div className="template-acoes">
+            <button
+              type="submit"
+              disabled={
+                cadastrando || nova.nome.trim().length < 2 || !nova.email.trim()
+              }
+            >
+              Cadastrar
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Embaixo do formulário, onde a pessoa acabou de clicar. */}
+      {cadastrada && (
+        <SenhaTemporaria
+          {...cadastrada}
+          pessoasNaLista={usuarios?.length}
+          aoAnotar={() => setCadastrada(null)}
+        />
+      )}
     </section>
+  );
+}
+
+/** Senha gerada no servidor, do reset ou do cadastro: aparece uma vez só. */
+function SenhaTemporaria({
+  email,
+  senha,
+  pessoasNaLista,
+  aoAnotar,
+}: SenhaEntregue & { pessoasNaLista?: number; aoAnotar: () => void }) {
+  const caixa = useRef<HTMLDivElement>(null);
+
+  // Só aparece uma vez: rola até ela, para ninguém sair sem ver. De novo quando
+  // a lista cresce, porque a linha nova, acima, empurra a caixa para baixo.
+  useEffect(() => {
+    caixa.current?.scrollIntoView({ block: 'nearest' });
+  }, [senha, pessoasNaLista]);
+
+  return (
+    <div className="concessao" role="status" ref={caixa}>
+      <p>
+        <strong>Senha temporária de {email}.</strong> Ela aparece uma única vez
+        e vale só até a pessoa trocá-la no próximo acesso. Entregue por um canal
+        seguro.
+      </p>
+      <p>
+        <code>{senha}</code>
+      </p>
+      <button type="button" className="secundario" onClick={aoAnotar}>
+        Já anotei
+      </button>
+    </div>
   );
 }
 

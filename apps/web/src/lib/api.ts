@@ -60,6 +60,7 @@ import type {
   StatusFunil,
   UsuarioDaEquipe,
   UsuarioPublico,
+  PapelUsuario,
 } from '../types';
 
 /**
@@ -604,6 +605,18 @@ export const baixarArquivoDaMensagem = (mensagemId: string): Promise<Blob> =>
 
 export const listarEquipe = (): Promise<UsuarioDaEquipe[]> =>
   apiFetch<UsuarioDaEquipe[]>('/api/usuarios');
+
+/**
+ * Cadastra alguém na equipe (Lote 15). A senha é gerada no servidor e volta uma
+ * única vez; a pessoa troca no primeiro acesso.
+ */
+export const cadastrarNaEquipe = (dados: {
+  nome: string;
+  email: string;
+  papel: PapelUsuario;
+  unidadeIds: string[];
+}): Promise<{ usuario: UsuarioPublico; senhaTemporaria: string }> =>
+  apiFetch('/api/usuarios', { method: 'POST', body: JSON.stringify(dados) });
 
 /** Unidades que a pessoa atende (Lote 5); lista vazia = todas. */
 export const definirUnidadesDoUsuario = (
