@@ -432,7 +432,7 @@ export function ConfiguracaoDaClinica({ ehAdmin }: { ehAdmin: boolean }) {
             </p>
           )}
           {CAMPOS_DO_CONTROLADOR.map(({ campo, rotulo, dica }) => (
-            <div key={campo}>
+            <div key={campo} className="campo-do-controlador">
               <label htmlFor={`controlador-${campo}`}>
                 {rotulo}
                 {dica && <span className="muted"> ({dica})</span>}
