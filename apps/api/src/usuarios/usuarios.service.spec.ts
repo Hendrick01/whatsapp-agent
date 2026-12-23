@@ -1,5 +1,9 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { PapelUsuario } from '@prisma/client';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { PapelUsuario, Prisma } from '@prisma/client';
 import { DoisFatoresService } from '../auth/dois-fatores.service';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { conferirSenha } from '../auth/senha';
@@ -37,6 +41,7 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
     findFirst: jest.fn(),
     findMany: jest.fn(),
     update: jest.fn(),
+    create: jest.fn(),
   };
   const refreshToken = { updateMany: jest.fn() };
   const prisma = {
@@ -154,6 +159,62 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
         NotFoundException,
       );
       expect(tentativas.liberarConta).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cadastro na equipe (Lote 15)', () => {
+    const nova = {
+      nome: ' Bruno Costa ',
+      email: ' Bruno@Empresa.COM ',
+      papel: PapelUsuario.ATENDENTE,
+    };
+
+    beforeEach(() => {
+      usuario.create.mockImplementation(async ({ data }) =>
+        usuarioFake({ id: 'usuario-10', ...data }),
+      );
+    });
+
+    it('gera a senha, grava so o hash e obriga a troca', async () => {
+      const { usuario: criado, senhaTemporaria } = await criar().criar(
+        admin,
+        nova,
+      );
+
+      const { data } = usuario.create.mock.calls[0][0];
+      expect(senhaTemporaria).toHaveLength(12);
+      expect(data.senhaHash).not.toContain(senhaTemporaria);
+      await expect(
+        conferirSenha(senhaTemporaria, data.senhaHash),
+      ).resolves.toBe(true);
+      expect(data.deveTrocarSenha).toBe(true);
+      expect(criado.deveTrocarSenha).toBe(true);
+    });
+
+    it('cadastra na empresa de quem esta logado, com nome e e-mail limpos', async () => {
+      await criar().criar(admin, { ...nova, unidadeIds: ['u-1'] });
+
+      expect(unidades.conferirIds).toHaveBeenCalledWith(CLINICA, ['u-1']);
+      expect(usuario.create.mock.calls[0][0].data).toMatchObject({
+        clinicaId: CLINICA,
+        nome: 'Bruno Costa',
+        email: 'bruno@empresa.com',
+        papel: PapelUsuario.ATENDENTE,
+        unidadeIds: ['u-1'],
+      });
+    });
+
+    it('e-mail repetido vira aviso claro', async () => {
+      usuario.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('unique', {
+          code: 'P2002',
+          clientVersion: 'x',
+        }),
+      );
+
+      await expect(criar().criar(admin, nova)).rejects.toThrow(
+        new ConflictException('Já existe um usuário com esse e-mail'),
+      );
     });
   });
 

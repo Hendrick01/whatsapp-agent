@@ -28,6 +28,10 @@ export interface UsuarioDaEquipe extends UsuarioPublico {
   bloqueadoPorSegundos: number;
 }
 
+/** 12 caracteres aleatorios: vale ate a pessoa trocar, no proximo acesso. */
+const gerarSenhaTemporaria = (): string =>
+  randomBytes(9).toString('base64url');
+
 /**
  * Toda consulta e escopada pelo `clinicaId` do token — nunca por um id vindo do
  * corpo da requisicao. E o que impede um admin de uma clinica de enxergar ou
@@ -69,10 +73,16 @@ export class UsuariosService {
     }));
   }
 
+  /**
+   * Cadastra alguem na equipe (Lote 15). A senha segue o desenho do reset:
+   * gerada aqui, devolvida uma unica vez e trocada no primeiro acesso, para
+   * que uma senha conhecida por quem cadastrou nao valha indefinidamente.
+   */
   async criar(
     autor: UsuarioAutenticado,
     dto: CriarUsuarioDto,
-  ): Promise<UsuarioPublico> {
+  ): Promise<{ usuario: UsuarioPublico; senhaTemporaria: string }> {
+    const senhaTemporaria = gerarSenhaTemporaria();
     const unidadeIds = await this.unidades.conferirIds(
       autor.clinicaId,
       dto.unidadeIds ?? [],
@@ -84,19 +94,24 @@ export class UsuariosService {
           clinicaId: autor.clinicaId,
           nome: dto.nome.trim(),
           email: dto.email.toLowerCase().trim(),
-          senhaHash: await gerarHashSenha(dto.senha),
+          senhaHash: await gerarHashSenha(senhaTemporaria),
+          deveTrocarSenha: true,
           papel: dto.papel,
           unidadeIds,
         },
       });
 
-      return this.publico(usuario);
+      this.logger.log(
+        `${usuario.email} cadastrado como ${usuario.papel} por ${autor.email}`,
+      );
+
+      return { usuario: this.publico(usuario), senhaTemporaria };
     } catch (erro) {
       if (
         erro instanceof Prisma.PrismaClientKnownRequestError &&
         erro.code === 'P2002'
       ) {
-        throw new ConflictException('Ja existe um usuario com esse e-mail');
+        throw new ConflictException('Já existe um usuário com esse e-mail');
       }
       throw erro;
     }
@@ -177,7 +192,7 @@ export class UsuariosService {
       );
     }
 
-    const senhaTemporaria = randomBytes(9).toString('base64url');
+    const senhaTemporaria = gerarSenhaTemporaria();
 
     await this.prisma.$transaction([
       this.prisma.usuario.update({
