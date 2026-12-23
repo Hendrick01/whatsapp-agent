@@ -26,12 +26,13 @@ export class UsuariosController {
     return this.usuarios.listar(autor);
   }
 
+  /** Devolve a senha temporaria uma unica vez, como o reset (Lote 15). */
   @Post()
   @Roles(PapelUsuario.ADMIN)
   criar(
     @UsuarioAtual() autor: UsuarioAutenticado,
     @Body() dto: CriarUsuarioDto,
-  ): Promise<UsuarioPublico> {
+  ): Promise<{ usuario: UsuarioPublico; senhaTemporaria: string }> {
     return this.usuarios.criar(autor, dto);
   }
 
