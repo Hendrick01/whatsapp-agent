@@ -33,9 +33,15 @@ const RealtimeContext = createContext<RealtimeValor | null>(null);
  */
 export function RealtimeProvider({
   ativo,
+  aoRenovar,
   children,
 }: {
   ativo: boolean;
+  /**
+   * Chamado quando o servidor derruba a conexao e a sessao se renova (Lote 16):
+   * a funcao da pessoa pode ter mudado, e o menu depende dela.
+   */
+  aoRenovar?: () => Promise<void>;
   children: ReactNode;
 }) {
   const [socketId, setSocketId] = useState<string | null>(null);
@@ -43,6 +49,9 @@ export function RealtimeProvider({
   const proximoId = useRef(0);
   const socketRef = useRef<Socket | null>(null);
   const assinantes = useRef(new Map<string, Set<(payload: unknown) => void>>());
+  // Por ref: trocar a funcao a cada render nao pode refazer a conexao.
+  const aoRenovarRef = useRef(aoRenovar);
+  aoRenovarRef.current = aoRenovar;
 
   const registrar = useCallback((evento: string, detalhe: unknown) => {
     const entrada: LogEntry = {
@@ -103,7 +112,11 @@ export function RealtimeProvider({
     socket.on('system:unauthorized', (payload) => {
       registrar('system:unauthorized', payload);
       void renovarSessao().then((renovou) => {
-        if (renovou) socket.connect();
+        if (!renovou) return;
+        socket.connect();
+        // Sem resposta, o menu fica como estava: a API continua recusando o que
+        // a funcao nova nao pode.
+        aoRenovarRef.current?.().catch(() => undefined);
       });
     });
 

@@ -618,14 +618,24 @@ export const cadastrarNaEquipe = (dados: {
 }): Promise<{ usuario: UsuarioPublico; senhaTemporaria: string }> =>
   apiFetch('/api/usuarios', { method: 'POST', body: JSON.stringify(dados) });
 
-/** Unidades que a pessoa atende (Lote 5); lista vazia = todas. */
-export const definirUnidadesDoUsuario = (
+/**
+ * Corrige, desativa ou reativa alguém da equipe (Lote 16). Só vai o que mudou;
+ * `unidadeIds` vazia = todas (Lote 5). Quem deixa de atender devolve as
+ * conversas para a fila, e a resposta diz quantas foram.
+ */
+export const atualizarNaEquipe = (
   id: string,
-  unidadeIds: string[],
-): Promise<UsuarioPublico> =>
+  dados: {
+    nome?: string;
+    email?: string;
+    papel?: PapelUsuario;
+    ativo?: boolean;
+    unidadeIds?: string[];
+  },
+): Promise<UsuarioPublico & { conversasDevolvidas: number }> =>
   apiFetch(`/api/usuarios/${id}`, {
     method: 'PATCH',
-    body: JSON.stringify({ unidadeIds }),
+    body: JSON.stringify(dados),
   });
 
 /** Desfaz na hora o bloqueio por tentativas de login (Fase 14.5). */

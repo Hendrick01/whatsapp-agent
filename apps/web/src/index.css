@@ -241,8 +241,36 @@ h1 {
 }
 
 .check.pessoa > span:first-child {
+  flex: 1 1 14rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Sem o verde do contador de mensagens, que usa a mesma classe: pintaria até quem
+   está desativado e apagaria as etiquetas (Lote 16). */
+.check.pessoa .badge {
+  flex-wrap: wrap;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.8rem;
+}
+
+/* Os botões descem juntos, em vez de cada um ir para um canto (Lote 16). */
+.pessoa-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.pessoa-acoes:empty {
+  display: none;
+}
+
+.pessoa-edicao {
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border);
 }
 
 .badge {
