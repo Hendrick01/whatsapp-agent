@@ -359,6 +359,66 @@ export class FilaService {
   }
 
   /**
+   * A pessoa deixou de atender (Lote 16): foi desativada ou passou a uma funcao
+   * que nao ve as conversas. O que ela tinha assumido volta para a fila na
+   * hora, sem esperar os 15 minutos da auto-liberacao, e o que estava sugerido
+   * a ela e sugerido a outro. Chame depois de gravar a mudanca: a distribuicao
+   * so deixa a pessoa de fora se o banco ja disser que ela nao atende.
+   */
+  async devolverTudoDe(
+    usuario: { id: string; clinicaId: string },
+    motivo: string,
+  ): Promise<number> {
+    const prisma = this.prisma.paraClinica(usuario.clinicaId);
+
+    await prisma.usuario.update({
+      where: { id: usuario.id },
+      data: { online: false },
+    });
+
+    const assumidas = await prisma.conversa.findMany({
+      where: {
+        status: StatusConversa.EM_ATENDIMENTO,
+        atendenteId: usuario.id,
+      },
+      select: { id: true, cliente: { select: { nome: true, telefone: true } } },
+    });
+    const sugeridas = await prisma.conversa.findMany({
+      where: {
+        status: StatusConversa.AGUARDANDO,
+        atendenteSugeridoId: usuario.id,
+      },
+      select: { id: true },
+    });
+
+    for (const conversa of assumidas) {
+      await this.devolverParaFila(
+        prisma,
+        usuario.clinicaId,
+        conversa.id,
+        `Conversa devolvida à fila: ${motivo}.`,
+      );
+
+      this.avisar(usuario.clinicaId, 'fila:conversa-liberada', {
+        conversaId: conversa.id,
+        motivo,
+        nome: conversa.cliente.nome ?? conversa.cliente.telefone,
+      });
+    }
+
+    for (const conversa of sugeridas) {
+      await this.sugerirAtendente(usuario.clinicaId, conversa.id);
+    }
+
+    this.avisar(usuario.clinicaId, 'fila:presenca', {
+      usuarioId: usuario.id,
+      online: false,
+    });
+
+    return assumidas.length;
+  }
+
+  /**
    * Sugere a conversa para o atendente online com menos carga (ETP9). Sem
    * ninguem online, a conversa fica na fila sem sugestao — e a fila continua
    * visivel para quem entrar depois.

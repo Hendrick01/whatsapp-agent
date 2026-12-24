@@ -14,7 +14,11 @@ import { PapelUsuario } from '@prisma/client';
 import { UsuarioAutenticado, UsuarioPublico } from '../auth/auth.types';
 import { Roles, UsuarioAtual } from '../auth/decorators';
 import { AtualizarUsuarioDto, CriarUsuarioDto } from './usuarios.dto';
-import { UsuarioDaEquipe, UsuariosService } from './usuarios.service';
+import {
+  UsuarioAtualizado,
+  UsuarioDaEquipe,
+  UsuariosService,
+} from './usuarios.service';
 
 @Controller('usuarios')
 export class UsuariosController {
@@ -71,7 +75,7 @@ export class UsuariosController {
     @UsuarioAtual() autor: UsuarioAutenticado,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AtualizarUsuarioDto,
-  ): Promise<UsuarioPublico> {
+  ): Promise<UsuarioAtualizado> {
     return this.usuarios.atualizar(autor, id, dto);
   }
 }

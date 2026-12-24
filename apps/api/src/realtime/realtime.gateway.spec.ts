@@ -1,5 +1,6 @@
 import { PapelUsuario } from '@prisma/client';
 import { TokenService } from '../auth/token.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { UnidadesService } from '../unidades/unidades.service';
 import { RealtimeGateway } from './realtime.gateway';
 
@@ -16,6 +17,7 @@ describe('RealtimeGateway: salas por unidade (Lote 5)', () => {
     unidadesDe: jest.fn(),
     unidadeDaConversa: jest.fn(),
   };
+  const usuarioNoBanco = { findUnique: jest.fn() };
 
   let gateway: RealtimeGateway;
 
@@ -27,9 +29,11 @@ describe('RealtimeGateway: salas por unidade (Lote 5)', () => {
     server.to.mockReturnValue({ emit });
     unidades.unidadesDe.mockResolvedValue([]);
     unidades.unidadeDaConversa.mockResolvedValue(null);
+    usuarioNoBanco.findUnique.mockResolvedValue({ ativo: true });
     gateway = new RealtimeGateway(
       tokens as unknown as TokenService,
       unidades as unknown as UnidadesService,
+      { usuario: usuarioNoBanco } as unknown as PrismaService,
     );
     (gateway as unknown as { server: typeof server }).server = server;
   });
@@ -150,6 +154,38 @@ describe('RealtimeGateway: salas por unidade (Lote 5)', () => {
     await esvaziar();
 
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('conta desativada nao conecta, mesmo com token ainda valido (Lote 16)', async () => {
+    tokens.verificarAccessToken.mockResolvedValue({
+      id: 'u1',
+      clinicaId: CLINICA,
+      papel: PapelUsuario.ATENDENTE,
+      email: 'a@x',
+    });
+    usuarioNoBanco.findUnique.mockResolvedValue({ ativo: false });
+
+    const cliente = socket();
+    await gateway.handleConnection(cliente as never);
+
+    expect(cliente.join).not.toHaveBeenCalled();
+    expect(cliente.emit).toHaveBeenCalledWith('system:unauthorized', {
+      motivo: 'conta desativada',
+    });
+    expect(cliente.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it('encerra as conexoes abertas de uma pessoa, avisando antes (Lote 16)', () => {
+    const passos: string[] = [];
+    server.in.mockReturnValue({
+      emit: jest.fn((evento: string) => passos.push(evento)),
+      disconnectSockets: jest.fn((tudo: boolean) => passos.push(`fecha ${tudo}`)),
+    });
+
+    gateway.encerrarConexoes('u1', 'conta desativada');
+
+    expect(server.in).toHaveBeenCalledWith('usuario:u1');
+    expect(passos).toEqual(['system:unauthorized', 'fecha true']);
   });
 
   it('troca as salas de unidade das conexoes abertas de quem foi editado', async () => {

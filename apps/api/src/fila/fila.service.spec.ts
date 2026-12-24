@@ -378,6 +378,75 @@ describe('FilaService', () => {
     });
   });
 
+  describe('quem deixou de atender (Lote 16)', () => {
+    const saiu = { id: 'usuario-1', clinicaId: CLINICA };
+
+    it('o que ela assumiu volta para a fila na hora, com nota e aviso', async () => {
+      conversa.findMany
+        .mockResolvedValueOnce([
+          { id: 'a', cliente: { nome: 'Maria', telefone: '551190000001' } },
+          { id: 'b', cliente: { nome: null, telefone: '551190000002' } },
+        ])
+        .mockResolvedValueOnce([]);
+
+      await expect(
+        service.devolverTudoDe(saiu, 'o acesso de Ana foi desativado'),
+      ).resolves.toBe(2);
+
+      expect(conversa.findMany.mock.calls[0][0].where).toEqual({
+        status: StatusConversa.EM_ATENDIMENTO,
+        atendenteId: 'usuario-1',
+      });
+      expect(conversa.update).toHaveBeenCalledWith({
+        where: { id: 'a' },
+        data: expect.objectContaining({
+          status: StatusConversa.AGUARDANDO,
+          atendenteId: null,
+        }),
+      });
+      expect(mensagem.create.mock.calls[0][0].data).toMatchObject({
+        conversaId: 'a',
+        statusEntrega: StatusEntrega.INTERNA,
+        texto:
+          'Conversa devolvida à fila: o acesso de Ana foi desativado.',
+      });
+      expect(realtime.broadcastParaClinica).toHaveBeenCalledWith(
+        CLINICA,
+        'fila:conversa-liberada',
+        {
+          conversaId: 'b',
+          motivo: 'o acesso de Ana foi desativado',
+          nome: '551190000002',
+        },
+      );
+    });
+
+    it('fica fora do ar, e o que era sugerido a ela vai para outra pessoa', async () => {
+      conversa.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'c' }]);
+      usuario.findMany.mockResolvedValue([
+        { id: 'usuario-2', papel: PapelUsuario.ATENDENTE, unidadeIds: [] },
+      ]);
+
+      await expect(service.devolverTudoDe(saiu, 'x')).resolves.toBe(0);
+
+      expect(usuario.update).toHaveBeenCalledWith({
+        where: { id: 'usuario-1' },
+        data: { online: false },
+      });
+      expect(conversa.update).toHaveBeenCalledWith({
+        where: { id: 'c' },
+        data: {
+          atendenteSugeridoId: 'usuario-2',
+          sugeridoEm: expect.any(Date),
+        },
+      });
+      // Sugestao trocada nao e conversa devolvida: ninguem precisa de aviso.
+      expect(mensagem.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('paciente que volta (Lote 2)', () => {
     const AGORA = new Date('2026-08-20T12:00:00.000Z');
     const respostaDaAna = {
