@@ -1,23 +1,14 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../lib/api';
 import { TrocarSenha } from './TrocarSenha';
 
-vi.mock('../../lib/api', async () => {
-  const real = await vi.importActual<typeof import('../../lib/api')>(
-    '../../lib/api',
-  );
-
-  return { ...real, alterarSenha: vi.fn() };
-});
-
-const recarregarPerfil = vi.fn();
+const trocarSenha = vi.fn();
 
 vi.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ recarregarPerfil }),
+  useAuth: () => ({ trocarSenha }),
 }));
-
-const api = await import('../../lib/api');
 
 async function preencher(atual: string, nova: string, confirmacao = nova) {
   await userEvent.type(screen.getByLabelText(/Senha (atual|temporária)/), atual);
@@ -29,17 +20,17 @@ async function preencher(atual: string, nova: string, confirmacao = nova) {
 describe('TrocarSenha (Fase 14.5)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.alterarSenha).mockResolvedValue(undefined);
+    trocarSenha.mockResolvedValue(undefined);
   });
 
   it('troca a senha exigindo a atual', async () => {
     render(<TrocarSenha />);
     await preencher('senha-antiga', 'senha-nova-123');
 
-    expect(api.alterarSenha).toHaveBeenCalledWith(
-      'senha-antiga',
-      'senha-nova-123',
-    );
+    expect(trocarSenha).toHaveBeenCalledWith('senha-antiga', 'senha-nova-123');
+    expect(
+      await screen.findByText(/As outras sessões foram encerradas/),
+    ).toBeInTheDocument();
   });
 
   it('recusa confirmação diferente antes de chamar o servidor', async () => {
@@ -47,7 +38,7 @@ describe('TrocarSenha (Fase 14.5)', () => {
     await preencher('senha-antiga', 'senha-nova-123', 'outra-coisa-123');
 
     expect(await screen.findByText(/não confere/)).toBeInTheDocument();
-    expect(api.alterarSenha).not.toHaveBeenCalled();
+    expect(trocarSenha).not.toHaveBeenCalled();
   });
 
   it('recusa senha curta antes de chamar o servidor', async () => {
@@ -55,7 +46,7 @@ describe('TrocarSenha (Fase 14.5)', () => {
     await preencher('senha-antiga', 'curta');
 
     expect(await screen.findByText(/pelo menos 8 caracteres/)).toBeInTheDocument();
-    expect(api.alterarSenha).not.toHaveBeenCalled();
+    expect(trocarSenha).not.toHaveBeenCalled();
   });
 
   it('no modo obrigatório explica de onde veio a senha', async () => {
@@ -68,17 +59,8 @@ describe('TrocarSenha (Fase 14.5)', () => {
     expect(screen.getByLabelText('Senha temporária')).toBeInTheDocument();
   });
 
-  it('recarrega o perfil, que é o que solta o painel bloqueado', async () => {
-    render(<TrocarSenha obrigatoria />);
-    await preencher('temporaria', 'senha-nova-123');
-
-    await waitFor(() => expect(recarregarPerfil).toHaveBeenCalled());
-  });
-
   it('mostra o erro do servidor quando a senha atual não confere', async () => {
-    vi.mocked(api.alterarSenha).mockRejectedValue(
-      new api.ApiError(401, 'Senha atual incorreta'),
-    );
+    trocarSenha.mockRejectedValue(new ApiError(401, 'Senha atual incorreta'));
 
     render(<TrocarSenha />);
     await preencher('errada', 'senha-nova-123');

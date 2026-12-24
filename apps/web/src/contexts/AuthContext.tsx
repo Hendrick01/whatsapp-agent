@@ -23,6 +23,8 @@ interface AuthContextValue {
   ) => Promise<DesafioDeSegundoFator | null>;
   concluirSegundoFator: (desafio: string, codigo: string) => Promise<void>;
   sair: () => Promise<void>;
+  /** Troca a propria senha e segue com a sessao nova que o servidor devolve. */
+  trocarSenha: (senhaAtual: string, novaSenha: string) => Promise<void>;
   /** Releitura do perfil, usada depois de ativar o 2FA. */
   recarregarPerfil: () => Promise<void>;
 }
@@ -85,6 +87,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const trocarSenha = useCallback(
+    async (senhaAtual: string, novaSenha: string) => {
+      const sessao = await api.alterarSenha(senhaAtual, novaSenha);
+      setUsuario(sessao.usuario);
+    },
+    [],
+  );
+
   const recarregarPerfil = useCallback(async () => {
     setUsuario(await api.apiFetch<UsuarioPublico>('/api/auth/me'));
   }, []);
@@ -101,9 +111,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       entrar,
       concluirSegundoFator,
       sair,
+      trocarSenha,
       recarregarPerfil,
     }),
-    [usuario, carregando, entrar, concluirSegundoFator, sair, recarregarPerfil],
+    [
+      usuario,
+      carregando,
+      entrar,
+      concluirSegundoFator,
+      sair,
+      trocarSenha,
+      recarregarPerfil,
+    ],
   );
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;

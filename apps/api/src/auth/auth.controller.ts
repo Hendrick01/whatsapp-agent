@@ -158,15 +158,22 @@ export class AuthController {
     return this.auth.perfil(usuario.id);
   }
 
-  /** Alcancavel pela sessao restrita: e a saida de quem tem senha temporaria. */
+  /**
+   * Alcancavel pela sessao restrita: e a saida de quem tem senha temporaria.
+   * Responde como um login, com a sessao ja sem a restricao (Lote 17).
+   */
   @Post('senha')
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   @PermiteSessaoRestrita()
-  alterarSenha(
+  async alterarSenha(
     @UsuarioAtual() usuario: UsuarioAutenticado,
     @Body() dto: AlterarSenhaDto,
-  ): Promise<void> {
-    return this.auth.alterarSenha(usuario.id, dto.senhaAtual, dto.novaSenha);
+    @Res({ passthrough: true }) resposta: Response,
+  ): Promise<RespostaDeSessao> {
+    return this.responderSessao(
+      await this.auth.alterarSenha(usuario.id, dto.senhaAtual, dto.novaSenha),
+      resposta,
+    );
   }
 
   // --- Verificacao em duas etapas (ETP15) ----------------------------------

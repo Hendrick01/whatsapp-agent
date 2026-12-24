@@ -150,7 +150,7 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | POST   | `/api/auth/refresh`      | público           | Rotaciona o refresh token (lido do cookie)       |
 | POST   | `/api/auth/logout`       | público           | Revoga o refresh token e apaga o cookie          |
 | GET    | `/api/auth/me`           | autenticado       | Perfil do usuário logado                         |
-| POST   | `/api/auth/senha`        | autenticado       | Troca a própria senha (derruba as outras sessões)|
+| POST   | `/api/auth/senha`        | autenticado       | Troca a própria senha: derruba as sessões e devolve uma nova |
 | GET    | `/api/auth/2fa`          | autenticado       | Situação do segundo fator                        |
 | POST   | `/api/auth/2fa/iniciar`  | autenticado       | Gera o segredo e o QR code                       |
 | POST   | `/api/auth/2fa/ativar`   | autenticado       | Confirma o código e devolve os códigos de recuperação |
@@ -719,6 +719,17 @@ Sessão restrita é o mesmo mecanismo do 2FA obrigatório, generalizado nesta fa
 que o restringe. Resetar a própria senha é recusado — para isso existe a troca,
 que exige a senha atual; permitir daria a um token roubado o poder de trocar a
 senha sem conhecer a antiga.
+
+A restrição vai dentro do access token, então resolver a pendência pede um token
+novo (Lote 17). `POST /api/auth/senha` encerra todas as sessões e responde como
+um login, com uma sessão já sem a restrição: a pessoa segue no painel sem entrar
+de novo. Conta desativada, empresa inativa e manutenção vencida são recusadas
+ali, senão a troca prorrogaria um acesso encerrado.
+
+Troca de senha, reset e desativação **apagam** os refresh tokens em vez de
+marcá-los como revogados. A marca fica para a rotação, em que um token repetido
+indica vazamento e derruba tudo; um aparelho antigo que voltasse depois da troca
+acionaria esse alarme e derrubaria a sessão nova.
 
 ### Cadastro da equipe (Lote 15)
 

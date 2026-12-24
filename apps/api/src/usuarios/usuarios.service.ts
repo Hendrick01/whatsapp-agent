@@ -168,11 +168,11 @@ export class UsuariosService {
     const mudouDeFuncao = usuario.papel !== alvo.papel;
 
     // Desativar deve encerrar as sessoes abertas do usuario. Antes de derrubar
-    // as conexoes: o painel dela tenta renovar assim que cai.
+    // as conexoes: o painel dela tenta renovar assim que cai. Apaga em vez de
+    // marcar pelo mesmo motivo do reset: a conta pode ser reativada.
     if (desativado) {
-      await this.prisma.refreshToken.updateMany({
-        where: { usuarioId: alvo.id, revogadoEm: null },
-        data: { revogadoEm: new Date() },
+      await this.prisma.refreshToken.deleteMany({
+        where: { usuarioId: alvo.id },
       });
     }
 
@@ -270,11 +270,10 @@ export class UsuariosService {
         },
       }),
       // As sessoes abertas caem: se a senha foi esquecida ou vazou, uma aba
-      // ainda logada e exatamente o que nao pode continuar valendo.
-      this.prisma.refreshToken.updateMany({
-        where: { usuarioId: alvo.id, revogadoEm: null },
-        data: { revogadoEm: new Date() },
-      }),
+      // ainda logada e exatamente o que nao pode continuar valendo. Apagadas, e
+      // nao marcadas: a aba antiga, ao tentar renovar, passaria por token
+      // vazado e derrubaria quem acabou de entrar com a senha nova (Lote 17).
+      this.prisma.refreshToken.deleteMany({ where: { usuarioId: alvo.id } }),
     ]);
 
     this.logger.warn(

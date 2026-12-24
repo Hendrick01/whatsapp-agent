@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import * as api from '../../lib/api';
 import { ApiError } from '../../lib/api';
 
 /** Mesmo mínimo do servidor; repetido aqui só para avisar antes de enviar. */
@@ -17,7 +16,7 @@ const SENHA_MIN = 8;
  * senha de alguém", que é ação de administrador e passa por outra rota.
  */
 export function TrocarSenha({ obrigatoria = false }: { obrigatoria?: boolean }) {
-  const { recarregarPerfil } = useAuth();
+  const { trocarSenha } = useAuth();
   const [senhaAtual, setSenhaAtual] = useState('');
   const [nova, setNova] = useState('');
   const [confirmacao, setConfirmacao] = useState('');
@@ -41,13 +40,12 @@ export function TrocarSenha({ obrigatoria = false }: { obrigatoria?: boolean }) 
     setSalvando(true);
 
     try {
-      await api.alterarSenha(senhaAtual, nova);
+      // A sessão que volta já vem sem `deveTrocarSenha`: é o que solta o painel.
+      await trocarSenha(senhaAtual, nova);
       setSenhaAtual('');
       setNova('');
       setConfirmacao('');
       setPronto(true);
-      // O perfil carrega `deveTrocarSenha`, que é o que solta o resto do painel.
-      await recarregarPerfil();
     } catch (causa) {
       setErro(
         causa instanceof ApiError ? causa.message : 'Não foi possível trocar',
