@@ -13,7 +13,7 @@ vi.mock('../lib/api', async () => {
     resetarSenhaDeUsuario: vi.fn(),
     liberarBloqueioDeUsuario: vi.fn(),
     listarUnidades: vi.fn(),
-    definirUnidadesDoUsuario: vi.fn(),
+    atualizarNaEquipe: vi.fn(),
     cadastrarNaEquipe: vi.fn(),
   };
 });
@@ -206,9 +206,10 @@ describe('UsuariosCard — unidades de quem atende (Lote 5)', () => {
       unidade('u1', 'Centro'),
       unidade('u2', 'Zona Sul'),
     ]);
-    vi.mocked(api.definirUnidadesDoUsuario).mockResolvedValue(
-      usuario({ unidadeIds: ['u1', 'u2'] }),
-    );
+    vi.mocked(api.atualizarNaEquipe).mockResolvedValue({
+      ...usuario({ unidadeIds: ['u1', 'u2'] }),
+      conversasDevolvidas: 0,
+    });
   });
 
   it('mostra as unidades de cada pessoa; admin ve todas', async () => {
@@ -218,29 +219,39 @@ describe('UsuariosCard — unidades de quem atende (Lote 5)', () => {
     expect(
       screen.getByText(/Unidades: todas \(administração\)/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Unidades de/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Editar/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('o admin marca as unidades de quem atende', async () => {
     render(<UsuariosCard ehAdmin />);
 
-    await userEvent.click(await screen.findByText('Unidades de Ana Atendente'));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Editar Ana Atendente' }),
+    );
     // O cadastro (Lote 15) tem a propria lista de unidades: olha so a da Ana.
     const daAna = within(
-      screen.getByRole('group', { name: 'Unidades que Ana Atendente atende' }),
+      screen.getByRole('form', { name: 'Editar Ana Atendente' }),
     );
     expect(daAna.getByLabelText('Zona Sul')).toBeChecked();
     await userEvent.click(daAna.getByLabelText('Centro'));
-    await userEvent.click(daAna.getByText('Salvar unidades'));
+    await userEvent.click(daAna.getByRole('button', { name: 'Salvar' }));
 
     await waitFor(() =>
-      expect(api.definirUnidadesDoUsuario).toHaveBeenCalledWith('usuario-1', [
-        'u2',
-        'u1',
-      ]),
+      expect(api.atualizarNaEquipe).toHaveBeenCalledWith('usuario-1', {
+        unidadeIds: ['u2', 'u1'],
+      }),
     );
     // Admin ve todas sempre: nao ha o que marcar para ele.
-    expect(screen.queryByText('Unidades de Bia Admin')).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Editar Bia Admin' }),
+    );
+    expect(
+      within(
+        screen.getByRole('form', { name: 'Editar Bia Admin' }),
+      ).queryByLabelText('Centro'),
+    ).not.toBeInTheDocument();
   });
 
   it('com uma unidade so, o card fica como antes', async () => {
@@ -401,5 +412,203 @@ describe('UsuariosCard — cadastro na equipe (Lote 15)', () => {
         expect.objectContaining({ papel: 'ADMIN', unidadeIds: [] }),
       ),
     );
+  });
+});
+
+describe('UsuariosCard — corrigir, desativar e reativar (Lote 16)', () => {
+  const bia = usuario({
+    id: 'admin-1',
+    nome: 'Bia Admin',
+    email: 'bia@empresa.com',
+    papel: 'ADMIN',
+  });
+
+  const clicar = (nome: string) =>
+    userEvent.click(screen.getByRole('button', { name: nome }));
+  const abrirEdicao = async (nome: string) => {
+    await screen.findByText(new RegExp(nome));
+    await clicar(`Editar ${nome}`);
+    return within(screen.getByRole('form', { name: `Editar ${nome}` }));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.listarEquipe).mockResolvedValue([usuario(), bia]);
+    vi.mocked(api.listarUnidades).mockResolvedValue([]);
+    vi.mocked(api.atualizarNaEquipe).mockResolvedValue({
+      ...usuario(),
+      conversasDevolvidas: 0,
+    });
+  });
+
+  it('só o admin vê os botões, e ninguém se desativa', async () => {
+    const { unmount } = render(<UsuariosCard meuId="admin-1" />);
+    await screen.findByText(/Ana Atendente/);
+    expect(
+      screen.queryByRole('button', { name: /^(Editar|Desativar)/ }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    render(<UsuariosCard ehAdmin meuId="admin-1" />);
+    await screen.findByText(/Ana Atendente/);
+    expect(
+      screen.getByRole('button', { name: 'Desativar Ana Atendente' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Editar Bia Admin' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Desativar Bia Admin' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('desativar pede confirmação antes e conta o que voltou para a fila', async () => {
+    vi.mocked(api.atualizarNaEquipe).mockResolvedValue({
+      ...usuario({ ativo: false }),
+      conversasDevolvidas: 2,
+    });
+    render(<UsuariosCard ehAdmin meuId="admin-1" />);
+    await screen.findByText(/Ana Atendente/);
+
+    await clicar('Desativar Ana Atendente');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /Desativar o acesso de Ana Atendente\?.*voltam para a fila.*continua guardado/,
+    );
+    await clicar('Cancelar');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(api.atualizarNaEquipe).not.toHaveBeenCalled();
+
+    await clicar('Desativar Ana Atendente');
+    await clicar('Desativar acesso');
+    const aviso = await screen.findByRole('status');
+    expect(aviso).toHaveTextContent(
+      'Acesso de Ana Atendente desativado. 2 conversas voltaram para a fila.',
+    );
+    // Numa equipe grande o topo do card está fora da tela: rola até o aviso.
+    const rolar = vi.mocked(Element.prototype.scrollIntoView);
+    expect(rolar.mock.contexts[0]).toContainElement(aviso);
+    expect(api.atualizarNaEquipe).toHaveBeenCalledWith('usuario-1', {
+      ativo: false,
+    });
+    expect(api.listarEquipe).toHaveBeenCalledTimes(2);
+  });
+
+  it('quem está desativado aparece marcado e volta com um clique', async () => {
+    vi.mocked(api.listarEquipe).mockResolvedValue([usuario({ ativo: false })]);
+    render(<UsuariosCard ehAdmin meuId="admin-1" />);
+
+    expect(await screen.findByText('desativado')).toBeInTheDocument();
+    await clicar('Reativar Ana Atendente');
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Acesso de Ana Atendente reativado.',
+    );
+    expect(api.atualizarNaEquipe).toHaveBeenCalledWith('usuario-1', {
+      ativo: true,
+    });
+  });
+
+  it('a recusa ao desativar aparece no card', async () => {
+    vi.mocked(api.atualizarNaEquipe).mockRejectedValue(
+      new api.ApiError(404, 'Usuario nao encontrado'),
+    );
+    render(<UsuariosCard ehAdmin meuId="admin-1" />);
+    await screen.findByText(/Ana Atendente/);
+    await clicar('Desativar Ana Atendente');
+    await clicar('Desativar acesso');
+
+    expect(await screen.findByText('Usuario nao encontrado')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Desativar acesso' }),
+    ).toBeEnabled();
+  });
+
+  it('corrige só o que mudou e avisa que o e-mail é o do login', async () => {
+    render(<UsuariosCard ehAdmin meuId="admin-1" />);
+    const ana = await abrirEdicao('Ana Atendente');
+    expect(ana.getByLabelText('Nome')).toHaveValue('Ana Atendente');
+    expect(ana.queryByText(/entrar com o e-mail novo/)).not.toBeInTheDocument();
+
+    await userEvent.clear(ana.getByLabelText(/^E-mail/));
+    await userEvent.type(ana.getByLabelText(/^E-mail/), 'Ana.Certa@Empresa.com');
+    expect(ana.getByText(/A senha continua a mesma/)).toBeInTheDocument();
+    await userEvent.click(ana.getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Cadastro de Ana Atendente salvo.',
+    );
+    expect(api.atualizarNaEquipe).toHaveBeenCalledWith('usuario-1', {
+      email: 'ana.certa@empresa.com',
+    });
+    expect(
+      screen.queryByRole('form', { name: 'Editar Ana Atendente' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('avisa que tirar do atendimento devolve as conversas', async () => {
+    render(<UsuariosCard ehAdmin meuId="admin-1" />);
+    const ana = await abrirEdicao('Ana Atendente');
+
+    await userEvent.selectOptions(ana.getByLabelText('Função'), 'Supervisão');
+    expect(ana.queryByText(/voltam para a fila/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(ana.getByLabelText('Função'), 'Profissional');
+    expect(ana.getByText(/voltam para a fila/)).toBeInTheDocument();
+    await userEvent.click(ana.getByRole('button', { name: 'Salvar' }));
+
+    expect(api.atualizarNaEquipe).toHaveBeenCalledWith('usuario-1', {
+      papel: 'DENTISTA',
+    });
+  });
+
+  it('e-mail repetido: mostra o motivo no formulário e mantém o digitado', async () => {
+    vi.mocked(api.atualizarNaEquipe).mockRejectedValue(
+      new api.ApiError(409, 'Já existe um usuário com esse e-mail'),
+    );
+    render(<UsuariosCard ehAdmin meuId="admin-1" />);
+    const ana = await abrirEdicao('Ana Atendente');
+    await userEvent.clear(ana.getByLabelText(/^E-mail/));
+    await userEvent.type(ana.getByLabelText(/^E-mail/), 'bia@empresa.com');
+    await userEvent.click(ana.getByRole('button', { name: 'Salvar' }));
+
+    expect(await ana.findByText(/Já existe um usuário/)).toBeInTheDocument();
+    expect(ana.getByLabelText(/^E-mail/)).toHaveValue('bia@empresa.com');
+    expect(ana.getByRole('button', { name: 'Salvar' })).toBeEnabled();
+  });
+
+  it('no próprio cadastro só o nome muda, e o topo do painel acompanha', async () => {
+    const aoMudarMeuCadastro = vi.fn();
+    render(
+      <UsuariosCard
+        ehAdmin
+        meuId="admin-1"
+        aoMudarMeuCadastro={aoMudarMeuCadastro}
+      />,
+    );
+    const minha = await abrirEdicao('Bia Admin');
+    expect(minha.getByLabelText(/^E-mail/)).toBeDisabled();
+    expect(minha.getByLabelText('Função')).toBeDisabled();
+    expect(minha.getByText(/só mudam por outro administrador/)).toBeInTheDocument();
+
+    await userEvent.type(minha.getByLabelText('Nome'), ' Souza');
+    await userEvent.click(minha.getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Cadastro de Bia Admin Souza salvo.',
+    );
+    expect(api.atualizarNaEquipe).toHaveBeenCalledWith('admin-1', {
+      nome: 'Bia Admin Souza',
+    });
+    expect(aoMudarMeuCadastro).toHaveBeenCalledTimes(1);
+  });
+
+  it('salvar sem mudar nada só fecha', async () => {
+    render(<UsuariosCard ehAdmin meuId="admin-1" />);
+    const ana = await abrirEdicao('Ana Atendente');
+    await userEvent.click(ana.getByRole('button', { name: 'Salvar' }));
+
+    expect(
+      screen.queryByRole('form', { name: 'Editar Ana Atendente' }),
+    ).not.toBeInTheDocument();
+    expect(api.atualizarNaEquipe).not.toHaveBeenCalled();
   });
 });

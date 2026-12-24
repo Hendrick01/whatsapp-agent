@@ -12,6 +12,7 @@ import { UsuarioAutenticado, UsuarioPublico } from '../auth/auth.types';
 import { DoisFatoresService } from '../auth/dois-fatores.service';
 import { gerarHashSenha } from '../auth/senha';
 import { TentativasDeLoginService } from '../auth/tentativas.service';
+import { FilaService, PAPEIS_DE_ATENDIMENTO } from '../fila/fila.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { UnidadesService } from '../unidades/unidades.service';
@@ -26,6 +27,12 @@ import { AtualizarUsuarioDto, CriarUsuarioDto } from './usuarios.dto';
 export interface UsuarioDaEquipe extends UsuarioPublico {
   /** Segundos restantes do bloqueio por tentativas de login; 0 quando livre. */
   bloqueadoPorSegundos: number;
+}
+
+/** O que a edicao devolve (Lote 16). */
+export interface UsuarioAtualizado extends UsuarioPublico {
+  /** Conversas que voltaram para a fila porque a pessoa deixou de atender. */
+  conversasDevolvidas: number;
 }
 
 /** 12 caracteres aleatorios: vale ate a pessoa trocar, no proximo acesso. */
@@ -47,6 +54,7 @@ export class UsuariosService {
     private readonly tentativas: TentativasDeLoginService,
     private readonly unidades: UnidadesService,
     private readonly realtime: RealtimeGateway,
+    private readonly fila: FilaService,
   ) {}
 
   /** Atalho para nao repetir a flag de 2FA em cada mapeamento. */
@@ -107,28 +115,32 @@ export class UsuariosService {
 
       return { usuario: this.publico(usuario), senhaTemporaria };
     } catch (erro) {
-      if (
-        erro instanceof Prisma.PrismaClientKnownRequestError &&
-        erro.code === 'P2002'
-      ) {
-        throw new ConflictException('Já existe um usuário com esse e-mail');
-      }
-      throw erro;
+      throw traduzirEmailRepetido(erro);
     }
   }
 
+  /**
+   * Edita alguem da equipe. Quem deixa de atender (desativado, ou numa funcao
+   * que nao ve as conversas) sai do painel na hora e devolve o que tinha em
+   * maos (Lote 16). O historico fica: a conta e desativada, nunca apagada.
+   */
   async atualizar(
     autor: UsuarioAutenticado,
     id: string,
     dto: AtualizarUsuarioDto,
-  ): Promise<UsuarioPublico> {
+  ): Promise<UsuarioAtualizado> {
     const alvo = await this.buscarNaClinica(autor, id);
 
     // Sem isso um admin poderia se rebaixar ou se desativar e deixar a clinica
-    // sem ninguem capaz de administrar usuarios.
-    if (alvo.id === autor.id && (dto.papel || dto.ativo === false)) {
+    // sem ninguem capaz de administrar usuarios. O e-mail entra pela mesma
+    // razao do reset: com um token roubado, trocar o proprio login sem saber a
+    // senha trancaria o dono da conta para fora.
+    if (
+      alvo.id === autor.id &&
+      (dto.papel || dto.ativo === false || dto.email !== undefined)
+    ) {
       throw new ForbiddenException(
-        'Nao e possivel alterar o proprio papel ou se desativar',
+        'Só outro administrador muda o seu e-mail, a sua função ou desativa você',
       );
     }
 
@@ -137,31 +149,86 @@ export class UsuariosService {
         ? undefined
         : await this.unidades.conferirIds(autor.clinicaId, dto.unidadeIds);
 
-    const usuario = await this.prisma.usuario.update({
-      where: { id: alvo.id },
-      data: {
-        ...(dto.nome ? { nome: dto.nome.trim() } : {}),
-        ...(dto.papel ? { papel: dto.papel } : {}),
-        ...(dto.ativo === undefined ? {} : { ativo: dto.ativo }),
-        ...(unidadeIds === undefined ? {} : { unidadeIds }),
-      },
-    });
+    const usuario = await this.prisma.usuario
+      .update({
+        where: { id: alvo.id },
+        data: {
+          ...(dto.nome ? { nome: dto.nome.trim() } : {}),
+          ...(dto.email ? { email: dto.email.toLowerCase().trim() } : {}),
+          ...(dto.papel ? { papel: dto.papel } : {}),
+          ...(dto.ativo === undefined ? {} : { ativo: dto.ativo }),
+          ...(unidadeIds === undefined ? {} : { unidadeIds }),
+        },
+      })
+      .catch((erro: unknown) => {
+        throw traduzirEmailRepetido(erro);
+      });
 
-    // Unidades ou papel mudam o que a pessoa ve (Lote 5): o painel aberto
-    // dela troca de sala agora, nao no proximo login.
-    if (unidadeIds !== undefined || dto.papel) {
-      await this.realtime.atualizarSalasDoUsuario(usuario);
-    }
+    const desativado = dto.ativo === false;
+    const mudouDeFuncao = usuario.papel !== alvo.papel;
 
-    // Desativar deve encerrar as sessoes abertas do usuario.
-    if (dto.ativo === false) {
+    // Desativar deve encerrar as sessoes abertas do usuario. Antes de derrubar
+    // as conexoes: o painel dela tenta renovar assim que cai.
+    if (desativado) {
       await this.prisma.refreshToken.updateMany({
         where: { usuarioId: alvo.id, revogadoEm: null },
         data: { revogadoEm: new Date() },
       });
     }
 
-    return this.publico(usuario);
+    if (desativado || mudouDeFuncao) {
+      // A funcao vai no token: reconectar troca o token e as salas de uma vez.
+      this.realtime.encerrarConexoes(
+        alvo.id,
+        desativado ? 'conta desativada' : 'função alterada',
+      );
+    } else if (unidadeIds !== undefined) {
+      // Unidades mudam o que a pessoa ve (Lote 5): o painel aberto dela troca
+      // de sala agora, nao no proximo login.
+      await this.realtime.atualizarSalasDoUsuario(usuario);
+    }
+
+    const deixouDeAtender =
+      desativado ||
+      (mudouDeFuncao && !PAPEIS_DE_ATENDIMENTO.includes(usuario.papel));
+
+    if (desativado || mudouDeFuncao || usuario.email !== alvo.email) {
+      this.logger.warn(
+        `Conta ${usuario.email} alterada por ${autor.email}: papel ${usuario.papel}, ${usuario.ativo ? 'ativa' : 'desativada'}`,
+      );
+    }
+
+    return {
+      ...this.publico(usuario),
+      conversasDevolvidas: deixouDeAtender
+        ? await this.devolverConversas(usuario, desativado)
+        : 0,
+    };
+  }
+
+  /**
+   * Falha aqui nao desfaz a mudanca de acesso, que ja valeu e e o mais
+   * importante: o que sobrar volta sozinho na auto-liberacao de 15 minutos.
+   */
+  private async devolverConversas(
+    usuario: { id: string; clinicaId: string; nome: string },
+    desativado: boolean,
+  ): Promise<number> {
+    try {
+      return await this.fila.devolverTudoDe(
+        usuario,
+        desativado
+          ? `o acesso de ${usuario.nome} foi desativado`
+          : `${usuario.nome} mudou de função e não atende mais as conversas`,
+      );
+    } catch (erro) {
+      this.logger.error(
+        `Conversas de ${usuario.id} nao voltaram para a fila: ${
+          erro instanceof Error ? erro.message : String(erro)
+        }`,
+      );
+      return 0;
+    }
   }
 
   /**
@@ -245,4 +312,12 @@ export class UsuariosService {
 
     return usuario;
   }
+}
+
+/** O e-mail e unico na instalacao inteira: o login nao pergunta a empresa. */
+function traduzirEmailRepetido(erro: unknown): unknown {
+  return erro instanceof Prisma.PrismaClientKnownRequestError &&
+    erro.code === 'P2002'
+    ? new ConflictException('Já existe um usuário com esse e-mail')
+    : erro;
 }

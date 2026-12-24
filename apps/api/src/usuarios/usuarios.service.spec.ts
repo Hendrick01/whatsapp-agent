@@ -8,6 +8,7 @@ import { DoisFatoresService } from '../auth/dois-fatores.service';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { conferirSenha } from '../auth/senha';
 import { TentativasDeLoginService } from '../auth/tentativas.service';
+import { FilaService } from '../fila/fila.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { UnidadesService } from '../unidades/unidades.service';
@@ -59,7 +60,11 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
     conferirIds: jest.fn(async (_clinica: string, ids: string[]) => ids),
   };
 
-  const realtime = { atualizarSalasDoUsuario: jest.fn() };
+  const realtime = {
+    atualizarSalasDoUsuario: jest.fn(),
+    encerrarConexoes: jest.fn(),
+  };
+  const fila = { devolverTudoDe: jest.fn() };
 
   const criar = () =>
     new UsuariosService(
@@ -68,6 +73,7 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
       tentativas as unknown as TentativasDeLoginService,
       unidades as unknown as UnidadesService,
       realtime as unknown as RealtimeGateway,
+      fila as unknown as FilaService,
     );
 
   beforeEach(() => {
@@ -215,6 +221,140 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
       await expect(criar().criar(admin, nova)).rejects.toThrow(
         new ConflictException('Já existe um usuário com esse e-mail'),
       );
+    });
+  });
+
+  describe('desativar e corrigir (Lote 16)', () => {
+    /** O banco devolve o cadastro ja com o que mudou. */
+    beforeEach(() => {
+      usuario.update.mockImplementation(async ({ data }) => usuarioFake(data));
+      fila.devolverTudoDe.mockResolvedValue(2);
+    });
+
+    it('desativar: revoga a sessao, derruba o painel e devolve as conversas, nessa ordem', async () => {
+      const passos: string[] = [];
+      refreshToken.updateMany.mockImplementationOnce(async () =>
+        passos.push('revoga'),
+      );
+      realtime.encerrarConexoes.mockImplementationOnce(() =>
+        passos.push('derruba'),
+      );
+      fila.devolverTudoDe.mockImplementationOnce(async () => {
+        passos.push('devolve');
+        return 2;
+      });
+
+      const editado = await criar().atualizar(admin, 'usuario-9', {
+        ativo: false,
+      });
+
+      // Revogar antes de derrubar: o painel tenta renovar assim que cai.
+      expect(passos).toEqual(['revoga', 'derruba', 'devolve']);
+      expect(realtime.encerrarConexoes).toHaveBeenCalledWith(
+        'usuario-9',
+        'conta desativada',
+      );
+      expect(fila.devolverTudoDe).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'usuario-9', clinicaId: CLINICA }),
+        'o acesso de Ana Atendente foi desativado',
+      );
+      expect(editado).toMatchObject({ ativo: false, conversasDevolvidas: 2 });
+    });
+
+    it('a fila falhar nao desfaz a desativacao', async () => {
+      fila.devolverTudoDe.mockRejectedValue(new Error('banco fora'));
+
+      await expect(
+        criar().atualizar(admin, 'usuario-9', { ativo: false }),
+      ).resolves.toMatchObject({ ativo: false, conversasDevolvidas: 0 });
+      expect(refreshToken.updateMany).toHaveBeenCalled();
+    });
+
+    it('reativar so devolve o acesso', async () => {
+      usuario.findFirst.mockResolvedValue(usuarioFake({ ativo: false }));
+
+      await criar().atualizar(admin, 'usuario-9', { ativo: true });
+
+      expect(usuario.update.mock.calls[0][0].data).toEqual({ ativo: true });
+      expect(realtime.encerrarConexoes).not.toHaveBeenCalled();
+      expect(fila.devolverTudoDe).not.toHaveBeenCalled();
+    });
+
+    it('corrige o e-mail, limpo, sem mexer na senha nem na sessao', async () => {
+      const editado = await criar().atualizar(admin, 'usuario-9', {
+        email: ' Ana.Certa@Empresa.COM ',
+      });
+
+      expect(usuario.update.mock.calls[0][0].data).toEqual({
+        email: 'ana.certa@empresa.com',
+      });
+      expect(editado.email).toBe('ana.certa@empresa.com');
+      expect(refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(realtime.encerrarConexoes).not.toHaveBeenCalled();
+    });
+
+    it('e-mail de outra pessoa vira aviso claro', async () => {
+      usuario.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('unique', {
+          code: 'P2002',
+          clientVersion: 'x',
+        }),
+      );
+
+      await expect(
+        criar().atualizar(admin, 'usuario-9', { email: 'b@empresa.com' }),
+      ).rejects.toThrow(
+        new ConflictException('Já existe um usuário com esse e-mail'),
+      );
+    });
+
+    it('nova funcao reconecta o painel; so devolve conversas quem deixou de atender', async () => {
+      await criar().atualizar(admin, 'usuario-9', {
+        papel: PapelUsuario.SUPERVISOR,
+      });
+      expect(realtime.encerrarConexoes).toHaveBeenCalledWith(
+        'usuario-9',
+        'função alterada',
+      );
+      expect(fila.devolverTudoDe).not.toHaveBeenCalled();
+
+      await criar().atualizar(admin, 'usuario-9', {
+        papel: PapelUsuario.DENTISTA,
+      });
+      expect(fila.devolverTudoDe).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'usuario-9' }),
+        'Ana Atendente mudou de função e não atende mais as conversas',
+      );
+      expect(refreshToken.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('mandar a mesma funcao nao derruba ninguem', async () => {
+      await criar().atualizar(admin, 'usuario-9', {
+        papel: PapelUsuario.ATENDENTE,
+      });
+
+      expect(realtime.encerrarConexoes).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['e-mail', { email: 'outro@empresa.com' }],
+      ['funcao', { papel: PapelUsuario.ATENDENTE }],
+      ['situacao', { ativo: false }],
+    ])('ninguem muda o proprio %s', async (_campo, dto) => {
+      usuario.findFirst.mockResolvedValue(usuarioFake({ id: admin.id }));
+
+      await expect(criar().atualizar(admin, admin.id, dto)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(usuario.update).not.toHaveBeenCalled();
+    });
+
+    it('o proprio nome pode', async () => {
+      usuario.findFirst.mockResolvedValue(usuarioFake({ id: admin.id }));
+
+      await criar().atualizar(admin, admin.id, { nome: 'Dona Bia' });
+
+      expect(usuario.update).toHaveBeenCalled();
     });
   });
 

@@ -46,7 +46,7 @@ type Aba =
   | 'diagnostico';
 
 export function App() {
-  const { usuario, carregando } = useAuth();
+  const { usuario, carregando, recarregarPerfil } = useAuth();
 
   if (carregando) {
     return <p className="carregando">Carregando…</p>;
@@ -88,7 +88,7 @@ export function App() {
   }
 
   return (
-    <RealtimeProvider ativo>
+    <RealtimeProvider ativo aoRenovar={recarregarPerfil}>
       {/* Dentista fica de fora dos avisos: nao entra na fila nem responde no
           WhatsApp, entao contador e som nao teriam o que dizer a ele (ETP13). */}
       <NotificacoesProvider
@@ -96,7 +96,9 @@ export function App() {
         papel={usuario.papel}
         ativo={usuario.papel !== 'DENTISTA'}
       >
-        <Painel />
+        {/* Com a função trocada no meio do uso (Lote 16), a aba aberta pode não
+            existir mais: o painel recomeça na inicial da função nova. */}
+        <Painel key={usuario.papel} />
       </NotificacoesProvider>
     </RealtimeProvider>
   );
@@ -255,7 +257,7 @@ function Painel() {
 }
 
 function Diagnostico() {
-  const { usuario } = useAuth();
+  const { usuario, recarregarPerfil } = useAuth();
   const { health, erro } = useHealth();
   const { socketId, logs, registrar } = useRealtime();
 
@@ -289,7 +291,13 @@ function Diagnostico() {
       {/* Unidades antes da Equipe: e na Equipe que cada pessoa e ligada a
           uma unidade (Lote 5). */}
       {podeVerEquipe && <UnidadesCard ehAdmin={usuario?.papel === 'ADMIN'} />}
-      {podeVerEquipe && <UsuariosCard ehAdmin={usuario?.papel === 'ADMIN'} />}
+      {podeVerEquipe && (
+        <UsuariosCard
+          ehAdmin={usuario?.papel === 'ADMIN'}
+          meuId={usuario?.id}
+          aoMudarMeuCadastro={() => void recarregarPerfil().catch(() => {})}
+        />
+      )}
       <QueueCard
         socketId={socketId}
         logs={logs}

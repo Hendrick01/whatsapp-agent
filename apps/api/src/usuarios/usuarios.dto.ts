@@ -44,6 +44,11 @@ export class AtualizarUsuarioDto {
   @MaxLength(120)
   nome?: string;
 
+  /** E com ele que a pessoa entra (Lote 16): trocar nao mexe na senha. */
+  @IsOptional()
+  @IsEmail({}, { message: 'E-mail inválido' })
+  email?: string;
+
   @IsOptional()
   @IsEnum(PapelUsuario, { message: 'Papel invalido' })
   papel?: PapelUsuario;

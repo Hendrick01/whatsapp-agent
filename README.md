@@ -158,7 +158,7 @@ Dockerfile.dev             imagem única de desenvolvimento (node:20-alpine)
 | POST   | `/api/auth/2fa/codigos`  | autenticado       | Gera novos códigos de recuperação                |
 | GET    | `/api/usuarios`          | ADMIN, SUPERVISOR | Usuários da clínica                              |
 | POST   | `/api/usuarios`          | ADMIN             | Cria usuário (devolve uma senha temporária)      |
-| PATCH  | `/api/usuarios/:id`      | ADMIN             | Altera nome, papel ou situação                   |
+| PATCH  | `/api/usuarios/:id`      | ADMIN             | Altera nome, e-mail, papel, unidades ou situação |
 | POST   | `/api/usuarios/:id/senha` | ADMIN            | Reseta a senha (devolve uma temporária)          |
 | GET    | `/api/clinica`           | ADMIN, SUPERVISOR | Horário de atendimento, fuso e ids da Meta (só leitura) |
 | PATCH  | `/api/clinica`           | ADMIN, SUPERVISOR | Altera a configuração (recursos: só ADMIN)       |
@@ -727,6 +727,25 @@ e-mail, função e, com duas ou mais unidades, quais a pessoa atende. Só ADMIN.
 senha segue o reset: `POST /api/usuarios` a gera, mostra uma única vez e obriga
 a troca no primeiro acesso; o corpo não aceita senha. O e-mail é único na
 instalação inteira, porque o login não pergunta a empresa.
+
+### Corrigir e desativar pessoas (Lote 16)
+
+No mesmo card, **Editar** corrige nome, e-mail, função e unidades, e
+**Desativar** (com confirmação) tira o acesso de quem saiu. Só ADMIN. Ninguém
+muda o próprio e-mail, a própria função nem se desativa: a empresa ficaria sem
+administrador, e um token roubado trancaria o dono da conta para fora.
+
+- **Desativar** revoga as sessões, derruba o painel aberto, devolve para a fila
+  as conversas que estavam com a pessoa e sugere a outra o que era sugerido a
+  ela. A conta não é apagada: mensagens, notas e auditoria continuam com o nome,
+  e **Reativar** devolve o acesso com a mesma senha. As conversas não voltam.
+- **Trocar a função** reconecta o painel da pessoa já com a função nova. Quem
+  passa a Profissional deixa de atender, e as conversas voltam para a fila.
+- **Trocar o e-mail** muda só o login. A senha e a sessão aberta continuam.
+
+O painel cai na hora, mas o access token já emitido vale até vencer (15 minutos
+por padrão, `JWT_ACCESS_EXPIRES_IN_MINUTES`): a API não consulta o banco a cada
+requisição.
 
 Verificação: `npm run verifica:configuracao -w @whatsapp-agent/api`.
 

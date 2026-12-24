@@ -11,6 +11,7 @@ import { Server, Socket } from 'socket.io';
 import { UsuarioAutenticado } from '../auth/auth.types';
 import { TokenService } from '../auth/token.service';
 import { corsOriginsFromEnv } from '../config/cors';
+import { PrismaService } from '../prisma/prisma.service';
 import { UnidadesService } from '../unidades/unidades.service';
 
 /** Sala por clinica: a base do isolamento multi-tenant no tempo real. */
@@ -70,6 +71,7 @@ export class RealtimeGateway
   constructor(
     private readonly tokens: TokenService,
     private readonly unidades: UnidadesService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async handleConnection(client: SocketAutenticado): Promise<void> {
@@ -81,6 +83,18 @@ export class RealtimeGateway
 
     try {
       const usuario = await this.tokens.verificarAccessToken(token);
+
+      // O token vale 15 minutos, mas a conexao fica aberta o dia todo: quem foi
+      // desativado depois de o token sair nao pode abrir uma nova (Lote 16).
+      const conta = await this.prisma.usuario.findUnique({
+        where: { id: usuario.id },
+        select: { ativo: true },
+      });
+
+      if (!conta?.ativo) {
+        return this.recusar(client, 'conta desativada');
+      }
+
       client.data.usuario = usuario;
       await client.join([
         salaDaClinica(usuario.clinicaId),
@@ -193,6 +207,18 @@ export class RealtimeGateway
 
       socket.join(novas);
     }
+  }
+
+  /**
+   * A pessoa foi desativada ou mudou de funcao (Lote 16): fecha as conexoes
+   * abertas dela. O painel responde ao aviso renovando a sessao: quem foi
+   * desativado cai no login, e quem mudou de funcao volta ja com a nova.
+   */
+  encerrarConexoes(usuarioId: string, motivo: string): void {
+    const conexoes = this.server?.in(salaDoUsuario(usuarioId));
+
+    conexoes?.emit('system:unauthorized', { motivo });
+    conexoes?.disconnectSockets(true);
   }
 
   private async salasDeUnidade(usuario: {
