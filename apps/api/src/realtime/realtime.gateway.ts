@@ -84,6 +84,12 @@ export class RealtimeGateway
     try {
       const usuario = await this.tokens.verificarAccessToken(token);
 
+      // Senha temporaria ou 2FA pendente: a API so abre as rotas que resolvem a
+      // pendencia, e as conversas da empresa vazariam por aqui (Lote 17).
+      if (usuario.deveTrocarSenha || usuario.precisa2fa) {
+        return this.recusar(client, 'sessão restrita');
+      }
+
       // O token vale 15 minutos, mas a conexao fica aberta o dia todo: quem foi
       // desativado depois de o token sair nao pode abrir uma nova (Lote 16).
       const conta = await this.prisma.usuario.findUnique({

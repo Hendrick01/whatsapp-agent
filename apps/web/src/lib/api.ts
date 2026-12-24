@@ -584,15 +584,25 @@ export const salvarConfiguracaoDaClinica = (dados: {
 }): Promise<ConfiguracaoDaClinica> =>
   apiFetch('/api/clinica', { method: 'PATCH', body: JSON.stringify(dados) });
 
-/** Troca da própria senha. Exige a atual — é o que a diferencia do reset. */
-export const alterarSenha = (
+/**
+ * Troca da própria senha. Exige a atual — é o que a diferencia do reset.
+ *
+ * O servidor encerra todas as sessões, inclusive a que fez a troca, e devolve
+ * uma nova: sem guardá-la aqui, o painel seguiria com o acesso antigo, ainda
+ * restrito pela senha temporária (Lote 17).
+ */
+export async function alterarSenha(
   senhaAtual: string,
   novaSenha: string,
-): Promise<void> =>
-  apiFetch('/api/auth/senha', {
+): Promise<Sessao> {
+  const sessao = await apiFetch<Sessao>('/api/auth/senha', {
     method: 'POST',
     body: JSON.stringify({ senhaAtual, novaSenha }),
   });
+
+  definirSessao(sessao);
+  return sessao;
+}
 
 /** Reset pelo admin: o servidor gera a senha e a mostra uma única vez. */
 export const resetarSenhaDeUsuario = (

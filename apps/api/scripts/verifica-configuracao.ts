@@ -305,11 +305,22 @@ async function main(): Promise<void> {
     'o proprio perfil continua acessivel e sinaliza a pendencia',
   );
 
-  const trocou = await chamar(comTemporaria.token, 'POST', '/auth/senha', {
-    senhaAtual: reset.corpo.senhaTemporaria,
-    novaSenha: 'senha-escolhida-pelo-usuario',
-  });
-  conferir(trocou.status === 204, 'a troca de senha e alcancavel (204)');
+  const trocou = await chamar<{ accessToken: string }>(
+    comTemporaria.token,
+    'POST',
+    '/auth/senha',
+    {
+      senhaAtual: reset.corpo.senhaTemporaria,
+      novaSenha: 'senha-escolhida-pelo-usuario',
+    },
+  );
+  conferir(trocou.status === 200, 'a troca de senha e alcancavel (200)');
+
+  const semSair = await chamar(trocou.corpo.accessToken, 'GET', '/conversas');
+  conferir(
+    semSair.status === 200,
+    'a troca devolve um acesso sem a restricao, sem precisar entrar de novo',
+  );
 
   const depoisDaTroca = await logar(
     emailAtendente,

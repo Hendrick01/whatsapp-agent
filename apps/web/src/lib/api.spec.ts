@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  alterarSenha,
   ApiError,
   apiFetch,
   aoEncerrarSessao,
@@ -89,6 +90,21 @@ describe('apiFetch', () => {
     await expect(apiFetch('/api/conversas')).rejects.toBeInstanceOf(ApiError);
     expect(encerrou).toHaveBeenCalled();
     expect(obterAccessToken()).toBeNull();
+  });
+
+  it('a troca de senha passa a usar o acesso novo na chamada seguinte (Lote 17)', async () => {
+    const buscar = vi
+      .fn()
+      .mockResolvedValueOnce(resposta({ ...sessao, accessToken: 'token-novo' }))
+      .mockResolvedValueOnce(resposta([]));
+    vi.stubGlobal('fetch', buscar);
+
+    await alterarSenha('temporaria', 'senha-nova-123');
+    await apiFetch('/api/conversas');
+
+    expect(buscar.mock.calls[0][0]).toBe('/api/auth/senha');
+    const headers = buscar.mock.calls[1][1].headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer token-novo');
   });
 
   it('traduz a mensagem de erro do servidor', async () => {

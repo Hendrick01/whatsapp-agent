@@ -44,7 +44,7 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
     update: jest.fn(),
     create: jest.fn(),
   };
-  const refreshToken = { updateMany: jest.fn() };
+  const refreshToken = { deleteMany: jest.fn() };
   const prisma = {
     usuario,
     refreshToken,
@@ -111,9 +111,10 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
   it('derruba as sessoes abertas do usuario', async () => {
     await criar().resetarSenha(admin, 'usuario-9');
 
-    expect(refreshToken.updateMany).toHaveBeenCalledWith({
-      where: { usuarioId: 'usuario-9', revogadoEm: null },
-      data: { revogadoEm: expect.any(Date) },
+    // Apagadas: marcadas como revogadas, a aba antiga passaria por token vazado
+    // e derrubaria a sessao nova (Lote 17).
+    expect(refreshToken.deleteMany).toHaveBeenCalledWith({
+      where: { usuarioId: 'usuario-9' },
     });
   });
 
@@ -233,7 +234,7 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
 
     it('desativar: revoga a sessao, derruba o painel e devolve as conversas, nessa ordem', async () => {
       const passos: string[] = [];
-      refreshToken.updateMany.mockImplementationOnce(async () =>
+      refreshToken.deleteMany.mockImplementationOnce(async () =>
         passos.push('revoga'),
       );
       realtime.encerrarConexoes.mockImplementationOnce(() =>
@@ -267,7 +268,7 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
       await expect(
         criar().atualizar(admin, 'usuario-9', { ativo: false }),
       ).resolves.toMatchObject({ ativo: false, conversasDevolvidas: 0 });
-      expect(refreshToken.updateMany).toHaveBeenCalled();
+      expect(refreshToken.deleteMany).toHaveBeenCalled();
     });
 
     it('reativar so devolve o acesso', async () => {
@@ -289,7 +290,7 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
         email: 'ana.certa@empresa.com',
       });
       expect(editado.email).toBe('ana.certa@empresa.com');
-      expect(refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(refreshToken.deleteMany).not.toHaveBeenCalled();
       expect(realtime.encerrarConexoes).not.toHaveBeenCalled();
     });
 
@@ -325,7 +326,7 @@ describe('UsuariosService — reset de senha e bloqueio (Fase 14.5)', () => {
         expect.objectContaining({ id: 'usuario-9' }),
         'Ana Atendente mudou de função e não atende mais as conversas',
       );
-      expect(refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(refreshToken.deleteMany).not.toHaveBeenCalled();
     });
 
     it('mandar a mesma funcao nao derruba ninguem', async () => {

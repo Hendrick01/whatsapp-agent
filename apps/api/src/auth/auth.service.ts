@@ -217,21 +217,38 @@ export class AuthService {
     return this.paraUsuarioPublico(usuario);
   }
 
-  /** Trocar a senha derruba as demais sessoes do usuario. */
+  /**
+   * Trocar a senha derruba todas as sessoes do usuario e abre uma nova para
+   * quem trocou (Lote 17).
+   *
+   * A sessao nova nao e conforto: o access token de quem entrou com senha
+   * temporaria carrega a restricao ate vencer, e o refresh dele acabou de ser
+   * revogado. Sem outro no lugar, o painel abriria com tudo em 403.
+   */
   async alterarSenha(
     usuarioId: string,
     senhaAtual: string,
     novaSenha: string,
-  ): Promise<void> {
+  ): Promise<Sessao> {
     const usuario = await this.prisma.usuario.findUniqueOrThrow({
       where: { id: usuarioId },
+      include: { clinica: { select: { ativa: true } } },
     });
+
+    // O access token vale ate vencer, mesmo com a conta ja desativada. Como a
+    // troca devolve uma sessao, sem as conferencias do login ela viraria um
+    // jeito de prorrogar um acesso encerrado.
+    if (!usuario.ativo || !usuario.clinica.ativa) {
+      throw new UnauthorizedException('Usuario inativo');
+    }
+
+    await this.garantirAcessoDeManutencaoValido(usuarioId);
 
     if (!(await conferirSenha(senhaAtual, usuario.senhaHash))) {
       throw new UnauthorizedException('Senha atual incorreta');
     }
 
-    await this.prisma.usuario.update({
+    const atualizado = await this.prisma.usuario.update({
       where: { id: usuarioId },
       // Trocar a senha resolve a pendencia de senha temporaria (Fase 14.5): a
       // partir daqui so o proprio usuario conhece a senha.
@@ -241,7 +258,10 @@ export class AuthService {
       },
     });
 
+    // Nesta ordem: a sessao nova precisa nascer depois da revogacao.
     await this.revogarSessoesDoUsuario(usuarioId);
+
+    return this.abrirSessao(atualizado);
   }
 
   /**
@@ -376,11 +396,14 @@ export class AuthService {
     return paraUsuarioPublico(usuario, this.doisFatores.exigidoParaGestao);
   }
 
+  /**
+   * Encerra todas as sessoes do usuario, apagando os tokens em vez de marca-los
+   * (Lote 17). `revogadoEm` fica para a rotacao, onde um token que volta indica
+   * vazamento. Aqui quem volta e so outro aparelho com a sessao antiga: marcado,
+   * ele acionaria o alarme em `renovar` e derrubaria a sessao nova da pessoa.
+   */
   private async revogarSessoesDoUsuario(usuarioId: string): Promise<void> {
-    await this.prisma.refreshToken.updateMany({
-      where: { usuarioId, revogadoEm: null },
-      data: { revogadoEm: new Date() },
-    });
+    await this.prisma.refreshToken.deleteMany({ where: { usuarioId } });
   }
 }
 

@@ -175,6 +175,29 @@ describe('RealtimeGateway: salas por unidade (Lote 5)', () => {
     expect(cliente.disconnect).toHaveBeenCalledWith(true);
   });
 
+  it.each(['deveTrocarSenha', 'precisa2fa'])(
+    'sessao restrita por %s nao recebe os eventos da empresa (Lote 17)',
+    async (pendencia) => {
+      tokens.verificarAccessToken.mockResolvedValue({
+        id: 'u1',
+        clinicaId: CLINICA,
+        papel: PapelUsuario.ADMIN,
+        email: 'a@x',
+        [pendencia]: true,
+      });
+      usuarioNoBanco.findUnique.mockResolvedValue({ ativo: true });
+
+      const cliente = socket();
+      await gateway.handleConnection(cliente as never);
+
+      expect(cliente.join).not.toHaveBeenCalled();
+      expect(cliente.emit).toHaveBeenCalledWith('system:unauthorized', {
+        motivo: 'sessão restrita',
+      });
+      expect(cliente.disconnect).toHaveBeenCalledWith(true);
+    },
+  );
+
   it('encerra as conexoes abertas de uma pessoa, avisando antes (Lote 16)', () => {
     const passos: string[] = [];
     server.in.mockReturnValue({

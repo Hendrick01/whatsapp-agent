@@ -23,8 +23,19 @@ interface AuthContextValue {
   ) => Promise<DesafioDeSegundoFator | null>;
   concluirSegundoFator: (desafio: string, codigo: string) => Promise<void>;
   sair: () => Promise<void>;
-  /** Releitura do perfil, usada depois de ativar o 2FA. */
+  /** Troca a propria senha e segue com a sessao nova que o servidor devolve. */
+  trocarSenha: (senhaAtual: string, novaSenha: string) => Promise<void>;
+  /**
+   * Releitura do perfil. Atualiza o que a tela mostra, mas nao o que o token
+   * permite: para sair de uma sessao restrita, use `renovarAcesso`.
+   */
   recarregarPerfil: () => Promise<void>;
+  /**
+   * Troca o access token por um novo e rele o perfil (Lote 17). A restricao do
+   * 2FA obrigatorio vai dentro do token: sem renovar, o painel abriria com tudo
+   * em 403 ate o antigo vencer.
+   */
+  renovarAcesso: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -85,9 +96,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const trocarSenha = useCallback(
+    async (senhaAtual: string, novaSenha: string) => {
+      const sessao = await api.alterarSenha(senhaAtual, novaSenha);
+      setUsuario(sessao.usuario);
+    },
+    [],
+  );
+
   const recarregarPerfil = useCallback(async () => {
     setUsuario(await api.apiFetch<UsuarioPublico>('/api/auth/me'));
   }, []);
+
+  const renovarAcesso = useCallback(async () => {
+    // Recusada, a renovacao ja devolveu a pessoa ao login (`aoEncerrarSessao`).
+    if (await api.renovarSessao()) {
+      await recarregarPerfil();
+    }
+  }, [recarregarPerfil]);
 
   const sair = useCallback(async () => {
     await api.logout();
@@ -101,9 +127,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       entrar,
       concluirSegundoFator,
       sair,
+      trocarSenha,
       recarregarPerfil,
+      renovarAcesso,
     }),
-    [usuario, carregando, entrar, concluirSegundoFator, sair, recarregarPerfil],
+    [
+      usuario,
+      carregando,
+      entrar,
+      concluirSegundoFator,
+      sair,
+      trocarSenha,
+      recarregarPerfil,
+      renovarAcesso,
+    ],
   );
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;

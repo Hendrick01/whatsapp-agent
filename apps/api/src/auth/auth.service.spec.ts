@@ -52,6 +52,7 @@ describe('AuthService', () => {
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
+      deleteMany: jest.fn(),
     },
     acessoManutencao: {
       findUnique: jest.fn(),
@@ -363,9 +364,8 @@ describe('AuthService', () => {
       await expect(criarServico().renovar('token-reusado')).rejects.toThrow(
         UnauthorizedException,
       );
-      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
-        where: { usuarioId: 'u1', revogadoEm: null },
-        data: { revogadoEm: expect.any(Date) },
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+        where: { usuarioId: 'u1' },
       });
     });
 
@@ -393,6 +393,10 @@ describe('AuthService', () => {
   });
 
   describe('alterarSenha', () => {
+    beforeEach(() => {
+      prisma.usuario.update.mockResolvedValue(usuarioFake('hash-novo'));
+    });
+
     it('troca a senha e revoga as sessoes existentes', async () => {
       prisma.usuario.findUniqueOrThrow.mockResolvedValue(
         usuarioFake(senhaHash),
@@ -409,7 +413,11 @@ describe('AuthService', () => {
           },
         }),
       );
-      expect(prisma.refreshToken.updateMany).toHaveBeenCalled();
+      // Apaga em vez de marcar: o aparelho antigo que voltar nao pode passar por
+      // token vazado e derrubar a sessao nova (Lote 17).
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+        where: { usuarioId: 'u1' },
+      });
     });
 
     it('recusa quando a senha atual esta errada', async () => {
@@ -420,6 +428,92 @@ describe('AuthService', () => {
       await expect(
         criarServico().alterarSenha('u1', 'errada', 'nova-senha-123'),
       ).rejects.toThrow('Senha atual incorreta');
+      expect(prisma.usuario.update).not.toHaveBeenCalled();
+    });
+
+    it('devolve uma sessao sem a restricao da senha temporaria (Lote 17)', async () => {
+      prisma.usuario.findUniqueOrThrow.mockResolvedValue(
+        usuarioFake(senhaHash, { deveTrocarSenha: true }),
+      );
+
+      const sessao = await criarServico().alterarSenha(
+        'u1',
+        SENHA,
+        'nova-senha-123',
+      );
+
+      expect(sessao.accessToken).toBe('access-token');
+      expect(sessao.usuario.deveTrocarSenha).toBe(false);
+      expect(tokens.emitirAccessToken).toHaveBeenCalledWith(
+        expect.not.objectContaining({ deveTrocarSenha: true }),
+      );
+    });
+
+    it('a sessao nova nasce depois da revogacao, senao cairia junto', async () => {
+      prisma.usuario.findUniqueOrThrow.mockResolvedValue(
+        usuarioFake(senhaHash),
+      );
+
+      await criarServico().alterarSenha('u1', SENHA, 'nova-senha-123');
+
+      expect(prisma.refreshToken.create).toHaveBeenCalledTimes(1);
+      expect(
+        prisma.refreshToken.deleteMany.mock.invocationCallOrder[0],
+      ).toBeLessThan(prisma.refreshToken.create.mock.invocationCallOrder[0]);
+    });
+
+    it('gestor sem 2FA sai da senha temporaria ainda preso ao 2FA', async () => {
+      prisma.usuario.findUniqueOrThrow.mockResolvedValue(
+        usuarioFake(senhaHash, { deveTrocarSenha: true }),
+      );
+
+      const servico = new AuthService(
+        prisma as unknown as PrismaService,
+        tokens as unknown as TokenService,
+        {
+          ...doisFatores,
+          precisaAtivar: () => true,
+          exigidoParaGestao: true,
+        } as unknown as DoisFatoresService,
+        tentativas as unknown as TentativasDeLoginService,
+        auditoria as unknown as AuditoriaService,
+        config as unknown as ConfigService,
+      );
+      const sessao = await servico.alterarSenha('u1', SENHA, 'nova-senha-123');
+
+      expect(sessao.usuario.precisa2fa).toBe(true);
+      expect(tokens.emitirAccessToken).toHaveBeenCalledWith(
+        expect.objectContaining({ precisa2fa: true }),
+      );
+    });
+
+    it.each([
+      ['conta desativada', { ativo: false }],
+      ['empresa inativa', { clinica: { ativa: false } }],
+    ])('%s nao ganha sessao nova pela troca de senha', async (_caso, dados) => {
+      prisma.usuario.findUniqueOrThrow.mockResolvedValue(
+        usuarioFake(senhaHash, dados),
+      );
+
+      await expect(
+        criarServico().alterarSenha('u1', SENHA, 'nova-senha-123'),
+      ).rejects.toThrow('Usuario inativo');
+      expect(prisma.usuario.update).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('manutencao vencida tambem nao se prorroga trocando a senha', async () => {
+      prisma.usuario.findUniqueOrThrow.mockResolvedValue(
+        usuarioFake(senhaHash),
+      );
+      prisma.acessoManutencao.findUnique.mockResolvedValue({
+        encerradoEm: null,
+        expiraEm: new Date(Date.now() - 1000),
+      });
+
+      await expect(
+        criarServico().alterarSenha('u1', SENHA, 'nova-senha-123'),
+      ).rejects.toThrow(/manutencao expirado/);
       expect(prisma.usuario.update).not.toHaveBeenCalled();
     });
   });
