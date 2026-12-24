@@ -720,7 +720,8 @@ Sessão restrita é o mesmo mecanismo do 2FA obrigatório, generalizado nesta fa
 (`@PermiteSessaoRestrita`): token válido que só serve para resolver a pendência
 que o restringe. Resetar a própria senha é recusado — para isso existe a troca,
 que exige a senha atual; permitir daria a um token roubado o poder de trocar a
-senha sem conhecer a antiga.
+senha sem conhecer a antiga. O canal em tempo real recusa a sessão restrita: as
+conversas chegariam por ele (Lote 17).
 
 A restrição vai dentro do access token, então resolver a pendência pede um token
 novo (Lote 17). `POST /api/auth/senha` encerra todas as sessões e responde como
