@@ -25,8 +25,17 @@ interface AuthContextValue {
   sair: () => Promise<void>;
   /** Troca a propria senha e segue com a sessao nova que o servidor devolve. */
   trocarSenha: (senhaAtual: string, novaSenha: string) => Promise<void>;
-  /** Releitura do perfil, usada depois de ativar o 2FA. */
+  /**
+   * Releitura do perfil. Atualiza o que a tela mostra, mas nao o que o token
+   * permite: para sair de uma sessao restrita, use `renovarAcesso`.
+   */
   recarregarPerfil: () => Promise<void>;
+  /**
+   * Troca o access token por um novo e rele o perfil (Lote 17). A restricao do
+   * 2FA obrigatorio vai dentro do token: sem renovar, o painel abriria com tudo
+   * em 403 ate o antigo vencer.
+   */
+  renovarAcesso: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -99,6 +108,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUsuario(await api.apiFetch<UsuarioPublico>('/api/auth/me'));
   }, []);
 
+  const renovarAcesso = useCallback(async () => {
+    // Recusada, a renovacao ja devolveu a pessoa ao login (`aoEncerrarSessao`).
+    if (await api.renovarSessao()) {
+      await recarregarPerfil();
+    }
+  }, [recarregarPerfil]);
+
   const sair = useCallback(async () => {
     await api.logout();
     setUsuario(null);
@@ -113,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sair,
       trocarSenha,
       recarregarPerfil,
+      renovarAcesso,
     }),
     [
       usuario,
@@ -122,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sair,
       trocarSenha,
       recarregarPerfil,
+      renovarAcesso,
     ],
   );
 

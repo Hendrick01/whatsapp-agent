@@ -639,6 +639,8 @@ hash.
 Exigido de ADMIN e SUPERVISOR quando `EXIGIR_2FA_GESTAO=true` (padrão em
 produção): enquanto não ativarem, o token deles só abre `/api/auth/me` e as
 rotas do próprio 2FA, e o painel mostra a tela de ativação no lugar do resto.
+Ativado, a tela segura os códigos de recuperação até a pessoa dizer que os
+guardou; só então renova o acesso e abre o painel (Lote 17).
 
 ### Sessão em cookie httpOnly
 

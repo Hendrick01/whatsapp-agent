@@ -19,9 +19,10 @@ vi.mock('../../lib/api', async () => {
 });
 
 const recarregarPerfil = vi.fn();
+const renovarAcesso = vi.fn();
 
 vi.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ recarregarPerfil }),
+  useAuth: () => ({ recarregarPerfil, renovarAcesso }),
 }));
 
 const api = await import('../../lib/api');
@@ -99,8 +100,75 @@ describe('Seguranca (2FA da ETP15)', () => {
     expect(api.ativarSegundoFator).toHaveBeenCalledWith('123456');
     expect(await screen.findByText('AAAA-1111')).toBeInTheDocument();
     expect(screen.getByText('BBBB-2222')).toBeInTheDocument();
-    // Recarregar o perfil e o que libera o painel de quem estava bloqueado.
     await waitFor(() => expect(recarregarPerfil).toHaveBeenCalled());
+    // Dentro do painel nao ha o que abrir.
+    expect(
+      screen.queryByRole('button', { name: /abrir o painel/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('na tela bloqueante os codigos ficam ate a pessoa dizer que guardou (Lote 17)', async () => {
+    vi.mocked(api.iniciarSegundoFator).mockResolvedValue({
+      segredo: 'ABCD2345EFGH',
+      uri: 'otpauth://totp/x',
+      qrCode: 'data:image/png;base64,zzz',
+    });
+    vi.mocked(api.ativarSegundoFator).mockResolvedValue({
+      codigosDeRecuperacao: ['AAAA-1111', 'BBBB-2222'],
+    });
+    vi.mocked(api.situacaoDoSegundoFator)
+      .mockResolvedValueOnce({ ativo: false, obrigatorio: true, codigosRestantes: 0 })
+      .mockResolvedValue({ ativo: true, obrigatorio: true, codigosRestantes: 2 });
+
+    render(<Seguranca bloqueante />);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Ativar com aplicativo/ }),
+    );
+    await userEvent.type(
+      await screen.findByLabelText('Código do aplicativo'),
+      '123456',
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Confirmar e ativar/ }));
+
+    const abrir = await screen.findByRole('button', {
+      name: 'Já guardei os códigos, abrir o painel',
+    });
+    await waitFor(() => expect(abrir).toBeEnabled());
+
+    // Reler o perfil aqui trocaria a tela e os codigos sumiriam sem ser lidos.
+    expect(recarregarPerfil).not.toHaveBeenCalled();
+    expect(renovarAcesso).not.toHaveBeenCalled();
+    expect(screen.getByText('AAAA-1111')).toBeInTheDocument();
+    expect(screen.queryByText(/Ative para liberar/)).not.toBeInTheDocument();
+    // A sessao ainda e restrita: estas acoes responderiam 403.
+    expect(
+      screen.queryByRole('button', { name: /Desativar verificação/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Gerar novos códigos/ }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(abrir);
+    expect(renovarAcesso).toHaveBeenCalledTimes(1);
+  });
+
+  it('ativada em outra aba, a tela bloqueante so oferece abrir o painel', async () => {
+    vi.mocked(api.situacaoDoSegundoFator).mockResolvedValue({
+      ativo: true,
+      obrigatorio: true,
+      codigosRestantes: 10,
+    });
+
+    render(<Seguranca bloqueante />);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Abrir o painel' }),
+    );
+    expect(renovarAcesso).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole('button', { name: /Ativar com aplicativo/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('mostra o erro do servidor quando o codigo nao confere', async () => {

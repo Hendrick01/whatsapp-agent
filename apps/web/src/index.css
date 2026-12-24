@@ -1674,6 +1674,10 @@ audio.anexo {
   margin: 0.5rem 0;
 }
 
+.codigos-recuperacao + button {
+  margin-top: 0.75rem;
+}
+
 .acoes-2fa {
   display: flex;
   flex-direction: column;

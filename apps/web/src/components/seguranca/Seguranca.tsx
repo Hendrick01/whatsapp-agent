@@ -13,7 +13,7 @@ import type { CadastroDeSegundoFator, SituacaoDoSegundoFator } from '../../types
  * duas versoes do mesmo formulario para divergirem depois.
  */
 export function Seguranca({ bloqueante = false }: { bloqueante?: boolean }) {
-  const { recarregarPerfil } = useAuth();
+  const { recarregarPerfil, renovarAcesso } = useAuth();
   const [situacao, setSituacao] = useState<SituacaoDoSegundoFator | null>(null);
   const [cadastro, setCadastro] = useState<CadastroDeSegundoFator | null>(null);
   const [codigo, setCodigo] = useState('');
@@ -60,9 +60,13 @@ export function Seguranca({ bloqueante = false }: { bloqueante?: boolean }) {
       setCadastro(null);
       setCodigo('');
       await carregar();
-      // O perfil carrega `precisa2fa`, que e o que solta o resto do painel.
-      await recarregarPerfil();
+      // Na tela bloqueante, reler o perfil aqui abriria o painel na hora e
+      // levaria embora os codigos de recuperacao, que so aparecem uma vez. La
+      // quem decide seguir e a pessoa, em `abrirPainel` (Lote 17).
+      if (!bloqueante) await recarregarPerfil();
     });
+
+  const abrirPainel = () => executar(renovarAcesso);
 
   const desativar = () =>
     executar(async () => {
@@ -81,11 +85,15 @@ export function Seguranca({ bloqueante = false }: { bloqueante?: boolean }) {
       await carregar();
     });
 
+  // Ativada nesta tela (ha codigos) ou em outra aba (so a situacao diz).
+  const podeAbrirPainel =
+    bloqueante && (situacao?.ativo === true || codigosDeRecuperacao !== null);
+
   return (
     <section className="card">
       <h2>Verificação em duas etapas</h2>
 
-      {bloqueante && (
+      {bloqueante && !podeAbrirPainel && (
         <p className="aviso">
           Seu perfil exige verificação em duas etapas. Ative para liberar o
           restante do painel.
@@ -102,7 +110,7 @@ export function Seguranca({ bloqueante = false }: { bloqueante?: boolean }) {
 
       {erro && <p className="erro">{erro}</p>}
 
-      {situacao && !situacao.ativo && !cadastro && (
+      {situacao && !situacao.ativo && !cadastro && !podeAbrirPainel && (
         <button onClick={() => void iniciar()} disabled={ocupado}>
           Ativar com aplicativo autenticador
         </button>
@@ -158,7 +166,16 @@ export function Seguranca({ bloqueante = false }: { bloqueante?: boolean }) {
         </div>
       )}
 
-      {situacao?.ativo && (
+      {podeAbrirPainel && (
+        <button onClick={() => void abrirPainel()} disabled={ocupado}>
+          {codigosDeRecuperacao
+            ? 'Já guardei os códigos, abrir o painel'
+            : 'Abrir o painel'}
+        </button>
+      )}
+
+      {/* Fora da tela bloqueante: a sessao restrita nao alcanca estas acoes. */}
+      {situacao?.ativo && !bloqueante && (
         <div className="acoes-2fa">
           <button
             className="secundario"

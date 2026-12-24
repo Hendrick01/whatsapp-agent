@@ -28,16 +28,17 @@ const resposta = (corpo: unknown, status = 200) =>
 
 /** Servidor de mentira: cada rota responde com a sua fila, na ordem. */
 function servidor(rotas: Record<string, Response[]>) {
-  const buscar = vi.fn(async (caminho: string) => {
+  const buscar = vi.fn(async (caminho: string, _init?: RequestInit) => {
     const proxima = rotas[caminho]?.shift();
     if (!proxima) throw new Error(`Chamada inesperada: ${caminho}`);
     return proxima;
   });
   vi.stubGlobal('fetch', buscar);
+  return buscar;
 }
 
 function Tela() {
-  const { usuario, carregando, trocarSenha } = useAuth();
+  const { usuario, carregando, trocarSenha, renovarAcesso } = useAuth();
 
   if (carregando) return <p>carregando</p>;
   if (!usuario) return <p>login</p>;
@@ -48,6 +49,7 @@ function Tela() {
       <button onClick={() => void trocarSenha('temporaria', 'senha-nova-123')}>
         trocar
       </button>
+      <button onClick={() => void renovarAcesso()}>renovar</button>
     </>
   );
 }
@@ -78,5 +80,44 @@ describe('AuthContext: saida da sessao restrita (Lote 17)', () => {
 
     expect(await screen.findByText('painel')).toBeInTheDocument();
     expect(obterAccessToken()).toBe('livre');
+  });
+
+  it('depois do 2FA, o painel so abre com o acesso renovado', async () => {
+    const semFator = { ...pessoa, precisa2fa: true };
+    const comFator = { ...pessoa, doisFatoresAtivo: true };
+    const buscar = servidor({
+      '/api/auth/refresh': [
+        resposta({ accessToken: 'restrito', usuario: semFator }),
+        resposta({ accessToken: 'livre', usuario: comFator }),
+      ],
+      '/api/auth/me': [resposta(semFator), resposta(comFator)],
+    });
+
+    abrir();
+    expect(await screen.findByText('restrita')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'renovar' }));
+
+    expect(await screen.findByText('painel')).toBeInTheDocument();
+    expect(obterAccessToken()).toBe('livre');
+    // O perfil foi relido ja com o token novo.
+    expect(buscar.mock.lastCall?.[1]?.headers).toMatchObject({
+      Authorization: 'Bearer livre',
+    });
+  });
+
+  it('renovacao recusada volta para o login, sem reler o perfil', async () => {
+    servidor({
+      '/api/auth/refresh': [
+        resposta({ accessToken: 'restrito', usuario: pessoa }),
+        resposta({ message: 'Refresh token invalido' }, 401),
+      ],
+      '/api/auth/me': [resposta(pessoa)],
+    });
+
+    abrir();
+    await userEvent.click(await screen.findByRole('button', { name: 'renovar' }));
+
+    expect(await screen.findByText('login')).toBeInTheDocument();
+    expect(obterAccessToken()).toBeNull();
   });
 });
